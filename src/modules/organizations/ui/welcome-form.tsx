@@ -3,7 +3,6 @@
 import { useActionState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { motion } from "motion/react";
 import { ArrowRightIcon } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Field, FormMessage, SubmitButton } from "@/components/ui/form";
@@ -54,7 +53,7 @@ export function WelcomeForm({
   }, null);
 
   return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }} className="w-full max-w-lg space-y-8">
+    <div className="motion-enter w-full max-w-lg space-y-8">
       <div className="space-y-1.5">
         <h1 className="text-2xl font-semibold tracking-tight">{t("welcomeTitle", { company: companyName })}</h1>
         <p className="text-sm text-muted-foreground">{t("welcomeSubtitle")}</p>
@@ -81,6 +80,6 @@ export function WelcomeForm({
           <ArrowRightIcon />
         </SubmitButton>
       </form>
-    </motion.div>
+    </div>
   );
 }

@@ -65,7 +65,7 @@ export function SpaceSwitch({ current, onNavigate }: { current: Space; onNavigat
         <span
           aria-hidden
           className={cn(
-            "absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-full bg-foreground shadow-sm transition-transform duration-300 ease-[var(--ease-out-soft)]",
+            "absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-full bg-foreground shadow-sm transition-transform duration-[var(--dur-complex)]",
             current === "studio" && "translate-x-full",
           )}
         />

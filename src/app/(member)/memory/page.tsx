@@ -14,6 +14,7 @@ import { consciousnessOverview } from "@/modules/memory/server/knowledge";
 import { memoryLabel } from "@/modules/memory/labels";
 import { NewProjectButton } from "@/modules/memory/ui/new-project";
 import { AccessRequestQueue, MyAccessRequests, ProposalQueue } from "@/modules/memory/ui/consciousness-queues";
+import { AnimatedNumber } from "@/components/motion/animated-number";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("memory");
@@ -69,10 +70,12 @@ export default async function MemoryPage() {
         }
       />
 
-      <div className="mb-8 grid grid-cols-2 gap-3 sm:grid-cols-4" data-testid="consciousness-stats">
+      <div className="motion-stagger mb-8 grid grid-cols-2 gap-3 sm:grid-cols-4" data-testid="consciousness-stats">
         {stats.map((s) => (
           <Card key={s.label} className="px-4 py-3">
-            <p className="text-2xl font-semibold tabular-nums tracking-tight">{s.value}</p>
+            <p className="text-2xl font-semibold tabular-nums tracking-tight">
+              <AnimatedNumber value={s.value} />
+            </p>
             <p className="text-xs text-muted-foreground">{s.label}</p>
           </Card>
         ))}
@@ -101,7 +104,7 @@ export default async function MemoryPage() {
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_16rem]">
         <div className="min-w-0 space-y-8">
           {company ? (
-            <Link href={`/memory/${company.spaceId}`} className="group block rounded-xl">
+            <Link href={`/memory/${company.spaceId}`} className="motion-lift group block rounded-2xl">
               <Card className="flex items-center gap-4 p-5 transition-colors group-hover:border-foreground/20">
                 <div className="flex size-10 items-center justify-center rounded-lg bg-brand-soft text-brand">
                   <BuildingIcon className="size-5" />

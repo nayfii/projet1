@@ -60,7 +60,7 @@ export default async function PlatformHealthPage() {
         </p>
       ) : null}
 
-      <div className="grid gap-3 md:grid-cols-3">
+      <div className="motion-stagger grid gap-3 md:grid-cols-3">
         {PROVIDER_IDS.map((id) => {
           const traffic = health.providers.find((p) => p.provider === id);
           const test = tests.get(id);

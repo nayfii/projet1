@@ -35,7 +35,7 @@ export function TasksPage() {
   const filtered = filterCount(filter) > 0 || filter.query.trim() !== "";
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-8 sm:py-10">
+    <div className="motion-page mx-auto w-full max-w-5xl px-4 py-8 sm:px-8 sm:py-10">
       <PageHeader
         title={t("title")}
         description={open.length ? t("summary", { open: open.length, high: open.filter((x) => x.priority === "high").length }) : t("summaryEmpty")}
@@ -61,6 +61,8 @@ export function TasksPage() {
 
       <Filters filter={filter} onChange={setFilter} showStatus={view === "list"} />
 
+      {/* One block for every view: switching views swaps its content at once, the page does not come in again. */}
+      <div>
       {live.length === 0 ? (
         <EmptyNote
           className="mt-6"
@@ -81,6 +83,7 @@ export function TasksPage() {
       ) : (
         <HistoryView tasks={shown} />
       )}
+      </div>
     </div>
   );
 }
@@ -230,7 +233,7 @@ export function TaskRow({ task, leaving, onDone, draggable, onDragStart, onDragE
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
       className={cn(
-        "group/row relative flex min-h-11 items-center gap-3 rounded-lg px-2 py-1.5 transition-[transform,opacity,background-color] duration-500 ease-[var(--ease-out-soft)] hover:bg-accent/50 hover:duration-150",
+        "group/row relative flex min-h-11 items-center gap-3 rounded-lg px-2 py-1.5 transition-[transform,opacity,background-color] duration-[var(--dur-entrance)] hover:bg-accent/50 hover:duration-[var(--dur-micro)]",
         leaving && "pointer-events-none -translate-y-0.5 opacity-0",
         className,
       )}

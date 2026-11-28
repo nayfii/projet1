@@ -222,7 +222,7 @@ function JobRow({ job, onRetry, onChanged }: { job: RenderJobView; onRetry: () =
           aria-valuenow={progress}
           className="h-1.5 overflow-hidden rounded-full bg-muted"
         >
-          <div className="h-full rounded-full bg-brand transition-[width] duration-500" style={{ width: `${Math.max(progress, job.status === "queued" ? 2 : 4)}%` }} />
+          <div className="h-full w-full rounded-full bg-brand transition-transform duration-[var(--dur-data)]" style={{ transform: `translateX(${Math.max(progress, job.status === "queued" ? 2 : 4) - 100}%)` }} />
         </div>
       ) : null}
       {job.status === "succeeded" ? (

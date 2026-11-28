@@ -4,7 +4,10 @@ import * as React from "react";
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 import { ArrowRightIcon, CheckCheckIcon, CheckSquareIcon, FileTextIcon, FlagIcon, ListTodoIcon, MapIcon, SparklesIcon, TargetIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
+import { AnimatedNumber } from "@/components/motion/animated-number";
+import { TRANSITION } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { diffDays } from "../logic/dates";
 import { focusTasks, indicators, upcomingMilestones, type FocusReason } from "../logic/plan";
@@ -29,7 +32,7 @@ export function OverviewPage() {
   const greeting = hour < 5 || hour >= 18 ? "evening" : hour < 12 ? "morning" : "afternoon";
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-8 sm:py-12">
+    <div className="motion-page mx-auto w-full max-w-6xl px-4 py-8 sm:px-8 sm:py-12">
       <header className="mb-10">
         <p className="text-[13px] text-muted-foreground first-letter:uppercase">
           {format.dateTime(isoToDate(today), { weekday: "long", day: "numeric", month: "long" })}
@@ -84,15 +87,15 @@ function Indicators({ numbers }: { numbers: ReturnType<typeof indicators> }) {
   const shell = useShell();
   const next = numbers.nextMilestone;
   const days = next?.target_date ? diffDays(today, next.target_date) : null;
-  const tile = "group flex min-h-[7.5rem] flex-col justify-between rounded-2xl border bg-card/50 p-5 text-left shadow-xs outline-none transition-[transform,background-color,box-shadow] hover:-translate-y-px hover:bg-card hover:shadow-sm focus-visible:ring-2 focus-visible:ring-ring";
+  const tile = "motion-lift group flex min-h-[7.5rem] flex-col justify-between rounded-2xl border bg-card/50 p-5 text-left shadow-xs outline-none hover:bg-card hover:shadow-sm focus-visible:ring-2 focus-visible:ring-ring";
   const label = "text-[13px] text-muted-foreground";
   return (
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="motion-stagger grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <Link href="/studio/tasks" className={tile} data-testid="indicator-high">
         <span className={label}>{t("indicators.high")}</span>
         {numbers.hasTasks ? (
           <span className="flex items-baseline gap-2">
-            <span className="text-[32px] font-semibold tabular-nums tracking-tight">{numbers.highOpen}</span>
+            <AnimatedNumber value={numbers.highOpen} className="text-[32px] font-semibold tracking-tight" />
             <span className="text-xs text-muted-foreground">{t("indicators.highUnit", { count: numbers.highOpen })}</span>
           </span>
         ) : (
@@ -103,7 +106,7 @@ function Indicators({ numbers }: { numbers: ReturnType<typeof indicators> }) {
         <span className={label}>{t("indicators.done")}</span>
         {numbers.hasTasks ? (
           <span className="flex items-baseline gap-2">
-            <span className="text-[32px] font-semibold tabular-nums tracking-tight">{numbers.doneThisWeek}</span>
+            <AnimatedNumber value={numbers.doneThisWeek} className="text-[32px] font-semibold tracking-tight" />
             <span className="text-xs text-muted-foreground">{t("indicators.doneUnit", { count: numbers.doneThisWeek })}</span>
           </span>
         ) : (
@@ -128,7 +131,7 @@ function Indicators({ numbers }: { numbers: ReturnType<typeof indicators> }) {
         {numbers.roadmap.total ? (
           <span>
             <span className="flex items-baseline gap-2">
-              <span className="text-[32px] font-semibold tabular-nums tracking-tight">{Math.round((numbers.roadmap.done / numbers.roadmap.total) * 100)}%</span>
+              <AnimatedNumber value={Math.round((numbers.roadmap.done / numbers.roadmap.total) * 100) / 100} format={{ style: "percent" }} className="text-[32px] font-semibold tracking-tight" />
               <span className="text-xs text-muted-foreground">{t("indicators.roadmapUnit", { done: numbers.roadmap.done, total: numbers.roadmap.total })}</span>
             </span>
             <ProgressBar ratio={numbers.roadmap.done / numbers.roadmap.total} label={t("indicators.roadmap")} className="mt-2 h-1" />
@@ -191,8 +194,10 @@ function TodaysFocus() {
         </div>
       ) : (
         <ul className="px-3 pb-3" data-testid="focus-list">
+          {/* A checked task lets go of its place softly; the next one opens its own (height, then still). */}
+          <AnimatePresence initial={false}>
           {rows.map(({ task, reason }) => (
-            <li key={task.id}>
+            <motion.li key={task.id} className="overflow-hidden" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={TRANSITION.complex}>
               <TaskRow
                 task={task}
                 leaving={leaving.includes(task.id)}
@@ -207,8 +212,9 @@ function TodaysFocus() {
                 }}
                 className="min-h-12"
               />
-            </li>
+            </motion.li>
           ))}
+          </AnimatePresence>
         </ul>
       )}
     </Card>
@@ -297,7 +303,7 @@ function QuickActions() {
             key={i.kind}
             type="button"
             onClick={() => shell.create(i.kind)}
-            className="flex items-center gap-3 rounded-xl border bg-background/40 px-3 py-2.5 text-left text-sm outline-none transition-[transform,background-color,box-shadow] hover:-translate-y-px hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring"
+            className="motion-lift flex items-center gap-3 rounded-xl border bg-background/40 px-3 py-2.5 text-left text-sm outline-none hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring"
           >
             <span className="flex size-7 items-center justify-center rounded-lg bg-muted">
               <i.icon className="size-4" />

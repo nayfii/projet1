@@ -159,7 +159,7 @@ function CopyBlock({ kind, text }: { kind: CopyKind; text: string }) {
             copied ? "bg-success/15 text-success" : "bg-muted text-foreground hover:bg-accent",
           )}
         >
-          {copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
+          {copied ? <CheckIcon className="motion-pop size-3.5" /> : <CopyIcon className="size-3.5" />}
           {copied ? t("copied") : t("copy")}
         </button>
       </div>
@@ -197,7 +197,7 @@ function CodeBlock({ children }: { children: React.ReactNode }) {
         }}
         className="absolute right-2 top-2 flex size-7 items-center justify-center rounded-md border bg-card text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
       >
-        {copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
+        {copied ? <CheckIcon className="motion-pop size-3.5" /> : <CopyIcon className="size-3.5" />}
       </button>
     </div>
   );

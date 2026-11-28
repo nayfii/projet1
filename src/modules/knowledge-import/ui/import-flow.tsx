@@ -286,7 +286,7 @@ function Progress({ label, value, detail }: { label: string; value: number; deta
         <span className="tabular-nums text-muted-foreground">{percent} %</span>
       </div>
       <div className="h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden>
-        <div className="h-full origin-left rounded-full bg-foreground/70 transition-transform duration-300" style={{ transform: `scaleX(${percent / 100})` }} />
+        <div className="h-full origin-left rounded-full bg-foreground/70 transition-transform duration-[var(--dur-complex)]" style={{ transform: `scaleX(${percent / 100})` }} />
       </div>
       <p className="text-xs text-muted-foreground">{detail}</p>
     </div>

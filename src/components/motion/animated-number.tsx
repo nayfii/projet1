@@ -8,7 +8,7 @@ import { DURATION, EASE } from "@/lib/motion";
 
 const easing = `cubic-bezier(${EASE.out.join(",")})`;
 const timing = { duration: DURATION.data * 1000, easing };
-const opacity = { duration: DURATION.standard * 1000, easing: "ease-out" };
+const opacity = { duration: DURATION.standard * 1000, easing };
 
 /**
  * A number that rolls to its new value (credits, counts, percentages, prices): digits roll, the width

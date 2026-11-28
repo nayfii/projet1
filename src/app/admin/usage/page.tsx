@@ -14,8 +14,11 @@ import { Chart } from "@/modules/conversations/ui/chart";
 import { PeriodSelect } from "@/modules/usage/ui/period-select";
 import { ModelName } from "@/modules/conversations/ui/provider-mark";
 import { Stat } from "@/modules/usage/ui/stat";
+import { AnimatedNumber } from "@/components/motion/animated-number";
 import { UsageTable } from "@/modules/usage/ui/usage-table";
 import { daysOf, monthRange, recentMonths } from "@/modules/usage/period";
+
+const WHOLE = { maximumFractionDigits: 0 } as const;
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("adminNav");
@@ -64,16 +67,17 @@ export default async function AdminUsagePage({ searchParams }: PageProps<"/admin
       {empty || !totals ? (
         <EmptyState icon={<GaugeIcon />} title={t("emptyTitle")} description={t("emptyBody")} />
       ) : (
-        <div className="space-y-8">
-          <div className="grid gap-3 sm:grid-cols-3">
+        // Its blocks keep the page's rhythm; the key figures come in one after another.
+        <div className="motion-page space-y-8">
+          <div className="motion-stagger grid gap-3 sm:grid-cols-3">
             <Stat
               label={t("aiCredits")}
-              value={credits(totals.credits)}
+              value={<AnimatedNumber value={totals.credits} format={{ maximumFractionDigits: totals.credits < 10 ? 1 : 0 }} />}
               hint={current && limit > 0 ? t("ofLimit", { percent: share(totals.credits, limit), limit: n(limit) }) : undefined}
               meter={current && limit > 0 ? Math.min(totals.credits / limit, 1) : undefined}
             />
-            <Stat label={t("aiRequests")} value={n(totals.requests)} hint={totals.errors ? t("errorsCount", { count: totals.errors }) : undefined} />
-            <Stat label={t("activeUsers")} value={n(totals.active_users)} hint={t("activeUsersHint", { members: activeMembers })} />
+            <Stat label={t("aiRequests")} value={<AnimatedNumber value={totals.requests} format={WHOLE} />} hint={totals.errors ? t("errorsCount", { count: totals.errors }) : undefined} />
+            <Stat label={t("activeUsers")} value={<AnimatedNumber value={totals.active_users} format={WHOLE} />} hint={t("activeUsersHint", { members: activeMembers })} />
           </div>
 
           <Chart

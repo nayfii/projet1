@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 import { twoStepDestinationAction } from "../server/actions";
+import { Skeleton } from "@/components/ui/skeleton";
 
 type Supabase = ReturnType<typeof createBrowserSupabase>;
 type Enrolment = { factorId: string; qrCode: string; secret: string };
@@ -127,7 +128,7 @@ export function TwoStepSetup({ onDone }: { onDone: () => void | Promise<void> })
           // eslint-disable-next-line @next/next/no-img-element
           <img src={enrolment.qrCode} alt={t("qrAlt")} width={176} height={176} className="rounded-xl bg-white p-2" data-testid="two-step-qr" />
         ) : (
-          <div className="size-44 animate-pulse rounded-xl bg-muted" aria-busy />
+          <Skeleton className="size-44 rounded-xl" aria-busy />
         )}
       </div>
       {enrolment ? (
@@ -147,7 +148,7 @@ export function TwoStepSetup({ onDone }: { onDone: () => void | Promise<void> })
                 setCopied(true);
               }}
             >
-              {copied ? <CheckIcon /> : <CopyIcon />}
+              {copied ? <CheckIcon className="motion-pop" /> : <CopyIcon />}
             </Button>
           </div>
         </div>

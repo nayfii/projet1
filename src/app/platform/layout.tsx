@@ -28,6 +28,8 @@ export default async function PlatformLayout({ children }: { children: React.Rea
         { href: "/platform/releases", label: t("releases"), icon: "releases" },
         { href: "/platform/preview", label: t("preview"), icon: "preview" },
         { href: "/platform/debug", label: t("debug"), icon: "debug" },
+        // The motion system, to replay (docs/MOTION.md).
+        { href: "/platform/motion", label: t("motion"), icon: "activity" },
       ],
     },
     {

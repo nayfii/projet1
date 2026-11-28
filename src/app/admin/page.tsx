@@ -12,10 +12,24 @@ import { listClients } from "@/modules/clients/server/queries";
 import { getMyQuota } from "@/modules/usage/server/quota";
 import { getMemberCredits } from "@/modules/usage/server/queries";
 import { QUOTA_WARNING_RATIO } from "@/modules/usage/quota";
+import { AnimatedNumber } from "@/components/motion/animated-number";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("adminNav");
   return { title: t("title") };
+}
+
+const WHOLE = { maximumFractionDigits: 0 } as const;
+
+/** "used / limit": both roll to their new value. */
+function Ratio({ used, limit }: { used: number; limit: number }) {
+  return (
+    <>
+      <AnimatedNumber value={used} format={WHOLE} />
+      {" / "}
+      <AnimatedNumber value={limit} format={WHOLE} />
+    </>
+  );
 }
 
 type Todo = { key: string; tone: "warning" | "info"; text: string; href: string; action: string };
@@ -54,7 +68,6 @@ export default async function AdminOverviewPage() {
   const active = members.filter((m) => m.status === "active");
   const restricted = clients.filter((c) => c.visibility === "restricted").length;
   const percent = (used: number, limit: number) => (limit > 0 ? Math.round((used / limit) * 100) : used > 0 ? 100 : 0);
-  const number = (n: number) => format.number(n, { maximumFractionDigits: 0 });
 
   const videoLimit = video ? Number(video.video_limit) : 0;
   const videoUsed = video ? Number(video.video_used) + Number(video.video_reserved) : 0;
@@ -90,18 +103,18 @@ export default async function AdminOverviewPage() {
   const stats = [
     {
       label: t("seats"),
-      value: plan?.seat_limit ? t("seatsValue", { used: active.length, limit: plan.seat_limit }) : String(active.length),
+      value: plan?.seat_limit ? <Ratio used={active.length} limit={plan.seat_limit} /> : <AnimatedNumber value={active.length} />,
       hint: canMembers ? t("pendingInvites", { count: invitations.length }) : undefined,
       href: canMembers ? "/admin/members" : undefined,
     },
     ...(canClients
-      ? [{ label: t("clients"), value: String(clients.length), hint: t("restrictedCount", { count: restricted }), href: "/admin/clients" }]
+      ? [{ label: t("clients"), value: <AnimatedNumber value={clients.length} />, hint: t("restrictedCount", { count: restricted }), href: "/admin/clients" }]
       : []),
     ...(quota
       ? [
           {
             label: t("aiCredits"),
-            value: t("aiCreditsValue", { used: number(quota.status.companyUsed), limit: number(quota.status.companyLimit) }),
+            value: <Ratio used={quota.status.companyUsed} limit={quota.status.companyLimit} />,
             hint: t("aiCreditsHint", { percent: percent(quota.status.companyUsed, quota.status.companyLimit) }),
             href: canUsage ? "/admin/usage" : "/admin/quotas",
           },
@@ -111,7 +124,7 @@ export default async function AdminOverviewPage() {
       ? [
           {
             label: t("videoCredits"),
-            value: t("aiCreditsValue", { used: number(videoUsed), limit: number(videoLimit) }),
+            value: <Ratio used={videoUsed} limit={videoLimit} />,
             hint: videoLimit > 0 ? t("aiCreditsHint", { percent: percent(videoUsed, videoLimit) }) : t("videoNone"),
             href: "/admin/quotas",
           },
@@ -130,7 +143,7 @@ export default async function AdminOverviewPage() {
           </p>
         }
       />
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="motion-stagger grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {stats.map((s) => {
           const card = (
             <Card liquid className="h-full p-5">
@@ -140,7 +153,7 @@ export default async function AdminOverviewPage() {
             </Card>
           );
           return s.href ? (
-            <Link key={s.label} href={s.href} className="group relative rounded-xl">
+            <Link key={s.label} href={s.href} className="motion-lift group relative rounded-2xl">
               {card}
               <ArrowRightIcon className="absolute right-5 top-5 size-4 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
             </Link>

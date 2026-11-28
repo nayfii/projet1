@@ -36,7 +36,7 @@ export function KnowledgeHome() {
   const archived = data.documents.length - live.length;
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-8 sm:py-10">
+    <div className="motion-page mx-auto w-full max-w-5xl px-4 py-8 sm:px-8 sm:py-10">
       <PageHeader
         title={t("title")}
         description={t("description")}
@@ -353,7 +353,7 @@ export function CategoryPage({ id }: { id: string }) {
   const title = id === ARCHIVED ? t("archivedTitle") : name(category);
 
   return (
-    <div className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-8 sm:py-10">
+    <div className="motion-page mx-auto w-full max-w-4xl px-4 py-8 sm:px-8 sm:py-10">
       <Link href="/studio/knowledge" className="mb-4 inline-flex items-center gap-1 text-[13px] text-muted-foreground hover:text-foreground">
         <ChevronLeftIcon className="size-4" />
         {t("title")}

@@ -56,6 +56,10 @@
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
   --radius-2xl: calc(var(--radius) + 8px);
+
+  /* Every Tailwind transition-* utility without its own duration or curve uses Cendr's motion tokens. */
+  --default-transition-duration: var(--dur-micro);
+  --default-transition-timing-function: var(--ease-out);
 }
 
 @layer base {
@@ -247,16 +251,16 @@
 
 @layer utilities {
   .animate-message-in {
-    animation: message-in 320ms var(--ease-out-soft) both;
+    animation: message-in var(--dur-complex) var(--ease-out) backwards;
   }
   .animate-panel-in {
-    animation: panel-in 260ms var(--ease-out-soft) both;
+    animation: panel-in var(--dur-panel) var(--ease-out) backwards;
   }
   .animate-space-in {
-    animation: space-in 360ms var(--ease-out-soft) both;
+    animation: space-in var(--dur-complex) var(--ease-out) backwards;
   }
   .animate-reveal-pop {
-    animation: reveal-pop 700ms var(--ease-out-soft) both;
+    animation: reveal-pop var(--dur-data) var(--ease-out) backwards;
   }
   .animate-dot-wave {
     animation: dot-wave 1.2s ease-in-out infinite;
@@ -276,7 +280,10 @@
   *::after {
     animation-duration: 1ms !important;
     animation-iteration-count: 1 !important;
+    /* Nothing waits its turn either: staggered items are all there at once. */
+    animation-delay: 0s !important;
     transition-duration: 1ms !important;
+    transition-delay: 0s !important;
   }
 }
 
@@ -339,11 +346,11 @@
     mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
   }
   .avatar-studio-photo {
-    animation: studio-soften 9s var(--ease-out-soft) forwards;
+    animation: studio-soften 9s var(--ease-out) forwards;
   }
   .avatar-studio-burst {
     background: radial-gradient(circle, color-mix(in oklch, var(--pastel-lavender) 60%, transparent) 0%, color-mix(in oklch, var(--pastel-peach) 30%, transparent) 40%, transparent 70%);
-    animation: studio-burst 1.4s var(--ease-out-soft) forwards;
+    animation: studio-burst 1.4s var(--ease-out) forwards;
     pointer-events: none;
   }
 }
@@ -360,7 +367,7 @@
 }
 @layer utilities {
   .animate-nudge {
-    animation: nudge 1.6s var(--ease-out-soft) 3;
+    animation: nudge 1.6s var(--ease-out) 3;
   }
 }
 
@@ -445,8 +452,11 @@
 
 /*
  * Motion utilities (docs/MOTION.md). CSS only, so they work in server components and from the first
- * paint, without waiting for JavaScript. Tokens in appearance.css; JavaScript presets in src/lib/motion.ts.
- * Only opacity and transform move. Everything stops for people who ask for less motion (rule above).
+ * paint, without waiting for JavaScript. Every entrance ends visible and only holds its first frame
+ * while it waits its turn (fill-mode `backwards`), so hover and press transforms stay free afterwards.
+ * Tokens in appearance.css; JavaScript presets in src/lib/motion.ts. Only opacity and transform move,
+ * except a measured height for parts that open in place and the stroke of a line being drawn.
+ * Everything stops for people who ask for less motion (rule above), and nothing waits its turn.
  */
 @keyframes motion-enter {
   from {
@@ -473,35 +483,92 @@
     transform: translateX(100%);
   }
 }
+@keyframes motion-meter {
+  from {
+    transform: translateX(-100%);
+  }
+}
+@keyframes motion-bar {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes motion-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
 @layer utilities {
-  /* A page's block coming in once: fades and rises a few pixels. */
+  /* A block coming in once: fades and rises a few pixels. */
   .motion-enter {
-    animation: motion-enter var(--dur-entrance) var(--ease-out) both;
+    animation: motion-enter var(--dur-entrance) var(--ease-out) backwards;
+    animation-delay: var(--motion-offset, 0s);
   }
-  /* Its children come in one after another (the first eight wait their turn, the rest come together). */
+
+  /*
+   * A page (PageContainer, Studio's pages): its blocks come in one after another, the title first.
+   * A block that has its own entrance (or holds one) is left to it, so nothing enters twice; it only
+   * inherits its place in the page's rhythm (--motion-offset). A skeleton page only fades in, late.
+   */
+  .motion-page:not(.motion-fade-late)
+    > :where(:not(.motion-enter, .motion-stagger, .motion-stagger-pop, .motion-fade, .motion-pop, :has(.motion-enter, .motion-stagger, .motion-stagger-pop))) {
+    animation: motion-enter var(--dur-entrance) var(--ease-out) backwards;
+  }
+
+  /* Children coming in one after another (cards of a grid, rows of a short list): rise, or pop for chips. */
   .motion-stagger > * {
-    animation: motion-enter var(--dur-entrance) var(--ease-out) both;
+    animation: motion-enter var(--dur-entrance) var(--ease-out) backwards;
   }
-  .motion-stagger > :nth-child(2) { animation-delay: calc(var(--stagger) * 1); }
-  .motion-stagger > :nth-child(3) { animation-delay: calc(var(--stagger) * 2); }
-  .motion-stagger > :nth-child(4) { animation-delay: calc(var(--stagger) * 3); }
-  .motion-stagger > :nth-child(5) { animation-delay: calc(var(--stagger) * 4); }
-  .motion-stagger > :nth-child(6) { animation-delay: calc(var(--stagger) * 5); }
-  .motion-stagger > :nth-child(7) { animation-delay: calc(var(--stagger) * 6); }
-  .motion-stagger > :nth-child(n + 8) { animation-delay: calc(var(--stagger) * 7); }
-  /* Something that appears where it was asked for (a chip, a card just created, a result). */
+  .motion-stagger-pop > * {
+    animation: motion-pop var(--dur-standard) var(--ease-out) backwards;
+  }
+
+  /*
+   * The rhythm, shared by pages and staggered groups: the gaps shrink (40, 35, 30… ms), so a group reads
+   * as one wave rather than a metronome, and the ninth item onwards comes with the eighth (175 ms).
+   * The same ladder is staggerDelay() in src/lib/motion.ts.
+   */
+  :is(.motion-stagger, .motion-stagger-pop) > * {
+    animation-delay: var(--motion-offset, 0s);
+  }
+  .motion-page > :nth-child(2) { --motion-offset: var(--stagger); }
+  .motion-page > :nth-child(3) { --motion-offset: calc(var(--stagger) * 1.875); }
+  .motion-page > :nth-child(4) { --motion-offset: calc(var(--stagger) * 2.625); }
+  .motion-page > :nth-child(5) { --motion-offset: calc(var(--stagger) * 3.25); }
+  .motion-page > :nth-child(6) { --motion-offset: calc(var(--stagger) * 3.75); }
+  .motion-page > :nth-child(7) { --motion-offset: calc(var(--stagger) * 4.125); }
+  .motion-page > :nth-child(n + 8) { --motion-offset: calc(var(--stagger) * 4.375); }
+  /* :nth-child(n) matches every block; it only raises the rule above a block's own .motion-fade or .motion-pop. */
+  .motion-page > :nth-child(n) { animation-delay: var(--motion-offset, 0s); }
+  :is(.motion-stagger, .motion-stagger-pop) > :nth-child(2) { animation-delay: calc(var(--motion-offset, 0s) + var(--stagger)); }
+  :is(.motion-stagger, .motion-stagger-pop) > :nth-child(3) { animation-delay: calc(var(--motion-offset, 0s) + var(--stagger) * 1.875); }
+  :is(.motion-stagger, .motion-stagger-pop) > :nth-child(4) { animation-delay: calc(var(--motion-offset, 0s) + var(--stagger) * 2.625); }
+  :is(.motion-stagger, .motion-stagger-pop) > :nth-child(5) { animation-delay: calc(var(--motion-offset, 0s) + var(--stagger) * 3.25); }
+  :is(.motion-stagger, .motion-stagger-pop) > :nth-child(6) { animation-delay: calc(var(--motion-offset, 0s) + var(--stagger) * 3.75); }
+  :is(.motion-stagger, .motion-stagger-pop) > :nth-child(7) { animation-delay: calc(var(--motion-offset, 0s) + var(--stagger) * 4.125); }
+  :is(.motion-stagger, .motion-stagger-pop) > :nth-child(n + 8) { animation-delay: calc(var(--motion-offset, 0s) + var(--stagger) * 4.375); }
+
+  /* Something that appears where it was asked for (a chip, a card just created, a result, a check). */
   .motion-pop {
-    animation: motion-pop var(--dur-standard) var(--ease-out) both;
+    animation: motion-pop var(--dur-standard) var(--ease-out) backwards;
   }
+  /* Content that replaces other content (a panel's body, an empty state, text that arrives). */
   .motion-fade {
-    animation: motion-fade var(--dur-standard) var(--ease-out) both;
+    animation: motion-fade var(--dur-standard) var(--ease-out) backwards;
   }
+  /* A placeholder shown while waiting (loading skeletons): it only fades in if the wait lasts, so a
+   * fast page never flashes it. */
+  .motion-fade-late {
+    animation: motion-fade var(--dur-standard) var(--ease-out) var(--dur-micro) backwards;
+  }
+
   /* A clickable card: lifts by a pixel under the mouse, presses in when clicked. */
   .motion-lift {
     transition:
       transform var(--dur-micro) var(--ease-out),
       border-color var(--dur-micro) var(--ease-out),
-      background-color var(--dur-micro) var(--ease-out);
+      background-color var(--dur-micro) var(--ease-out),
+      box-shadow var(--dur-micro) var(--ease-out);
   }
   @media (hover: hover) and (pointer: fine) {
     .motion-lift:hover {
@@ -513,6 +580,7 @@
     transform: translateY(0) scale(0.99);
     transition-duration: var(--dur-instant);
   }
+
   /* Something being prepared: a soft light passes over its shape. */
   .motion-shimmer {
     position: relative;
@@ -524,5 +592,80 @@
     inset: 0;
     background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--foreground) 6%, transparent), transparent);
     animation: motion-shimmer 1.6s var(--ease-in-out) infinite;
+  }
+
+  /*
+   * Data. A meter's fill (components/ui/meter.tsx) slides in once from its start a beat after its card,
+   * then glides to each new value. A chart's bars grow from their baseline and its lines draw once
+   * (conversations/ui/chart.tsx). Up to --dur-data: numbers and charts may take longer than UI.
+   */
+  .motion-meter {
+    transition: transform var(--dur-data) var(--ease-out);
+    animation: motion-meter var(--dur-data) var(--ease-out) backwards;
+    animation-delay: calc(var(--motion-offset, 0s) + var(--stagger) * 2);
+  }
+  .motion-bar {
+    transform-box: fill-box;
+    transform-origin: 50% 100%;
+    animation: motion-bar var(--dur-data) var(--ease-out) backwards;
+    /* Bars rise left to right within --dur-complex, whatever their number (--motion-i: 0 → 1). */
+    animation-delay: calc(var(--dur-complex) * var(--motion-i, 0));
+  }
+  .motion-bar[data-below] {
+    transform-origin: 50% 0;
+  }
+  .motion-draw {
+    stroke-dasharray: 1;
+    animation: motion-draw var(--dur-data) var(--ease-out) backwards;
+  }
+
+  /*
+   * A part that opens and closes in place (a card's details, a panel): its height follows its content
+   * (rows 0fr → 1fr), its content fades; closed, it is hidden from the keyboard and screen readers.
+   * <div class="motion-collapse" data-open?><div>…</div></div>
+   */
+  .motion-collapse {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      grid-template-rows var(--dur-complex) var(--ease-out),
+      opacity var(--dur-standard) var(--ease-out),
+      visibility var(--dur-complex);
+  }
+  .motion-collapse[data-open] {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    visibility: visible;
+  }
+  .motion-collapse > * {
+    min-height: 0;
+    overflow: hidden;
+  }
+}
+
+/* Every <details> opens and closes the same way where the browser can animate to its content's height
+ * (Chromium); elsewhere it simply opens. */
+@supports selector(::details-content) {
+  @layer base {
+    details {
+      interpolate-size: allow-keywords;
+    }
+    details::details-content {
+      block-size: 0;
+      overflow: clip;
+      opacity: 0;
+      transition:
+        block-size var(--dur-complex) var(--ease-out),
+        opacity var(--dur-standard) var(--ease-out),
+        content-visibility var(--dur-complex) allow-discrete;
+    }
+    details[open]::details-content {
+      block-size: auto;
+      opacity: 1;
+      /* Focus rings of what is inside stay whole once it is open. */
+      overflow-clip-margin: 4px;
+    }
   }
 }

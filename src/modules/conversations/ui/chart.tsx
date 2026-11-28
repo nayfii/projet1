@@ -13,6 +13,7 @@ const M = { top: 12, right: 16, bottom: 28, left: 52 };
  * A chart from an AI answer (line or bar, at most 3 series): thin marks, recessive grid, a legend for
  * several series, values on hover, and the same data as a table for anyone who prefers or needs it.
  * Colours are validated for colour-blind separation on the app's surfaces (globals.css --chart-*).
+ * When it appears, its bars grow from their baseline and its lines draw once; then it stays still.
  */
 export function Chart({ spec }: { spec: ChartSpec }) {
   const t = useTranslations("chat");
@@ -103,16 +104,35 @@ export function Chart({ spec }: { spec: ChartSpec }) {
             ? spec.series.map((s, si) => (
                 <g key={s.name} fill={SERIES[si]}>
                   {s.values.map((v, i) => (
-                    <path key={i} d={bar(i, si, v)} opacity={active === null || active === i ? 1 : 0.45} />
+                    <path
+                      key={i}
+                      d={bar(i, si, v)}
+                      // Grows from its baseline once, left to right (globals.css .motion-bar).
+                      className="motion-bar transition-opacity"
+                      data-below={v < 0 ? "" : undefined}
+                      style={{ "--motion-i": n > 1 ? i / (n - 1) : 0 } as React.CSSProperties}
+                      opacity={active === null || active === i ? 1 : 0.45}
+                    />
                   ))}
                 </g>
               ))
             : spec.series.map((s, si) => (
                 <g key={s.name}>
-                  <path d={line(s.values)} fill="none" stroke={SERIES[si]} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
-                  {/* End dot, and the hovered point: series colour with a ring of the surface. */}
+                  {/* Draws itself once, from the first point to the last (globals.css .motion-draw). */}
+                  <path d={line(s.values)} pathLength={1} className="motion-draw" fill="none" stroke={SERIES[si]} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+                  {/* End dot (it appears as the line reaches it), and the hovered point: series colour with a ring of the surface. */}
                   {[n - 1, ...(active !== null && active !== n - 1 ? [active] : [])].map((i) => (
-                    <circle key={i} cx={x(i)} cy={y(s.values[i])} r={4} fill={SERIES[si]} stroke="var(--card)" strokeWidth={2} />
+                    <circle
+                      key={i}
+                      cx={x(i)}
+                      cy={y(s.values[i])}
+                      r={4}
+                      fill={SERIES[si]}
+                      stroke="var(--card)"
+                      strokeWidth={2}
+                      className={i === n - 1 ? "motion-fade" : undefined}
+                      style={i === n - 1 ? { animationDelay: "var(--dur-data)" } : undefined}
+                    />
                   ))}
                 </g>
               ))}

@@ -27,6 +27,10 @@ import { Spinner } from "@/components/ui/form";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { AnimatePresence, motion } from "motion/react";
+import { PRESET, SPRING } from "@/lib/motion";
+import { AnimatedNumber } from "@/components/motion/animated-number";
+import { GlideGroup, GlideIndicator } from "@/components/motion/glide";
 import type { DocumentRow, EntryRow, SuggestionRow } from "../server/queries";
 import { decideSuggestionAction, deleteDocumentAction, deleteEntryAction, proposePromotionAction } from "../server/actions";
 import { EntryDialog } from "./entry-dialog";
@@ -86,25 +90,25 @@ export function MemorySpaceView({
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="glass-subtle flex gap-1 rounded-full border p-1" role="tablist">
-          {tabs
-            .filter((x) => x.show)
-            .map((x) => (
-              <button
-                key={x.key}
-                role="tab"
-                aria-selected={tab === x.key}
-                onClick={() => setTab(x.key)}
-                className={cn(
-                  "flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[13px] transition-colors duration-[var(--dur-micro)]",
-                  tab === x.key ? "bg-[var(--glass-selected)] font-medium shadow-[inset_0_1px_0_0_var(--glass-highlight),0_0_0_1px_var(--glass-ring)]" : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {x.label}
-                <span className="tabular-nums text-muted-foreground">{x.count}</span>
-              </button>
-            ))}
-        </div>
+        <GlideGroup>
+          <div className="glass-subtle isolate flex gap-1 rounded-full border p-1" role="tablist">
+            {tabs
+              .filter((x) => x.show)
+              .map((x) => (
+                <button
+                  key={x.key}
+                  role="tab"
+                  aria-selected={tab === x.key}
+                  onClick={() => setTab(x.key)}
+                  className={cn("relative flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[13px] transition-colors", tab === x.key ? "font-medium" : "text-muted-foreground hover:text-foreground")}
+                >
+                  {tab === x.key ? <GlideIndicator className="bg-[var(--glass-selected)] shadow-[inset_0_1px_0_0_var(--glass-highlight),0_0_0_1px_var(--glass-ring)]" /> : null}
+                  {x.label}
+                  <AnimatedNumber value={x.count} className="text-muted-foreground" />
+                </button>
+              ))}
+          </div>
+        </GlideGroup>
         {space.canWrite ? (
           <div className="flex gap-2">
             {tab === "documents" ? (
@@ -190,10 +194,13 @@ function EntriesList({
       else toast.info(t("nothingGeneral"));
     });
 
+  // An entry added appears where it lands, one deleted leaves at once and the others close the gap.
   return (
-    <div className="space-y-3">
+    <div className="relative flex flex-col gap-3">
+      <AnimatePresence initial={false} mode="popLayout">
       {entries.map((e) => (
-        <Card key={e.id} id={`entry-${e.id}`} className={cn("p-5 transition-shadow", highlight === e.id && "ring-2 ring-brand/40")}>
+        <motion.div key={e.id} layout="position" variants={PRESET.pop} initial="hidden" animate="shown" exit="exit" transition={{ layout: SPRING.layout }}>
+        <Card id={`entry-${e.id}`} className={cn("p-5 transition-shadow", highlight === e.id && "ring-2 ring-brand/40")}>
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
               <p className="font-medium">{e.title}</p>
@@ -239,7 +246,9 @@ function EntriesList({
             ) : null}
           </div>
         </Card>
+        </motion.div>
       ))}
+      </AnimatePresence>
 
       <EntryDialog
         open={editing !== null}

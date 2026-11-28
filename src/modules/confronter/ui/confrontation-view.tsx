@@ -4,6 +4,7 @@ import * as React from "react";
 import { useFormatter, useTranslations } from "next-intl";
 import { AlertTriangleIcon, CheckCircle2Icon, CheckIcon, GitForkIcon, ScaleIcon, SearchCheckIcon, XIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { GlideGroup, GlideIndicator } from "@/components/motion/glide";
 import { Markdown } from "@/modules/conversations/ui/markdown";
 import { ModelName } from "@/modules/conversations/ui/provider-mark";
 import { AssistantAvatar } from "@/modules/avatars/ui/assistant-avatar";
@@ -63,23 +64,24 @@ export function ConfrontationView({
         <Progress confrontation={confrontation} progress={progress ?? []} />
       ) : (
         <>
-          <div role="tablist" aria-label={t("title")} className="flex gap-1 border-b px-2 pt-2">
-            {(["synthesis", "answers", "critiques"] as const).map((key) => (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                aria-selected={tab === key}
-                onClick={() => setTab(key)}
-                className={cn(
-                  "-mb-px rounded-t-md border-b-2 px-3 py-1.5 text-[13px] transition-colors",
-                  tab === key ? "border-brand font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {key === "synthesis" ? t("tabSynthesis") : key === "answers" ? t("tabAnswers", { count: confrontation.answers.length }) : t("tabCritiques", { count: confrontation.critiques.length })}
-              </button>
-            ))}
-          </div>
+          <GlideGroup>
+            <div role="tablist" aria-label={t("title")} className="isolate flex gap-1 border-b px-2 pt-2">
+              {(["synthesis", "answers", "critiques"] as const).map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === key}
+                  onClick={() => setTab(key)}
+                  className={cn("relative -mb-px rounded-t-md px-3 pt-1.5 pb-2 text-[13px] transition-colors", tab === key ? "font-medium text-foreground" : "text-muted-foreground hover:text-foreground")}
+                >
+                  {/* The line under the selected tab glides to the next one. */}
+                  {tab === key ? <GlideIndicator className="top-auto h-0.5 rounded-full bg-brand" /> : null}
+                  {key === "synthesis" ? t("tabSynthesis") : key === "answers" ? t("tabAnswers", { count: confrontation.answers.length }) : t("tabCritiques", { count: confrontation.critiques.length })}
+                </button>
+              ))}
+            </div>
+          </GlideGroup>
 
           <div role="tabpanel" className="space-y-4 px-4 py-4">
             {tab === "synthesis" ? (
@@ -173,7 +175,7 @@ function Progress({ confrontation, progress }: { confrontation: Confrontation; p
           const s = seat(m.id);
           return (
             <div key={m.id} className="flex w-28 flex-col items-center gap-2 text-center">
-              <AssistantAvatar provider={m.provider} size={64} state={s.state} animated={s.active || s.state === "happy"} seed={m.id} className={cn("transition-transform duration-500", !s.active && "scale-[0.8125]")} />
+              <AssistantAvatar provider={m.provider} size={64} state={s.state} animated={s.active || s.state === "happy"} seed={m.id} className={cn("transition-transform duration-[var(--dur-complex)]", !s.active && "scale-[0.8125]")} />
               <span className="text-[13px] font-medium">{modelDisplay(m.provider, m.label).brand}</span>
               <span className={cn("text-xs", s.active ? "text-foreground" : "text-muted-foreground")}>{s.label}</span>
             </div>

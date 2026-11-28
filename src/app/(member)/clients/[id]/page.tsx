@@ -162,7 +162,7 @@ export default async function ClientPage({ params }: PageProps<"/clients/[id]">)
           <p className="text-xs text-muted-foreground">{t("createdOn", { date: format.dateTime(new Date(client.created_at), { dateStyle: "long" }) })}</p>
           {sections.map(({ icon: Icon, title, body, value }) => {
             const card = (
-              <Card className="h-full p-4 transition-colors hover:border-foreground/20">
+              <Card className="h-full p-4 transition-colors group-hover:border-foreground/20">
                 <div className="flex items-start justify-between">
                   <Icon className="size-4 text-muted-foreground" />
                   {value ? <span className="text-xs text-muted-foreground">{value}</span> : null}
@@ -172,7 +172,7 @@ export default async function ClientPage({ params }: PageProps<"/clients/[id]">)
               </Card>
             );
             return space ? (
-              <Link key={title} href={`/memory/${space.spaceId}`} className="block rounded-xl">
+              <Link key={title} href={`/memory/${space.spaceId}`} className="motion-lift group block rounded-2xl">
                 {card}
               </Link>
             ) : (

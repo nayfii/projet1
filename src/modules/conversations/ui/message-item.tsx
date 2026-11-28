@@ -361,7 +361,7 @@ function UserMessage({
                 setTimeout(() => setCopied(false), 1500);
               }}
             >
-              {copied ? <CheckIcon /> : <CopyIcon />}
+              {copied ? <CheckIcon className="motion-pop" /> : <CopyIcon />}
             </Button>
           </Tooltip>
           {onEdit ? (
@@ -430,7 +430,8 @@ export function AttachmentChip({
   );
   const className = cn(
     "inline-flex h-8 items-center gap-1.5 rounded-lg border bg-card px-2.5 text-[13px]",
-    pending && "animate-pulse text-muted-foreground",
+    // Being read: a soft light passes over it, like every other thing being prepared.
+    pending && "motion-shimmer text-muted-foreground",
   );
   return (
     <span className={className}>
@@ -612,7 +613,7 @@ function AssistantMessage({
                   setTimeout(() => setCopied(false), 1500);
                 }}
               >
-                {copied ? <CheckIcon /> : <CopyIcon />}
+                {copied ? <CheckIcon className="motion-pop" /> : <CopyIcon />}
               </Button>
             </Tooltip>
           ) : null}
@@ -673,7 +674,7 @@ function WebSourceList({ sources }: { sources: TimelineMessage["webSources"] }) 
         <GlobeIcon className="size-3.5" />
         {t("webSources")}
       </p>
-      <div className="flex flex-wrap gap-1.5">
+      <div className="motion-stagger-pop flex flex-wrap gap-1.5">
         {sources.map((s) => (
           <a
             key={s.url}
@@ -751,7 +752,7 @@ function useAssistantMood(live: boolean, waiting: boolean, status: TimelineMessa
 function GeneratedImages({ images }: { images: TimelineMessage["attachments"] }) {
   const t = useTranslations("chat");
   return (
-    <div className="flex flex-wrap gap-3" data-testid="generated-images">
+    <div className="motion-stagger-pop flex flex-wrap gap-3" data-testid="generated-images">
       {images.map((image) => (
         <figure key={image.id} className="group/image relative w-full max-w-md overflow-hidden rounded-2xl border bg-muted/40">
           <a href={`/api/attachments/${image.id}?inline=1`} target="_blank" rel="noopener" aria-label={t("openImage")}>

@@ -138,7 +138,8 @@ function Chip({ active, onClick, children, testId }: { active: boolean; onClick:
       aria-expanded={active}
       data-testid={testId}
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground",
+        // What the answer used or learned arrives with it: the chip pops in where it stays.
+        "motion-pop inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
         active && "bg-muted text-foreground",
       )}
     >

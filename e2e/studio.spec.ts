@@ -46,7 +46,7 @@ test.beforeAll(async ({ browser }) => {
 test("the console keeps everything it had; the Workspace | Studio switch takes us to Studio", async () => {
   await page.goto("/platform/companies");
   const nav = page.getByRole("navigation", { name: "Navigation" });
-  await expect(nav.getByRole("link")).toHaveText(["Accueil", "Entreprises", "Offres", "Équipe", "Applis", "Versions", "Aperçu", "Debug", "Consommation", "Fournisseurs", "Modèles et tarifs", "Journal"]);
+  await expect(nav.getByRole("link")).toHaveText(["Accueil", "Entreprises", "Offres", "Équipe", "Applis", "Plugins", "Versions", "Aperçu", "Debug", "Motion", "Consommation", "Fournisseurs", "Modèles et tarifs", "Journal"]);
   const spaces = page.getByRole("navigation", { name: "Espaces de notre équipe" });
   await expect(spaces.locator("[aria-current=page]")).toHaveText("Workspace");
   await shot(page, "studio-01-console");

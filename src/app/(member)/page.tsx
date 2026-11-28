@@ -90,7 +90,7 @@ export default async function HomePage() {
           <h2 id="setup" className="mb-3 text-[13px] font-medium text-muted-foreground">
             {t("setupTitle", { done: checklist.filter((i) => i.done).length, total: checklist.length })}
           </h2>
-          <ol className="grid gap-2 sm:grid-cols-3">
+          <ol className="motion-stagger grid gap-2 sm:grid-cols-3">
             {checklist.map(({ key, icon: Icon, done }) => (
               <li key={key}>
                 {done ? (
@@ -103,7 +103,7 @@ export default async function HomePage() {
                 ) : (
                   <Link
                     href={`/onboarding?step=${key}`}
-                    className={cn("group flex h-full items-center gap-3 glass-standard rounded-xl border px-4 py-3 text-sm transition-colors hover:border-foreground/25")}
+                    className={cn("motion-lift group flex h-full items-center gap-3 glass-standard rounded-xl border px-4 py-3 text-sm")}
                   >
                     <span className="flex size-7 items-center justify-center rounded-full bg-brand-soft text-brand">
                       <Icon className="size-4" />
@@ -120,7 +120,7 @@ export default async function HomePage() {
 
       {/* Until the person has imported once: bring what their former AI tools knew (CLAUDE.md §12). */}
       {!imported ? (
-        <Link href="/memory/import" className="group mb-8 flex items-center gap-4 glass-standard rounded-xl border px-4 py-3.5 transition-colors hover:border-foreground/25" data-testid="home-import">
+        <Link href="/memory/import" className="motion-lift group mb-8 flex items-center gap-4 glass-standard rounded-xl border px-4 py-3.5" data-testid="home-import">
           <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand">
             <DownloadIcon className="size-4" />
           </span>
@@ -133,10 +133,10 @@ export default async function HomePage() {
         </Link>
       ) : null}
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="motion-stagger grid gap-3 sm:grid-cols-2">
         {tiles.map(({ icon: Icon, title, body, href }) => (
-          <Link key={title} href={href} className="rounded-xl">
-            <Card liquid className="h-full p-5 transition-colors hover:border-foreground/20">
+          <Link key={title} href={href} className="motion-lift group rounded-2xl">
+            <Card liquid className="h-full p-5 transition-colors group-hover:border-foreground/20">
               <div className="flex items-start justify-between">
                 <div className="flex size-9 items-center justify-center rounded-lg bg-muted text-muted-foreground">
                   <Icon className="size-4" />

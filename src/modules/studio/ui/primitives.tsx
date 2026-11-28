@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
+import { GlideGroup, GlideIndicator } from "@/components/motion/glide";
 import { todayIso } from "../logic/dates";
 import { PRIORITIES, TASK_STATUSES, type Category, type CategoryIcon as CategoryIconName, type Priority, type TaskStatus } from "../types";
 
@@ -537,7 +538,12 @@ export function ProgressBar({ ratio, label, tone = "default", className }: { rat
       aria-valuenow={ratio === null ? undefined : Math.round(ratio * 100)}
       className={cn("h-1.5 w-full overflow-hidden rounded-full bg-muted", className)}
     >
-      {ratio !== null ? <div className={cn("h-full rounded-full transition-[width] duration-500 ease-out", tone === "success" ? "bg-success" : "bg-foreground/70")} style={{ width: ratio > 0 ? `${Math.max(2, Math.round(ratio * 100))}%` : "0%" }} /> : null}
+      {ratio !== null ? (
+        <div
+          className={cn("motion-meter h-full w-full rounded-full", tone === "success" ? "bg-success" : "bg-foreground/70")}
+          style={{ transform: `translateX(${ratio > 0 ? Math.max(2, Math.round(ratio * 100)) - 100 : -100}%)` }}
+        />
+      ) : null}
     </div>
   );
 }
@@ -570,11 +576,12 @@ export function Kbd({ children }: { children: React.ReactNode }) {
   return <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded border bg-muted px-1 font-sans text-[11px] font-medium text-muted-foreground">{children}</kbd>;
 }
 
-/** Segmented control (views, tabs): arrow keys move between options. */
+/** Segmented control (views, tabs): arrow keys move between options; the selection glides to its option. */
 export function Segmented<T extends string>({ value, options, onChange, label, className }: { value: T; options: { value: T; label: string; icon?: React.ReactNode }[]; onChange: (v: T) => void; label: string; className?: string }) {
   const refs = React.useRef<(HTMLButtonElement | null)[]>([]);
   return (
-    <div role="tablist" aria-label={label} className={cn("inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-full border bg-muted/50 p-0.5", className)}>
+    <GlideGroup>
+    <div role="tablist" aria-label={label} className={cn("isolate inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-full border bg-muted/50 p-0.5", className)}>
       {options.map((o, i) => {
         const active = o.value === value;
         return (
@@ -596,16 +603,18 @@ export function Segmented<T extends string>({ value, options, onChange, label, c
               refs.current[next]?.focus();
             }}
             className={cn(
-              "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-3.5",
-              active ? "bg-background font-medium text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
+              "relative inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-3.5",
+              active ? "font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
             )}
           >
+            {active ? <GlideIndicator className="bg-background shadow-xs" /> : null}
             {o.icon}
             {o.label}
           </button>
         );
       })}
     </div>
+    </GlideGroup>
   );
 }
 
@@ -625,7 +634,7 @@ export function PageHeader({ title, description, actions }: { title: string; des
 /** An empty section: a short explanation and the obvious next step. */
 export function EmptyNote({ icon, title, body, action, className }: { icon?: React.ReactNode; title: string; body?: string; action?: React.ReactNode; className?: string }) {
   return (
-    <div className={cn("flex flex-col items-center justify-center rounded-xl border border-dashed px-6 py-10 text-center animate-message-in", className)}>
+    <div className={cn("flex flex-col items-center justify-center rounded-xl border border-dashed px-6 py-10 text-center motion-fade", className)}>
       {icon ? <div className="mb-3 flex size-10 items-center justify-center rounded-full bg-muted text-muted-foreground [&_svg]:size-5">{icon}</div> : null}
       <p className="text-sm font-medium">{title}</p>
       {body ? <p className="mt-1 max-w-sm text-[13px] text-muted-foreground">{body}</p> : null}

@@ -79,7 +79,14 @@ export const PRESET = {
   },
 } as const satisfies Record<string, Variants>;
 
-/** The delay of the item at `index` in a staggered group: the first items wait, the rest come together. */
+/**
+ * How many steps each item of a group waits: the gaps shrink (40, 35, 30… ms), so the group reads as one
+ * wave rather than a metronome; from the eighth item on, everything comes together (175 ms). The same
+ * ladder as `.motion-stagger` and `.motion-page` in globals.css.
+ */
+const LADDER = [0, 1, 1.875, 2.625, 3.25, 3.75, 4.125, 4.375] as const;
+
+/** The delay (seconds) of the item at `index` in a staggered group. */
 export function staggerDelay(index: number, step: number = STAGGER): number {
-  return Math.min(index, STAGGER_MAX_ITEMS) * step;
+  return LADDER[Math.max(0, Math.min(index, STAGGER_MAX_ITEMS - 1))] * step;
 }

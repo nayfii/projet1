@@ -3,11 +3,12 @@ import { PageContainer } from "./page-header";
 
 /**
  * Shown the instant a link is clicked, while the next page is prepared on the server (loading.tsx):
- * the navigation feels immediate instead of waiting on a frozen screen.
+ * the navigation feels immediate instead of waiting on a frozen screen. It fades in only if the wait
+ * lasts (`.motion-fade-late`), so a fast page never flashes it.
  */
 export function PageSkeleton({ cards = 4 }: { cards?: number }) {
   return (
-    <PageContainer aria-busy className="max-w-5xl">
+    <PageContainer aria-busy className="motion-fade-late max-w-5xl">
       <div className="space-y-2 pb-8">
         <Skeleton className="h-7 w-56" />
         <Skeleton className="h-4 w-80 max-w-full" />
@@ -24,7 +25,7 @@ export function PageSkeleton({ cards = 4 }: { cards?: number }) {
 /** A conversation being opened: a few message shapes and the message box. */
 export function ChatSkeleton() {
   return (
-    <div aria-busy className="flex h-full min-h-0 flex-col">
+    <div aria-busy className="motion-fade-late flex h-full min-h-0 flex-col">
       <div className="flex-1 overflow-hidden">
         <div className="mx-auto w-full max-w-3xl space-y-8 px-4 py-10 sm:px-6">
           <div className="flex justify-end">

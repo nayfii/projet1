@@ -28,7 +28,8 @@ export function SourceList({ sources, onOpen }: { sources: SourceProof[]; onOpen
   return (
     <section aria-label={t("title")} className="space-y-1.5 pt-1">
       <p className="text-xs font-medium text-muted-foreground">{t("title")}</p>
-      <div className="grid gap-1.5 sm:grid-cols-2">
+      {/* The sources arrive with the answer: they pop in one after another, where they will stay. */}
+      <div className="motion-stagger-pop grid gap-1.5 sm:grid-cols-2">
         {sources.map((s) => (
           <button
             key={s.position}

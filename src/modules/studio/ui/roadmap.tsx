@@ -37,7 +37,7 @@ export function RoadmapPage() {
   const ahead = live.filter((m) => m.status !== "done").length;
 
   return (
-    <div className="mx-auto w-full max-w-[90rem] px-4 py-8 sm:px-8 sm:py-10">
+    <div className="motion-page mx-auto w-full max-w-[90rem] px-4 py-8 sm:px-8 sm:py-10">
       <PageHeader
         title={t("title")}
         description={live.length ? t("summary", { ahead, done: live.length - ahead }) : t("summaryEmpty")}
@@ -63,6 +63,8 @@ export function RoadmapPage() {
         }
       />
 
+      {/* One block for every view: switching views swaps its content at once. */}
+      <div>
       {live.length === 0 ? (
         <EmptyNote
           icon={<MapIcon />}
@@ -80,6 +82,7 @@ export function RoadmapPage() {
       ) : (
         <ChronoList milestones={live} />
       )}
+      </div>
 
       {archived.length ? (
         <div className="mt-8">
@@ -87,7 +90,12 @@ export function RoadmapPage() {
             <ArchiveIcon />
             {t("archived", { count: archived.length })}
           </Button>
-          {showArchived ? <ChronoList milestones={archived} compact /> : null}
+          {/* The archive opens in place: its height follows its content. */}
+          <div className="motion-collapse" data-open={showArchived || undefined}>
+            <div>
+              <ChronoList milestones={archived} compact />
+            </div>
+          </div>
         </div>
       ) : null}
     </div>

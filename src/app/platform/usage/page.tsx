@@ -12,6 +12,7 @@ import { companyMargin, convert, totalInEur, type Currency } from "@/modules/pla
 import { ExchangeRateForm } from "@/modules/platform/ui/exchange-rate-form";
 import { PeriodSelect } from "@/modules/usage/ui/period-select";
 import { Stat } from "@/modules/usage/ui/stat";
+import { AnimatedNumber } from "@/components/motion/animated-number";
 import { UsageTable } from "@/modules/usage/ui/usage-table";
 import { monthRange, recentMonths } from "@/modules/usage/period";
 
@@ -30,8 +31,10 @@ export default async function PlatformUsagePage({ searchParams }: PageProps<"/pl
   const [rows, settings] = await Promise.all([getUsageOverview(from, to), getPlatformSettings()]);
   const rate = settings.usdToEur;
 
-  const money = (v: number, currency: Currency) => format.number(v, { style: "currency", currency, maximumFractionDigits: Math.abs(v) < 10 ? 2 : 0 });
-  const usd = (v: number) => format.number(v, { style: "currency", currency: "USD", maximumFractionDigits: v < 1 ? 4 : 2 });
+  const moneyFormat = (v: number, currency: Currency) => ({ style: "currency", currency, maximumFractionDigits: Math.abs(v) < 10 ? 2 : 0 }) as const;
+  const usdFormat = (v: number) => ({ style: "currency", currency: "USD", maximumFractionDigits: v < 1 ? 4 : 2 }) as const;
+  const money = (v: number, currency: Currency) => format.number(v, moneyFormat(v, currency));
+  const usd = (v: number) => format.number(v, usdFormat(v));
   const n = (v: number) => format.number(v, { maximumFractionDigits: 0 });
   const pct = (v: number) => format.number(v, { style: "percent", maximumFractionDigits: 0 });
   const options = months.map((m) => {
@@ -60,21 +63,21 @@ export default async function PlatformUsagePage({ searchParams }: PageProps<"/pl
       {companies.length === 0 ? (
         <EmptyState icon={<GaugeIcon />} title={t("emptyTitle")} />
       ) : (
-        <div className="space-y-8">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="motion-page space-y-8">
+          <div className="motion-stagger grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Stat
               label={t("revenue")}
-              value={totals.revenue === null ? "—" : money(totals.revenue, "EUR")}
+              value={totals.revenue === null ? "—" : <AnimatedNumber value={totals.revenue} format={moneyFormat(totals.revenue, "EUR")} />}
               hint={unpriced ? t("unpriced", { count: unpriced }) : t("revenueHint")}
             />
-            <Stat label={t("aiCost")} value={usd(costUsd)} hint={costEur === null ? t("estimate") : t("aiCostEur", { eur: money(costEur, "EUR") })} />
+            <Stat label={t("aiCost")} value={<AnimatedNumber value={costUsd} format={usdFormat(costUsd)} />} hint={costEur === null ? t("estimate") : t("aiCostEur", { eur: money(costEur, "EUR") })} />
             <Stat
               label={t("margin")}
-              value={totals.margin === null ? "—" : money(totals.margin, "EUR")}
+              value={totals.margin === null ? "—" : <AnimatedNumber value={totals.margin} format={moneyFormat(totals.margin, "EUR")} />}
               hint={totals.margin === null ? t("marginNeedsRate") : marginRate === null ? t("estimate") : t("marginRate", { rate: pct(marginRate) })}
               tone={totals.margin !== null && totals.margin < 0 ? "danger" : undefined}
             />
-            <Stat label={t("video")} value={n(videoCredits)} hint={t("videoHint", { renders })} />
+            <Stat label={t("video")} value={<AnimatedNumber value={videoCredits} format={{ maximumFractionDigits: 0 }} />} hint={t("videoHint", { renders })} />
           </div>
 
           <UsageTable

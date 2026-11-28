@@ -3,7 +3,6 @@
 import { useActionState, useCallback, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { motion } from "motion/react";
 import { ArrowRightIcon, CheckIcon, FileTextIcon, UsersIcon } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -61,13 +60,8 @@ export function OnboardingWizard(props: Props) {
   return (
     <div className="w-full max-w-lg">
       {inProgress(props.step) ? <Progress current={props.step} /> : null}
-      <motion.div
-        key={props.step}
-        initial={{ opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.25, ease: "easeOut" }}
-        className="mt-10"
-      >
+      {/* Each step comes in once (CSS: visible from the first paint, even before JavaScript). */}
+      <div key={props.step} className="motion-enter mt-10">
         {props.step === "start" ? <StartStep {...props} /> : null}
 
         {props.step === "avatar" && props.avatar ? (
@@ -153,7 +147,7 @@ export function OnboardingWizard(props: Props) {
           </StepFrame>
         ) : null}
 
-      </motion.div>
+      </div>
     </div>
   );
 }
@@ -244,7 +238,7 @@ function Progress({ current }: { current: ProgressStep }) {
         <li key={step} className="flex-1">
           <div
             className={cn(
-              "h-1 rounded-full transition-colors duration-300",
+              "h-1 rounded-full transition-colors duration-[var(--dur-complex)]",
               i < index ? "bg-brand" : i === index ? "bg-brand/60" : "bg-border",
             )}
           />

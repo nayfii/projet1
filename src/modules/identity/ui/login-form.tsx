@@ -3,7 +3,6 @@
 import { useActionState, useState } from "react";
 import { useTranslations } from "next-intl";
 import { MailIcon } from "lucide-react";
-import { motion } from "motion/react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Field, FormMessage, SubmitButton } from "@/components/ui/form";
@@ -34,12 +33,8 @@ function LoginFlow({ next, googleEnabled, linkError, showLocalMailHint, onReset 
   const sentTo = linkState?.ok ? linkState.data?.email : null;
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.25, ease: "easeOut" }}
-      className="w-full max-w-sm"
-    >
+    // CSS entrance: the form is there from the first paint, even before JavaScript has loaded.
+    <div className="motion-enter w-full max-w-sm">
       {sentTo ? (
         <div className="space-y-6 text-center">
           <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-brand-soft text-brand">
@@ -122,7 +117,7 @@ function LoginFlow({ next, googleEnabled, linkError, showLocalMailHint, onReset 
 
         </div>
       )}
-    </motion.div>
+    </div>
   );
 }
 

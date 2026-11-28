@@ -75,7 +75,9 @@ export function HandoverCard({ handover, className }: { handover: Handover; clas
         </Button>
       </header>
 
-      {open ? (
+      {/* The file opens and closes in place: its height follows its content. */}
+      <div className="motion-collapse" data-open={open || undefined}>
+        <div>
         <div className="space-y-4 border-t px-4 py-4">
           <p className="text-xs text-muted-foreground">{handover.aiGenerated ? t("handoverAi") : t("handoverManual")}</p>
           {editing ? (
@@ -112,7 +114,8 @@ export function HandoverCard({ handover, className }: { handover: Handover; clas
             ))
           )}
         </div>
-      ) : null}
+        </div>
+      </div>
     </section>
   );
 }

@@ -376,7 +376,7 @@ function CodeView({ body, lang }: { body: string; lang: string | null }) {
           }}
           className="inline-flex items-center gap-1 rounded-md px-2 py-1 hover:bg-accent hover:text-foreground"
         >
-          {copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
+          {copied ? <CheckIcon className="motion-pop size-3.5" /> : <CopyIcon className="size-3.5" />}
           {copied ? t("copied") : t("copy")}
         </button>
       </div>

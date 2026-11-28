@@ -124,7 +124,7 @@ export function CopyLinkButton({ link }: { link: string }) {
         setTimeout(() => setCopied(false), 2000);
       }}
     >
-      {copied ? <CheckIcon /> : <CopyIcon />}
+      {copied ? <CheckIcon className="motion-pop" /> : <CopyIcon />}
       {copied ? t("linkCopied") : t("copyLink")}
     </Button>
   );

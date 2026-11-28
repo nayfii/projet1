@@ -20,6 +20,7 @@ import { APP_VERSION } from "@/lib/version";
 import { cn } from "@/lib/utils";
 import { PageContainer } from "@/components/ui/page-header";
 import { Card } from "@/components/ui/card";
+import { AnimatedNumber } from "@/components/motion/animated-number";
 import { providersWithKeys } from "@/modules/providers/server/registry";
 import { PROVIDER_BRANDS, PROVIDER_IDS } from "@/modules/providers/types";
 
@@ -69,8 +70,11 @@ export default async function PlatformHomePage() {
   const d = (data ?? null) as Dashboard | null;
   const rate = d?.usd_to_eur ?? null;
   const eur = (usd: number) => (rate ? usd * rate : null);
-  const money = (value: number | null, currency = "EUR") =>
-    value === null ? "—" : format.number(value, { style: "currency", currency, maximumFractionDigits: value < 100 ? 2 : 0 });
+  const moneyFormat = (value: number, currency = "EUR") => ({ style: "currency", currency, maximumFractionDigits: value < 100 ? 2 : 0 }) as const;
+  const money = (value: number | null, currency = "EUR") => (value === null ? "—" : format.number(value, moneyFormat(value, currency)));
+  // The key figures roll to their new value when they change (the page refreshes, a launch ends).
+  const live = (value: number | null) => (value === null ? "—" : <AnimatedNumber value={value} format={moneyFormat(value)} />);
+  const count = (value: number) => <AnimatedNumber value={value} format={{ maximumFractionDigits: 0 }} />;
   const n = (v: number) => format.number(v, { maximumFractionDigits: 0 });
   const revenue = d?.revenue_month?.EUR ?? null;
   const costMonthEur = d ? eur(d.month.cost_usd) : null;
@@ -88,11 +92,11 @@ export default async function PlatformHomePage() {
 
   const kpis = d
     ? [
-        { label: t("kpiCompanies"), value: n(d.companies.active), sub: t("kpiCompaniesSub", { count: d.companies.new_this_month }) },
-        { label: t("kpiPeople"), value: n(d.people.active_today), sub: t("kpiPeopleSub", { week: n(d.people.active_7d), seats: n(d.people.seats) }) },
-        { label: t("kpiRequests"), value: n(d.today.requests), sub: t("kpiRequestsSub", { month: n(d.month.requests) }) },
-        { label: t("kpiCost"), value: money(costMonthEur), sub: t("kpiCostSub", { today: money(eur(d.today.cost_usd)) }) },
-        { label: t("kpiRevenue"), value: money(revenue), sub: margin === null ? t("kpiRevenueNone") : t("kpiMargin", { margin }) },
+        { label: t("kpiCompanies"), value: count(d.companies.active), sub: t("kpiCompaniesSub", { count: d.companies.new_this_month }) },
+        { label: t("kpiPeople"), value: count(d.people.active_today), sub: t("kpiPeopleSub", { week: n(d.people.active_7d), seats: n(d.people.seats) }) },
+        { label: t("kpiRequests"), value: count(d.today.requests), sub: t("kpiRequestsSub", { month: n(d.month.requests) }) },
+        { label: t("kpiCost"), value: live(costMonthEur), sub: t("kpiCostSub", { today: money(eur(d.today.cost_usd)) }) },
+        { label: t("kpiRevenue"), value: live(revenue), sub: margin === null ? t("kpiRevenueNone") : t("kpiMargin", { margin }) },
       ]
     : [];
 
@@ -119,7 +123,7 @@ export default async function PlatformHomePage() {
         </Link>
       </header>
 
-      <section aria-label={t("numbers")} className="grid grid-cols-2 gap-3 md:grid-cols-5" data-testid="dashboard-kpis">
+      <section aria-label={t("numbers")} className="motion-stagger grid grid-cols-2 gap-3 md:grid-cols-5" data-testid="dashboard-kpis">
         {kpis.map((k) => (
           <Card liquid key={k.label} className="p-4">
             <p className="text-[12px] text-muted-foreground">{k.label}</p>

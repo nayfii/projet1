@@ -7,9 +7,14 @@ import { memoryLabel } from "../labels";
 import type { MemoryKind } from "../types";
 import { CheckIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
+import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
+import { TRANSITION } from "@/lib/motion";
 import { decideSuggestionAction } from "../server/actions";
 import { cancelClientAccessAction, decideClientAccessAction } from "../server/consciousness-actions";
+
+/** How a decided item leaves: its row closes (height and padding), its content fades. */
+const LEAVE = { height: 0, paddingTop: 0, paddingBottom: 0, opacity: 0 };
 
 type Proposal = { id: string; title: string; content: string; reason: string | null; kind: string; where: { kind: string; clientName: string | null } };
 
@@ -23,8 +28,10 @@ export function ProposalQueue({ proposals }: { proposals: Proposal[] }) {
   if (visible.length === 0) return <p className="text-[13px] text-muted-foreground">{t("hub.nothingToConfirm")}</p>;
   return (
     <ul className="divide-y rounded-xl border">
+      {/* A decided item lets go of its place softly; the others close the gap. */}
+      <AnimatePresence initial={false}>
       {visible.map((p) => (
-        <li key={p.id} className="flex items-start gap-3 px-4 py-3">
+        <motion.li key={p.id} exit={LEAVE} transition={TRANSITION.complex} className="flex items-start gap-3 overflow-hidden px-4 py-3">
           <div className="min-w-0 flex-1 space-y-0.5">
             <p className="text-[13.5px]">{p.content}</p>
             <p className="text-xs text-muted-foreground">
@@ -59,8 +66,9 @@ export function ProposalQueue({ proposals }: { proposals: Proposal[] }) {
           >
             {t("dismiss")}
           </Button>
-        </li>
+        </motion.li>
       ))}
+      </AnimatePresence>
     </ul>
   );
 }
@@ -93,8 +101,9 @@ export function AccessRequestQueue({ requests }: { requests: Request[] }) {
   };
   return (
     <ul className="divide-y rounded-xl border" data-testid="access-requests">
+      <AnimatePresence initial={false}>
       {visible.map((r) => (
-        <li key={r.id} className="space-y-2 px-4 py-3">
+        <motion.li key={r.id} exit={LEAVE} transition={TRANSITION.complex} className="space-y-2 overflow-hidden px-4 py-3">
           <p className="text-[13.5px]">
             {t("asks", { person: r.requester?.full_name ?? r.requester?.email ?? "?", client: r.client?.name ?? "?" })}
             {r.duration_days ? <span className="text-muted-foreground"> · {t("days", { count: r.duration_days })}</span> : null}
@@ -113,8 +122,9 @@ export function AccessRequestQueue({ requests }: { requests: Request[] }) {
               {t("refuse")}
             </Button>
           </div>
-        </li>
+        </motion.li>
       ))}
+      </AnimatePresence>
     </ul>
   );
 }

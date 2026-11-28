@@ -11,9 +11,12 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Field, Spinner } from "@/components/ui/form";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { cn } from "@/lib/utils";
+import { Meter } from "@/components/ui/meter";
+import { AnimatedNumber } from "@/components/motion/animated-number";
 import { QUOTA_WARNING_RATIO } from "../quota";
 import { setDefaultUserQuotaAction, setMemberQuotaAction } from "../server/actions";
+
+const WHOLE = { maximumFractionDigits: 0 } as const;
 
 type Member = { userId: string; name: string; email: string; avatarUrl: string | null; used: number; limit: number | null; hasOverride: boolean };
 
@@ -48,9 +51,9 @@ export function QuotasManager({
       <Card className="p-5">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <p className="text-sm font-medium">{t("companyTitle")}</p>
-          <p className="text-sm tabular-nums">{t("usedOf", { used: credits(company.used), limit: credits(company.limit) })}</p>
+          <p className="text-sm tabular-nums">{t.rich("usedOfLive", { used: () => <AnimatedNumber value={company.used} format={WHOLE} />, limit: () => <AnimatedNumber value={company.limit} format={WHOLE} /> })}</p>
         </div>
-        <Meter used={company.used} limit={company.limit} className="mt-3" />
+        <QuotaMeter used={company.used} limit={company.limit} className="mt-3" />
         <p className="mt-3 text-[13px] text-muted-foreground">
           {t("companyBody", { plan: credits(company.planCredits) })}
           {company.extraCredits > 0 ? ` ${t("extraCredits", { extra: credits(company.extraCredits) })}` : ""}
@@ -93,10 +96,12 @@ export function QuotasManager({
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">{m.name}</p>
                 <p className="truncate text-[13px] text-muted-foreground">
-                  {m.limit === null ? t("usedNoLimit", { used: credits(m.used) }) : t("usedOf", { used: credits(m.used), limit: credits(m.limit) })}
+                  {m.limit === null
+                    ? t("usedNoLimit", { used: credits(m.used) })
+                    : t.rich("usedOfLive", { used: () => <AnimatedNumber value={m.used} format={WHOLE} />, limit: () => <AnimatedNumber value={m.limit ?? 0} format={WHOLE} /> })}
                 </p>
               </div>
-              {m.limit !== null ? <Meter used={m.used} limit={m.limit} className="w-32" /> : null}
+              {m.limit !== null ? <QuotaMeter used={m.used} limit={m.limit} className="w-32" /> : null}
               {m.hasOverride ? <Badge variant="brand">{t("personal")}</Badge> : null}
               <Button variant="ghost" size="icon-sm" aria-label={t("editLimit", { name: m.name })} onClick={() => setEditing(m)}>
                 <PencilIcon />
@@ -111,16 +116,10 @@ export function QuotasManager({
   );
 }
 
-function Meter({ used, limit, className }: { used: number; limit: number; className?: string }) {
+/** Credits used against a limit: it glides to the new share when a limit changes. */
+function QuotaMeter({ used, limit, className }: { used: number; limit: number; className?: string }) {
   const ratio = limit > 0 ? used / limit : used > 0 ? 1 : 0;
-  return (
-    <div className={cn("h-1.5 overflow-hidden rounded-full bg-muted", className)}>
-      <div
-        className={cn("h-full rounded-full transition-[width]", ratio >= 1 ? "bg-destructive" : ratio >= QUOTA_WARNING_RATIO ? "bg-warning" : "bg-brand")}
-        style={{ width: `${Math.min(ratio * 100, 100)}%` }}
-      />
-    </div>
-  );
+  return <Meter value={ratio} className={className} fillClassName={ratio >= 1 ? "bg-destructive" : ratio >= QUOTA_WARNING_RATIO ? "bg-warning" : undefined} />;
 }
 
 function MemberLimitDialog({ member, defaultLimit, onClose }: { member: Member | null; defaultLimit: number | null; onClose: () => void }) {

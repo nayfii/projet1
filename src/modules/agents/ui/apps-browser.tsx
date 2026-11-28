@@ -74,7 +74,7 @@ export function AppsBrowser({ apps, departments, recent }: { apps: BrowserApp[];
       </div>
     );
     return (
-      <div key={a.id} className="group relative">
+      <div key={a.id} className={cn("group relative rounded-2xl", !a.soon && a.usable && "motion-lift")}>
         {a.soon || !a.usable ? body : <Link href={`/apps/${a.id}`} className="block h-full rounded-2xl">{body}</Link>}
         {a.soon ? null : (
           <button

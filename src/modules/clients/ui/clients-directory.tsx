@@ -43,8 +43,8 @@ export function ClientsDirectory({ clients, canRestrict }: { clients: ClientRow[
           ) : (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {shown.map((c) => (
-                <Link key={c.id} href={`/clients/${c.id}`} className="rounded-xl">
-                  <Card className="flex h-full flex-col gap-3 p-5 transition-colors hover:border-foreground/20">
+                <Link key={c.id} href={`/clients/${c.id}`} className="motion-lift group rounded-2xl">
+                  <Card className="flex h-full flex-col gap-3 p-5 transition-colors group-hover:border-foreground/20">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <p className="truncate font-medium">{c.name}</p>

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Markdown } from "@/modules/conversations/ui/markdown";
 import { clientSummaryAction } from "../server/actions";
 import type { ClientSummary } from "../server/summary";
+import { Skeleton } from "@/components/ui/skeleton";
 
 /** "En bref": the client in a few lines, made by the AI from what this person may open. */
 export function ClientSummaryCard({ clientId }: { clientId: string }) {
@@ -60,8 +61,8 @@ export function ClientSummaryCard({ clientId }: { clientId: string }) {
       {loading && !state ? (
         <div className="space-y-2.5" aria-busy>
           <p className="text-shimmer text-[15px]">{t("summaryLoading")}</p>
-          <div className="h-3 w-11/12 animate-pulse rounded-full bg-muted" />
-          <div className="h-3 w-3/4 animate-pulse rounded-full bg-muted" />
+          <Skeleton className="h-3 w-11/12 rounded-full" />
+          <Skeleton className="h-3 w-3/4 rounded-full" />
         </div>
       ) : state && "text" in state ? (
         <div className={loading ? "opacity-60 transition-opacity" : "animate-message-in"}>

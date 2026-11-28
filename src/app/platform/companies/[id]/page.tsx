@@ -17,8 +17,11 @@ import type { ProviderId } from "@/modules/providers/types";
 import { PeriodSelect } from "@/modules/usage/ui/period-select";
 import { ShareList } from "@/modules/usage/ui/share-list";
 import { Stat } from "@/modules/usage/ui/stat";
+import { AnimatedNumber } from "@/components/motion/animated-number";
 import { UsageTable } from "@/modules/usage/ui/usage-table";
 import { daysOf, monthRange, recentMonths } from "@/modules/usage/period";
+
+const WHOLE = { maximumFractionDigits: 0 } as const;
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("platformNav");
@@ -52,8 +55,10 @@ export default async function PlatformCompanyPage({ params, searchParams }: Page
 
   const labels = new Map((models ?? []).map((m) => [m.id, m.label]));
   const margin = companyMargin({ seats: row.seats, pricePerSeat: row.pricePerSeat, currency: row.currency, costUsd: row.costUsd, usdToEur: settings.usdToEur });
-  const money = (v: number) => format.number(v, { style: "currency", currency: row.currency, maximumFractionDigits: Math.abs(v) < 10 ? 2 : 0 });
-  const usd = (v: number) => format.number(v, { style: "currency", currency: "USD", maximumFractionDigits: v < 1 ? 4 : 2 });
+  const moneyFormat = (v: number) => ({ style: "currency", currency: row.currency, maximumFractionDigits: Math.abs(v) < 10 ? 2 : 0 }) as const;
+  const usdFormat = (v: number) => ({ style: "currency", currency: "USD", maximumFractionDigits: v < 1 ? 4 : 2 }) as const;
+  const money = (v: number) => format.number(v, moneyFormat(v));
+  const usd = (v: number) => format.number(v, usdFormat(v));
   const n = (v: number) => format.number(v, { maximumFractionDigits: 0 });
   const share = (v: number, total: number) => (total > 0 ? Math.round((v / total) * 100) : 0);
   const options = months.map((m) => {
@@ -87,18 +92,18 @@ export default async function PlatformCompanyPage({ params, searchParams }: Page
       {empty ? (
         <EmptyState icon={<GaugeIcon />} title={t("companyEmpty")} />
       ) : (
-        <div className="space-y-8">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="motion-page space-y-8">
+          <div className="motion-stagger grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Stat
               label={t("colRequests")}
-              value={n(usage.totals.requests)}
+              value={<AnimatedNumber value={usage.totals.requests} format={WHOLE} />}
               hint={t("companyPeople", { people: usage.totals.activeUsers, errors: usage.totals.errors })}
             />
-            <Stat label={t("colCredits")} value={n(usage.totals.credits)} hint={t("videoLine", { credits: n(usage.video.credits), renders: usage.video.renders })} />
-            <Stat label={t("aiCost")} value={usd(usage.totals.costUsd)} hint={t("estimate")} />
+            <Stat label={t("colCredits")} value={<AnimatedNumber value={usage.totals.credits} format={WHOLE} />} hint={t("videoLine", { credits: n(usage.video.credits), renders: usage.video.renders })} />
+            <Stat label={t("aiCost")} value={<AnimatedNumber value={usage.totals.costUsd} format={usdFormat(usage.totals.costUsd)} />} hint={t("estimate")} />
             <Stat
               label={t("margin")}
-              value={margin.margin === null ? "—" : money(margin.margin)}
+              value={margin.margin === null ? "—" : <AnimatedNumber value={margin.margin} format={moneyFormat(margin.margin)} />}
               hint={
                 margin.revenue === null
                   ? t("noPrice")
