@@ -68,7 +68,6 @@ import { ModelPicker, type PickerModel } from "./model-picker";
 import { ConversationSuggestions } from "@/modules/memory/ui/conversation-suggestions";
 import { AutoSwitch, FilePreview, HideBar, HideOverlay, useHideComposer, type HidePayload } from "@/modules/hide/ui/hide-composer";
 import { DictationButton } from "@/modules/dictation/ui/dictation-button";
-import { LiveDictation } from "@/modules/dictation/ui/live-dictation";
 import type { HideMode, HideSettings, Span } from "@/modules/hide/categories";
 import { MODEL_CHOICE_AUTO, modelDisplay } from "@/modules/providers/catalog";
 import { PROVIDER_IDS } from "@/modules/providers/types";
@@ -178,7 +177,6 @@ export function ChatView(props: Props) {
   const tCollab = useTranslations("collaboration");
   const tApps = useTranslations("apps");
   const tErrors = useTranslations("errors");
-  const tDictation = useTranslations("dictation");
   const [participants, setParticipants] = React.useState(props.participants);
   // "Ajouter" dialog, open with these colleagues preselected (Who Can Help's "Inviter").
   const [adding, setAdding] = React.useState<string[] | null>(null);
@@ -1095,6 +1093,8 @@ export function ChatView(props: Props) {
     [],
   );
   const fresh = messages.length === 0;
+  // What the box shows: the text, then the words being dictated (they land for good once it ends).
+  const shownInput = dictating && liveDictation ? `${input}${input && !/\s$/.test(input) ? " " : ""}${liveDictation}` : input;
 
   return (
     <ArtifactsContext.Provider value={artifactsApi}>
@@ -1420,10 +1420,12 @@ export function ChatView(props: Props) {
               </div>
             ) : null}
             <div className="relative">
-              <HideOverlay text={input} state={hide} scrollTop={inputScroll} className={TEXTAREA_LAYOUT} />
+              <HideOverlay text={shownInput} state={hide} scrollTop={inputScroll} className={TEXTAREA_LAYOUT} />
               <textarea
                 ref={textarea}
-                value={input}
+                value={shownInput}
+                // While dictating, the words appear right in the box (like Claude); typing waits until it ends.
+                readOnly={dictating}
                 disabled={inputBlocked}
                 onChange={(e) => {
                   setInput(e.target.value);
@@ -1499,9 +1501,8 @@ export function ChatView(props: Props) {
                 )}
               />
             </div>
-            {liveDictation ? <LiveDictation text={liveDictation} label={tDictation("live")} className="mx-4 mb-1" /> : null}
             {/* A container: in a narrow composer (workspace open, small window) labels give way to icons. */}
-            <div className={cn("@container flex min-w-0 items-center gap-1 px-2.5 pb-2.5", dictating && "[&>*:not([data-dictation])]:hidden")}>
+            <div className="@container flex min-w-0 items-center gap-1 px-2.5 pb-2.5">
               {/* "+": attach a file, call an app, create an image (the tools stay one click away). */}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -1598,7 +1599,7 @@ export function ChatView(props: Props) {
                   shortcut
                 />
               ) : null}
-              {busy ? (
+              {dictating ? null : busy ? (
                 <Button size="icon" variant="brand" aria-label={t("stop")} onClick={stopAnswer} className="size-9 rounded-full">
                   <SquareIcon className="size-3.5 fill-current" />
                 </Button>

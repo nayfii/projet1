@@ -10,10 +10,12 @@ export type Transcript = { text: string; seconds: number | null; model: string; 
  * Speech → text with OpenAI's transcription model (CLAUDE.md §11: "the same model as OpenAI").
  * The recording goes to OpenAI unmasked — Hide applies to the text afterwards, before any chat model
  * (docs/SECURITY.md, data flows). We keep neither the audio nor the text. In test mode no model is called.
- * No hint and no language are given: the model detects the language spoken (people may dictate in
- * French with an English interface), and a hint was copied into the text by the real model.
+ * No hint is given (the real model copied one into the text). The first part goes without a language:
+ * the model detects it (people may dictate in French with an English interface); once the dictation's
+ * first words say clearly which language it is, the next parts name it (`language`, ISO 639-1), so a
+ * short or quiet part is not heard as another language (2026-11-28: "…ça va ? Hallo.").
  */
-export async function transcribeSpeech(audio: Uint8Array, locale: "fr" | "en"): Promise<Transcript | "not_configured"> {
+export async function transcribeSpeech(audio: Uint8Array, locale: "fr" | "en", language: string | null = null): Promise<Transcript | "not_configured"> {
   if (fakeProviderEnabled()) {
     const wait = fakeDictationLatencyMs();
     if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
@@ -27,7 +29,7 @@ export async function transcribeSpeech(audio: Uint8Array, locale: "fr" | "en"): 
   const result = await transcribe({
     model: createOpenAI({ apiKey, baseURL: "https://api.openai.com/v1" }).transcription(model),
     audio,
-    providerOptions: { openai: { temperature: 0 } },
+    providerOptions: { openai: language ? { temperature: 0, language } : { temperature: 0 } },
     maxRetries: 1,
     abortSignal: AbortSignal.timeout(90_000),
   });

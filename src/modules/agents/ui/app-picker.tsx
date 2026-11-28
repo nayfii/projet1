@@ -115,7 +115,7 @@ export function AppPickerMenu({
           >
             <DepartmentIcon department={a.department} className="size-7 rounded-lg" />
             <span className="min-w-0 flex-1 truncate">{a.name}</span>
-            {a.favorite ? <StarIcon className="size-3.5 fill-current text-amber-500" aria-hidden /> : null}
+            {a.favorite ? <StarIcon className="size-3.5 fill-current text-warning" aria-hidden /> : null}
           </button>
         ))
       )}

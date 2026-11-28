@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { acceptCleanup, cleanupRequest, cleanupSystem, isPhantomTranscript, joinSegments, stripPromptEcho, tidyDictation, withoutOverlap } from "@/modules/dictation/cleanup";
+import { acceptCleanup, cleanupRequest, cleanupSystem, dominantLanguage, guessLanguage, isPhantomTranscript, isStrayPart, joinSegments, stripPromptEcho, tidyDictation, withoutOverlap } from "@/modules/dictation/cleanup";
 import { DICTATION_MAX_SECONDS, dictationCredits, sniffAudioType } from "@/modules/dictation/files";
-import { isSilent, newCutter, rmsLevel, SEGMENT_RULES, shouldCut } from "@/modules/dictation/segments";
+import { isSilent, lacksSpeech, newCutter, rmsLevel, SEGMENT_RULES, shouldCut } from "@/modules/dictation/segments";
 
 const bytes = (...parts: (number[] | string)[]) =>
   new Uint8Array(parts.flatMap((p) => (typeof p === "string" ? [...p].map((c) => c.charCodeAt(0)) : p)));
@@ -156,5 +156,43 @@ describe("hesitations that opened a sentence", () => {
   it("give their capital letter to the next word", () => {
     expect(tidyDictation("Euh, ceci est un test. Euh, ceci est un autre. Bon, euh, on y va.", "fr")).toBe("Ceci est un test. Ceci est un autre. Bon, on y va.");
     expect(tidyDictation("It works. Um uh, this too?", "en")).toBe("It works. This too?");
+  });
+});
+
+describe("what the model adds that was not said (founder's report, 2026-11-28: \"…ça va ? Hallo.\")", () => {
+  const french = ["Bonjour à tous, je voulais vous parler du devis pour le client.", "On se voit lundi pour en discuter."];
+
+  it("tells the language of a sentence from its small words, and says nothing when unsure", () => {
+    expect(guessLanguage("Je voulais vous parler du devis pour le client.")).toBe("fr");
+    expect(guessLanguage("I wanted to talk to you about the quote.")).toBe("en");
+    expect(guessLanguage("Danke schön.")).toBe("de");
+    expect(guessLanguage("Hallo.")).toBeNull(); // German or Dutch: unsure
+    expect(guessLanguage("Продолжение следует...")).toBe("ru");
+    expect(guessLanguage("Okay.")).toBeNull();
+    expect(dominantLanguage(french)).toBe("fr");
+    expect(dominantLanguage(["Bonjour."])).toBeNull();
+  });
+
+  it("leaves out a few words in another language after the rest, keeps real speech", () => {
+    expect(isStrayPart("Hallo.", french)).toBe(true);
+    expect(isStrayPart("Thank you.", french)).toBe(true);
+    expect(isStrayPart("Vielen Dank fürs Zuschauen!", french)).toBe(true);
+    expect(isStrayPart("Untertitel im Auftrag des ZDF, 2021", french)).toBe(true);
+    // Same language, unknown words, a real switch of language (more than four words), or nothing before.
+    expect(isStrayPart("Merci.", french)).toBe(false);
+    expect(isStrayPart("Okay.", french)).toBe(false);
+    expect(isStrayPart("And then we send the final proposal on Monday.", french)).toBe(false);
+    expect(isStrayPart("Hallo.", [])).toBe(false);
+  });
+
+  it("does not send a part with almost no speech in it (a breath, the click on Stop)", () => {
+    const voice = 0.08;
+    const breath = newCutter(0);
+    for (let t = 60; t < 2000; t += 60) shouldCut(breath, t === 600 ? 0.03 : 0.006, t, SEGMENT_RULES, voice);
+    expect(isSilent(breath)).toBe(false);
+    expect(lacksSpeech(breath)).toBe(true);
+    const sentence = newCutter(0);
+    for (let t = 60; t < 2000; t += 60) shouldCut(sentence, t < 1200 ? 0.06 : 0.006, t, SEGMENT_RULES, voice);
+    expect(lacksSpeech(sentence)).toBe(false);
   });
 });

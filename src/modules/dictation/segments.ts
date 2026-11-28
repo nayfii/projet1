@@ -22,19 +22,39 @@ export const SEGMENT_RULES = {
   floor: 0.006,
   /** A part whose loudest moment stays under this is silence: not sent. */
   silent: 0.004,
+  /** Speech: a sample at least this loud (room noise, breath and clicks stay under it)… */
+  speechFloor: 0.015,
+  /** …and at least this share of the loudest voice heard in the recording so far. */
+  speechRatio: 0.25,
+  /** A part with less speech than this is not sent: models invent a phrase on it ("Hallo", "Thank you"). */
+  minSpeechMs: 300,
   /** How fast the recent peak fades, per sample. */
   decay: 0.98,
 } as const;
 
-export type Cutter = { startedAt: number; peak: number; loudest: number; quietSince: number | null; first: boolean };
+export type Cutter = {
+  startedAt: number;
+  peak: number;
+  loudest: number;
+  quietSince: number | null;
+  first: boolean;
+  /** How long this part held speech (ms), and when the last sample came. */
+  speechMs: number;
+  lastAt: number;
+};
 
 /** A new part; `first` for the first part of a recording (which may end sooner). */
 export function newCutter(now: number, first = false): Cutter {
-  return { startedAt: now, peak: 0, loudest: 0, quietSince: null, first };
+  return { startedAt: now, peak: 0, loudest: 0, quietSince: null, first, speechMs: 0, lastAt: now };
 }
 
-/** One voice-level sample; true when the current part should end here. */
-export function shouldCut(cutter: Cutter, level: number, now: number, rules: typeof SEGMENT_RULES = SEGMENT_RULES): boolean {
+/**
+ * One voice-level sample; true when the current part should end here. `voice` is the loudest voice
+ * heard in the whole recording so far: a sample well below it is not counted as speech.
+ */
+export function shouldCut(cutter: Cutter, level: number, now: number, rules: typeof SEGMENT_RULES = SEGMENT_RULES, voice = 0): boolean {
+  if (level >= Math.max(rules.speechFloor, voice * rules.speechRatio)) cutter.speechMs += Math.min(150, Math.max(0, now - cutter.lastAt));
+  cutter.lastAt = now;
   cutter.peak = Math.max(level, cutter.peak * rules.decay);
   cutter.loudest = Math.max(cutter.loudest, level);
   const quiet = level < Math.max(rules.floor, cutter.peak * rules.pauseRatio);
@@ -48,6 +68,11 @@ export function shouldCut(cutter: Cutter, level: number, now: number, rules: typ
 /** Nothing was said in this part. */
 export function isSilent(cutter: Cutter, rules: typeof SEGMENT_RULES = SEGMENT_RULES): boolean {
   return cutter.loudest < rules.silent;
+}
+
+/** Too little speech in this part to be worth sending (a breath, a click, the end of a sentence's echo). */
+export function lacksSpeech(cutter: Cutter, rules: typeof SEGMENT_RULES = SEGMENT_RULES): boolean {
+  return isSilent(cutter, rules) || cutter.speechMs < rules.minSpeechMs;
 }
 
 /** The voice level of a sample of the waveform (bytes centred on 128), 0–1. */

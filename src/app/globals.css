@@ -389,3 +389,56 @@
   border-radius: 0.5rem;
   overflow: hidden;
 }
+
+/* Dictation (modules/dictation/ui/dictation-button.tsx): a small sound-wave mark while the microphone
+ * listens. Its bars keep their size (it never follows the voice); a soft light passes along them, and
+ * it stays still for people who ask for less motion. */
+@keyframes dictation-wave {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@layer components {
+  .dictation-wave {
+    display: inline-flex;
+    height: 14px;
+    align-items: center;
+    gap: 2px;
+  }
+  .dictation-wave > i {
+    display: block;
+    width: 2px;
+    border-radius: 1px;
+    background: currentColor;
+  }
+  .dictation-wave > i:nth-child(1),
+  .dictation-wave > i:nth-child(5) {
+    height: 40%;
+  }
+  .dictation-wave > i:nth-child(2),
+  .dictation-wave > i:nth-child(4) {
+    height: 70%;
+  }
+  .dictation-wave > i:nth-child(3) {
+    height: 100%;
+  }
+  .dictation-wave[data-listening] > i {
+    animation: dictation-wave 1.6s ease-in-out infinite;
+  }
+  .dictation-wave[data-listening] > i:nth-child(2) {
+    animation-delay: 0.2s;
+  }
+  .dictation-wave[data-listening] > i:nth-child(3) {
+    animation-delay: 0.4s;
+  }
+  .dictation-wave[data-listening] > i:nth-child(4) {
+    animation-delay: 0.6s;
+  }
+  .dictation-wave[data-listening] > i:nth-child(5) {
+    animation-delay: 0.8s;
+  }
+}

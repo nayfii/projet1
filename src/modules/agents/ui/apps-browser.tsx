@@ -84,7 +84,7 @@ export function AppsBrowser({ apps, departments, recent }: { apps: BrowserApp[];
             aria-label={favorites.has(a.id) ? t("unstar", { name: a.name }) : t("star", { name: a.name })}
             className={cn(
               "absolute right-3 top-3 rounded-full p-1.5 transition-opacity hover:bg-accent",
-              favorites.has(a.id) ? "text-amber-500" : "text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
+              favorites.has(a.id) ? "text-warning" : "text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
             )}
           >
             <StarIcon className={cn("size-4", favorites.has(a.id) && "fill-current")} />
@@ -114,7 +114,7 @@ export function AppsBrowser({ apps, departments, recent }: { apps: BrowserApp[];
               >
                 <DepartmentIcon department={a.department} className="size-7 rounded-lg" />
                 <span className="max-w-44 truncate">{a.name}</span>
-                {favorites.has(a.id) ? <StarIcon className="size-3.5 fill-current text-amber-500" aria-label={t("favorite")} /> : null}
+                {favorites.has(a.id) ? <StarIcon className="size-3.5 fill-current text-warning" aria-label={t("favorite")} /> : null}
               </Link>
             ))}
           </div>

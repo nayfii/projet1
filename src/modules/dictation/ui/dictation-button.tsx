@@ -7,9 +7,9 @@ import { ArrowUpIcon, CheckIcon, Loader2Icon, MicIcon, XIcon } from "lucide-reac
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { isPhantomTranscript, joinSegments, tidyDictation } from "../cleanup";
+import { dominantLanguage, isStrayPart, joinSegments, tidyDictation } from "../cleanup";
 import { DICTATION_ERRORS, DICTATION_MAX_SECONDS, type DictationError } from "../files";
-import { isSilent, newCutter, rmsLevel, SEGMENT_RULES, shouldCut, type Cutter } from "../segments";
+import { isSilent, lacksSpeech, newCutter, rmsLevel, SEGMENT_RULES, shouldCut, type Cutter } from "../segments";
 import { markDictation } from "../timing";
 
 type Phase = "idle" | "starting" | "recording" | "transcribing" | "cleaning";
@@ -17,7 +17,6 @@ type Outcome = "cancel" | "review" | "send";
 type Problem = DictationError | "unsupported" | "denied" | "noDevice" | "network";
 
 const RECORDING_TYPES = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"];
-const BARS = 36;
 /** Voice level sampling (also drives the bar graph). */
 const TICK_MS = 60;
 /** A shortcut held at least this long is push-to-talk; a quick press leaves the microphone on. */
@@ -61,6 +60,10 @@ type Session = {
   viaKey: boolean;
   /** The level meter has heard a voice: only then are silent parts left out. */
   heard: boolean;
+  /** The loudest voice heard lately (fades slowly): speech is measured against it. */
+  voice: number;
+  /** The dictation's language, once its first words said it clearly: named to the model for the next parts. */
+  language: string | null;
 };
 
 function formatElapsed(seconds: number) {
@@ -125,7 +128,6 @@ export function DictationButton({
   const session = React.useRef<Session | null>(null);
   const audio = React.useRef<AudioContext | null>(null);
   const timer = React.useRef<ReturnType<typeof setInterval> | null>(null);
-  const canvas = React.useRef<HTMLCanvasElement | null>(null);
   const title = React.useRef<string | null>(null);
   const hold = React.useRef<{ at: number } | null>(null);
   // The microphone is being opened (the bar already shows); cancelled if the person changes their mind.
@@ -191,10 +193,14 @@ export function DictationButton({
       form.append("audio", blob, `dictation.${extension(blob.type)}`);
       form.append("seconds", String(Math.round(seconds * 10) / 10));
       form.append("locale", locale);
+      if (s.language) form.append("language", s.language);
       const response = await fetch("/api/dictation", { method: "POST", body: form, signal: partSignal(s) }).catch(() => null);
       const body = response ? ((await response.json().catch(() => null)) as { ok?: boolean; text?: string; error?: string } | null) : null;
       if (response?.ok && body?.ok && typeof body.text === "string") {
-        s.parts[index] = isPhantomTranscript(body.text) ? null : body.text.trim();
+        const others = s.parts.filter((p, i): p is string => i !== index && Boolean(p));
+        // What models invent on silence, or a few words in another language than the rest, is left out.
+        s.parts[index] = isStrayPart(body.text, others) ? null : body.text.trim();
+        s.language ??= dominantLanguage(s.parts.filter((p): p is string => Boolean(p)));
         showLive(s);
         return;
       }
@@ -250,7 +256,9 @@ export function DictationButton({
       const seconds = (performance.now() - startedAt) / 1000;
       const blob = new Blob(chunks, { type: rec.mimeType || "audio/webm" });
       // Silence (or a click) is not sent: it costs and transcription models invent text on it.
-      settle(blob.size === 0 || seconds < (index === 0 ? 0.6 : 0.3) || (s.heard && isSilent(cutter)) ? null : { blob, seconds });
+      // After the first part, a part with almost no speech (a breath, the click on Stop) is not sent either.
+      const empty = s.heard && (index === 0 ? isSilent(cutter) : lacksSpeech(cutter));
+      settle(blob.size === 0 || seconds < (index === 0 ? 0.6 : 0.3) || empty ? null : { blob, seconds });
     };
     s.parts.push(undefined);
     s.chain = s.chain
@@ -269,7 +277,7 @@ export function DictationButton({
     if (previous) stopPart(previous, giveUpPrevious);
   }
 
-  /** Voice level → bar graph (a still one when motion is reduced) and pauses → a new part. */
+  /** Voice level → pauses → a new part (nothing is drawn from the voice: a calm wave shows instead). */
   function listen(s: Session) {
     let analyser: AnalyserNode | null = null;
     let data: Uint8Array<ArrayBuffer> | null = null;
@@ -284,11 +292,6 @@ export function DictationButton({
     } catch {
       // No level meter (old browser): one part for the whole recording, transcribed at the end.
     }
-    const levels: number[] = Array(BARS).fill(0);
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let tick = 0;
-    // Read once: asking the page for a colour at every tick forces it to recompute its styles.
-    let color: string | null = null;
     timer.current = setInterval(() => {
       const seconds = (Date.now() - s.startedAt) / 1000;
       setElapsed(Math.floor(seconds));
@@ -298,7 +301,8 @@ export function DictationButton({
       analyser.getByteTimeDomainData(data);
       const level = rmsLevel(data);
       if (level >= SEGMENT_RULES.silent) s.heard = true;
-      if (shouldCut(s.cutter, level, performance.now())) {
+      s.voice = Math.max(level, s.voice * 0.999);
+      if (shouldCut(s.cutter, level, performance.now(), SEGMENT_RULES, s.voice)) {
         try {
           startPart(s);
         } catch {
@@ -307,28 +311,6 @@ export function DictationButton({
           s.cutter.startedAt = performance.now();
         }
       }
-      levels.shift();
-      levels.push(Math.min(1, level * 4));
-      if ((still && tick++ % 4) || document.hidden) return;
-      const el = canvas.current;
-      const ctx = el?.getContext("2d");
-      if (!el || !ctx) return;
-      const ratio = window.devicePixelRatio || 1;
-      const width = el.clientWidth * ratio;
-      const height = el.clientHeight * ratio;
-      if (el.width !== width) el.width = width;
-      if (el.height !== height) el.height = height;
-      ctx.clearRect(0, 0, width, height);
-      color ??= getComputedStyle(el).color;
-      ctx.fillStyle = color;
-      const step = width / BARS;
-      levels.forEach((value, i) => {
-        const h = Math.max(2 * ratio, value * height);
-        ctx.globalAlpha = 0.35 + 0.65 * (i / BARS);
-        ctx.beginPath();
-        ctx.roundRect(i * step + step * 0.25, (height - h) / 2, step * 0.5, h, step * 0.25);
-        ctx.fill();
-      });
     }, TICK_MS);
   }
 
@@ -374,6 +356,8 @@ export function DictationButton({
       lost: false,
       viaKey: via === "key",
       heard: false,
+      voice: 0,
+      language: null,
     };
     session.current = s;
     try {
@@ -526,7 +510,7 @@ export function DictationButton({
     return (
       <div
         data-dictation=""
-        className="flex h-9 min-w-0 flex-1 items-center gap-1.5 pl-2 text-[13px] animate-message-in"
+        className="flex h-9 shrink-0 items-center gap-1 rounded-full bg-muted pl-3 pr-0.5 text-[13px] animate-message-in"
         role="status"
         aria-live="polite"
         aria-label={listening ? t("recording") : t("starting")}
@@ -535,35 +519,37 @@ export function DictationButton({
           if (e.key === "Escape") finish("cancel");
         }}
       >
-        {/* Red once the microphone really listens; grey for the instant it opens. */}
-        <span className="relative flex size-2 shrink-0" data-listening={listening || undefined}>
-          {listening ? <span className="absolute inline-flex size-full animate-ping rounded-full bg-destructive/60 motion-reduce:animate-none" /> : null}
-          <span className={cn("relative inline-flex size-2 rounded-full transition-colors", listening ? "bg-destructive" : "bg-muted-foreground/40")} />
+        {/* A small calm wave (it does not follow the voice); grey for the instant the microphone opens. */}
+        <span aria-hidden data-listening={listening || undefined} className={cn("dictation-wave", listening ? "text-foreground" : "text-muted-foreground/50")}>
+          <i />
+          <i />
+          <i />
+          <i />
+          <i />
         </span>
-        <canvas ref={canvas} aria-hidden className="mx-1 h-7 min-w-0 flex-1 text-foreground/75" />
-        <span className="w-9 shrink-0 text-right tabular-nums text-muted-foreground">{formatElapsed(elapsed)}</span>
+        <span className="ml-1 w-8 shrink-0 tabular-nums text-muted-foreground">{formatElapsed(elapsed)}</span>
         <Tooltip content={t("cancel")}>
-          <Button variant="ghost" size="icon" className="size-9 shrink-0 rounded-full" aria-label={t("cancel")} onClick={() => finish("cancel")}>
-            <XIcon className="size-[18px]" />
+          <Button variant="ghost" size="icon" className="size-8 shrink-0 rounded-full" aria-label={t("cancel")} onClick={() => finish("cancel")}>
+            <XIcon className="size-4" />
           </Button>
         </Tooltip>
         <Tooltip content={viaKey ? t("stopKey", { keys }) : t("stop")}>
           {/* Started from the keyboard, the focus stays in the message box (Space would press Stop). */}
           <Button
-            variant={onSend ? "secondary" : "brand"}
+            variant={onSend ? "ghost" : "brand"}
             size="icon"
-            className="size-9 shrink-0 rounded-full"
+            className="size-8 shrink-0 rounded-full"
             aria-label={t("stop")}
             autoFocus={!viaKey}
             onClick={() => finish("review")}
           >
-            <CheckIcon className="size-[18px]" />
+            <CheckIcon className="size-4" />
           </Button>
         </Tooltip>
         {onSend ? (
           <Tooltip content={t("send")}>
-            <Button variant="brand" size="icon" className="size-9 shrink-0 rounded-full" aria-label={t("send")} onClick={() => finish("send")}>
-              <ArrowUpIcon className="size-[18px]" />
+            <Button variant="brand" size="icon" className="size-8 shrink-0 rounded-full" aria-label={t("send")} onClick={() => finish("send")}>
+              <ArrowUpIcon className="size-4" />
             </Button>
           </Tooltip>
         ) : null}

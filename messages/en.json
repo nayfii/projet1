@@ -1224,6 +1224,8 @@
     "done": "Done",
     "protectedTitle": "Protected: the AI did not see it",
     "modesMenu": "What Hide protects",
+    "offHint": "Auto masking off: click to protect your messages",
+    "onHint": "Auto masking on: sensitive data is masked before sending",
     "modeMessage": "The message",
     "modeMessageHint": "Masks what is sensitive before sending.",
     "modeDocuments": "Attached files",

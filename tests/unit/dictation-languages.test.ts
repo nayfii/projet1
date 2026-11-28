@@ -31,6 +31,12 @@ describe("dictation languages", () => {
     }
   });
 
+  it("names the dictation's language once its first words said it, never another hint", async () => {
+    await transcribeSpeech(new Uint8Array([1, 2, 3]), "en", "fr");
+    expect(calls[0].providerOptions?.openai).toMatchObject({ language: "fr", temperature: 0 });
+    expect(calls[0].providerOptions?.openai).not.toHaveProperty("prompt");
+  });
+
   it("returns the speech in the language spoken, without anything the model copied from instructions", async () => {
     const result = await transcribeSpeech(new Uint8Array([1, 2, 3]), "fr");
     expect(result).toMatchObject({ text: "Hola, ¿qué tal?", seconds: 2, test: false });

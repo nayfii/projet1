@@ -590,11 +590,21 @@ html:root[data-glass-tone="tinted"][data-theme="atmosphere"] {
   }
 }
 
-/* ── Clair, Sombre, Système: the conversation's look (founder's choice, 2026-11-28) ────────────────
- * Plain, flat surfaces in neutral greys, in the manner of the best-known chat assistants: the menu
- * flush with the left edge on its own light grey, the conversation on white (or dark grey), the
- * person's messages in a soft grey bubble, a round message box. No glass, no bending, no sheen:
- * that stays Atmosphère's. Every token set for Sombre is set again for Clair (same list). */
+/* ── Clair, Sombre, Système: surfaces by level (founder's brief, 2026-11-28; CLAUDE.md §13) ─────────
+ * Flat, neutral, slightly cool greys; depth comes from the tone of each surface, not from borders,
+ * shadows or glass (that stays Atmosphère's). One level per kind of surface, the same everywhere:
+ *
+ *   level  Sombre    Clair     what sits on it
+ *   0      #09090B   #FFFFFF   the page (conversation, lists)
+ *   1      #101012   #F7F7F8   the menu (a floating panel) and navigation
+ *   2      #18181B   #FFFFFF   cards, containers, the message box, fields, the person's bubble (Clair: #F4F4F5)
+ *   3      #222225   #FFFFFF   menus, popovers, dialogs, sheets, notifications (Clair: with a soft shadow)
+ *   4      #2C2C30   #EFEFF1   hover and the row you are on
+ *   line   #38383D   #E4E4E7   borders and separators
+ *
+ * Text: Sombre #EDEDEF on all levels (secondary #A1A1AA), Clair #09090B (secondary #52525B): WCAG AA
+ * (4.5:1 or more) on every level. The accent stays monochrome here (§11): white in Sombre, black in Clair.
+ * Every token set for Sombre is set again for Clair (same list). */
 :root {
   /* Atmosphère's values; the plain interfaces set their own below. */
   --bubble: var(--glass-selected);
@@ -604,93 +614,120 @@ html:root[data-glass-tone="tinted"][data-theme="atmosphere"] {
   --sidebar-selected: var(--glass-selected);
 }
 html:root:not([data-theme="atmosphere"]) {
-  --background: #212121;
-  --foreground: #ececec;
-  --muted-foreground: #b4b4b4;
-  --primary: #ececec;
-  --primary-foreground: #0d0d0d;
-  --secondary: oklch(1 0 0 / 0.08);
-  --muted: oklch(1 0 0 / 0.06);
-  --accent: oklch(1 0 0 / 0.07);
-  --border: oklch(1 0 0 / 0.1);
-  --input: oklch(1 0 0 / 0.14);
-  --glass-subtle: oklch(1 0 0 / 0.025);
-  --glass-standard: oklch(1 0 0 / 0.035);
-  --glass-elevated: #2a2a2a;
-  --glass-solid: #333333;
-  --glass-hover: oklch(1 0 0 / 0.06);
-  --glass-selected: oklch(1 0 0 / 0.09);
-  --glass-border: oklch(1 0 0 / 0.1);
-  --glass-border-strong: oklch(1 0 0 / 0.16);
+  --surface-0: #09090b;
+  --surface-1: #101012;
+  --surface-2: #18181b;
+  --surface-3: #222225;
+  --surface-4: #2c2c30;
+  --line: #38383d;
+
+  --background: var(--surface-0);
+  --foreground: #ededef;
+  --muted-foreground: #a1a1aa;
+  --primary: #ededef;
+  --primary-foreground: #09090b;
+  --brand: #ededef;
+  --brand-foreground: #09090b;
+  --brand-soft: color-mix(in srgb, #ededef 12%, transparent);
+  --ring: #a1a1aa;
+  --card: var(--surface-2);
+  --popover: var(--surface-3);
+  --secondary: var(--surface-3);
+  --muted: var(--surface-3);
+  --accent: var(--surface-4);
+  --border: var(--line);
+  --input: var(--line);
+  --glass-subtle: var(--surface-1);
+  --glass-standard: var(--surface-2);
+  --glass-elevated: var(--surface-3);
+  --glass-solid: var(--surface-3);
+  --glass-hover: var(--surface-4);
+  --glass-selected: var(--surface-4);
+  --glass-lens: var(--surface-4);
+  --glass-border: var(--line);
+  --glass-border-strong: var(--line);
   --glass-ring: transparent;
   --glass-highlight: transparent;
   --glass-lowlight: transparent;
   --glass-sheen: transparent;
-  --glass-shadow-color: oklch(0 0 0 / 0.4);
+  --glass-shadow-color: oklch(0 0 0 / 0.5);
   --glass-blur: 0px;
   --glass-saturate: 100%;
-  --bubble: #303030;
-  --composer: #303030;
-  --composer-ring: transparent;
+  --avatar-surface: var(--surface-3);
+  --bubble: var(--surface-2);
+  --composer: var(--surface-2);
+  --composer-ring: var(--line);
   --composer-shadow: none;
-  --sidebar-surface: #181818;
-  --sidebar-line: transparent;
-  --sidebar-hover: oklch(1 0 0 / 0.06);
-  --sidebar-selected: oklch(1 0 0 / 0.09);
-  /* A switch that is on: light grey, so its white glass thumb still shows. */
-  --lg-on: oklch(0.7 0 0);
+  --sidebar-surface: var(--surface-1);
+  --sidebar-line: color-mix(in srgb, var(--line) 55%, transparent);
+  --sidebar-shadow: 0 0 #0000;
+  --sidebar-hover: color-mix(in srgb, var(--surface-4) 60%, transparent);
+  --sidebar-selected: var(--surface-4);
+  /* A switch that is on: light grey, so its white thumb still shows. */
+  --lg-on: #a1a1aa;
 }
 html:root:not([data-theme="atmosphere"])[data-scheme="light"] {
-  --background: #ffffff;
-  --foreground: #0d0d0d;
-  --muted-foreground: #5d5d5d;
-  --primary: #0d0d0d;
+  --surface-0: #ffffff;
+  --surface-1: #f7f7f8;
+  --surface-2: #ffffff;
+  --surface-3: #ffffff;
+  --surface-4: #efeff1;
+  --line: #e4e4e7;
+
+  --background: var(--surface-0);
+  --foreground: #09090b;
+  --muted-foreground: #52525b;
+  --primary: #18181b;
   --primary-foreground: #ffffff;
-  --secondary: oklch(0 0 0 / 0.05);
-  --muted: oklch(0 0 0 / 0.04);
-  --accent: oklch(0 0 0 / 0.05);
-  --border: oklch(0 0 0 / 0.1);
-  --input: oklch(0 0 0 / 0.15);
-  --glass-subtle: oklch(0 0 0 / 0.02);
-  --glass-standard: #ffffff;
-  --glass-elevated: #ffffff;
-  --glass-solid: #ffffff;
-  --glass-hover: oklch(0 0 0 / 0.04);
-  --glass-selected: oklch(0 0 0 / 0.06);
-  --glass-border: oklch(0 0 0 / 0.1);
-  --glass-border-strong: oklch(0 0 0 / 0.15);
+  --brand: #18181b;
+  --brand-foreground: #ffffff;
+  --brand-soft: color-mix(in srgb, #18181b 7%, transparent);
+  --ring: #71717a;
+  --card: var(--surface-2);
+  --popover: var(--surface-3);
+  --secondary: #f4f4f5;
+  --muted: #f4f4f5;
+  --accent: var(--surface-4);
+  --border: var(--line);
+  --input: var(--line);
+  --glass-subtle: var(--surface-1);
+  --glass-standard: var(--surface-2);
+  --glass-elevated: var(--surface-3);
+  --glass-solid: var(--surface-3);
+  --glass-hover: var(--surface-4);
+  --glass-selected: #e9e9ec;
+  --glass-lens: var(--surface-4);
+  --glass-border: var(--line);
+  --glass-border-strong: var(--line);
   --glass-ring: transparent;
   --glass-highlight: transparent;
   --glass-lowlight: transparent;
   --glass-sheen: transparent;
-  --glass-shadow-color: oklch(0 0 0 / 0.12);
+  --glass-shadow-color: oklch(0 0 0 / 0.1);
   --glass-blur: 0px;
   --glass-saturate: 100%;
-  --bubble: #f4f4f4;
-  --composer: #ffffff;
-  --composer-ring: oklch(0 0 0 / 0.1);
-  --composer-shadow: 0 2px 5px 0 oklch(0 0 0 / 0.06), 0 9px 9px 0 oklch(0 0 0 / 0.01);
-  --sidebar-surface: #f9f9f9;
-  --sidebar-line: oklch(0 0 0 / 0.05);
-  --sidebar-hover: oklch(0 0 0 / 0.045);
-  --sidebar-selected: oklch(0 0 0 / 0.07);
+  --avatar-surface: #f4f4f5;
+  --bubble: #f4f4f5;
+  --composer: var(--surface-2);
+  --composer-ring: var(--line);
+  --composer-shadow: 0 2px 5px 0 oklch(0 0 0 / 0.05), 0 9px 9px 0 oklch(0 0 0 / 0.01);
+  --sidebar-surface: var(--surface-1);
+  --sidebar-line: var(--line);
+  --sidebar-shadow: 0 8px 24px -14px oklch(0 0 0 / 0.14);
+  --sidebar-hover: var(--surface-4);
+  --sidebar-selected: #e9e9ec;
   --lg-on: var(--brand);
 }
 
-/* The menu: flush with the left edge, full height, its own flat grey. */
-html:root:not([data-theme="atmosphere"]) .shell-panel-frame {
-  inset: 0 auto 0 0;
-  width: var(--sidebar-w);
-}
+/* The menu: a floating panel on level 1, a hairline around it (and a soft shadow in Clair), no glass. */
 html:root:not([data-theme="atmosphere"]) .shell-panel {
-  border-radius: 0;
   background: var(--sidebar-surface);
-  box-shadow: inset -1px 0 0 0 var(--sidebar-line);
+  border-color: transparent;
+  box-shadow:
+    0 0 0 1px var(--sidebar-line),
+    var(--sidebar-shadow, 0 0 #0000);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-}
-html:root:not([data-theme="atmosphere"])[data-sidebar="collapsed"] .shell-sidebar {
-  --sidebar-w: 3.75rem;
 }
 /* On a phone, the bar with the menu button is part of the page, not a floating pane. */
 html:root:not([data-theme="atmosphere"]) .shell-topbar {
@@ -700,7 +737,7 @@ html:root:not([data-theme="atmosphere"]) .shell-topbar {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
-/* Rows light up flat: a grey hover, a slightly darker grey for the page you are on. */
+/* Rows light up flat: a level-4 hover, level 4 for the page you are on. */
 html:root:not([data-theme="atmosphere"]) .shell-lens,
 html:root:not([data-theme="atmosphere"]) .hover-pill {
   display: none;
@@ -717,6 +754,15 @@ html:root:not([data-theme="atmosphere"]) .shell-nav .glass-interactive[aria-curr
 html:root:not([data-theme="atmosphere"]) .glass-interactive:active {
   transform: none;
 }
+/* Elevated surfaces (menus, dialogs, sheets): their tone, a hairline, one soft shadow; no sheen. */
+html:root:not([data-theme="atmosphere"]) :is(.glass-elevated, .glass-solid) {
+  background-image: none;
+  box-shadow: 0 12px 32px -12px var(--glass-shadow-color);
+}
+html:root:not([data-theme="atmosphere"]) .glass-standard {
+  background-image: none;
+  box-shadow: none;
+}
 /* Section titles: a quiet line in the sentence's own case. */
 .sidebar-label {
   font-size: 13px;
@@ -724,7 +770,7 @@ html:root:not([data-theme="atmosphere"]) .glass-interactive:active {
   color: color-mix(in oklch, var(--muted-foreground) 85%, transparent);
 }
 
-/* The message box (modules/conversations/ui/chat-view.tsx): round, flat, a hairline and a soft shadow. */
+/* The message box (modules/conversations/ui/chat-view.tsx): round, level 2, a hairline, a soft shadow in Clair. */
 html:root:not([data-theme="atmosphere"]) .chat-composer {
   border-color: transparent;
   background: var(--composer);
@@ -736,6 +782,6 @@ html:root:not([data-theme="atmosphere"]) .chat-composer {
 }
 html:root:not([data-theme="atmosphere"]) .chat-composer:focus-within {
   box-shadow:
-    0 0 0 1px color-mix(in oklch, var(--foreground) 18%, var(--composer-ring)),
+    0 0 0 1px color-mix(in srgb, var(--foreground) 22%, var(--composer-ring)),
     var(--composer-shadow);
 }

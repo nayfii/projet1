@@ -31,8 +31,8 @@ import {
   UsersIcon,
   WalletIcon,
   BriefcaseIcon,
+  ChevronLeftIcon,
   ArrowLeftIcon,
-  PanelLeftIcon,
   SquarePenIcon,
   RocketIcon,
   MonitorCheckIcon,
@@ -147,31 +147,24 @@ export function AppShell(props: ShellProps) {
 
   return (
     <div className="flex min-h-dvh">
-      {/* Desktop: the menu along the left edge (a floating glass panel in Atmosphère); collapsed, a narrow
-          rail of icons (widths in appearance.css). */}
+      {/* Desktop: a floating panel (a widget) along the left; collapsed, a narrow rail of icons (widths in
+          appearance.css). The small round arrow on its edge folds and unfolds it. */}
       <aside ref={asideRef} data-shell-sidebar className="shell-sidebar sticky top-0 hidden h-dvh shrink-0 md:block">
         <div className="shell-panel-frame">
           <LiquidGlass material="panel" reach={56} className="shell-panel flex h-full flex-col overflow-hidden rounded-[22px]">
-            <SidebarBody
-              {...props}
-              rail={collapsed}
-              toggle={
-                <Tooltip content={collapsed ? props.labels.expandSidebar : props.labels.collapseSidebar} side="right">
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    onClick={toggle}
-                    aria-label={collapsed ? props.labels.expandSidebar : props.labels.collapseSidebar}
-                    aria-expanded={!collapsed}
-                    className="text-muted-foreground hover:text-foreground"
-                  >
-                    <PanelLeftIcon className="size-[18px]" />
-                  </Button>
-                </Tooltip>
-              }
-            />
+            <SidebarBody {...props} rail={collapsed} />
           </LiquidGlass>
           {collapsed ? null : <SidebarResizer label={props.labels.resizeSidebar} aside={asideRef} />}
+          {/* Centred on the line under the page header (56 px from the top). */}
+          <button
+            type="button"
+            onClick={toggle}
+            aria-label={collapsed ? props.labels.expandSidebar : props.labels.collapseSidebar}
+            aria-expanded={!collapsed}
+            className="absolute -right-3 top-[34px] z-10 flex size-6 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-[0_4px_14px_-4px_var(--glass-shadow-color)] transition-transform duration-[var(--dur-micro)] hover:scale-110 active:scale-95"
+          >
+            <ChevronLeftIcon className={cn("size-3.5 transition-transform duration-[var(--dur-layout)]", collapsed && "rotate-180")} />
+          </button>
         </div>
       </aside>
 
@@ -210,17 +203,14 @@ function SidebarBody({
   appearanceHref,
   spaceSwitch,
   rail,
-  toggle,
-}: ShellProps & { rail: boolean; toggle?: React.ReactNode }) {
+}: ShellProps & { rail: boolean }) {
   const pathname = usePathname();
   const navRef = React.useRef<HTMLElement>(null);
   const lens = useSelectionLens(navRef, `${pathname}|${rail}`);
   return (
     <div className="flex h-full min-h-0 w-full flex-col">
-      {/* The logo, and the button that folds the menu (alone in the rail, like the logo's place). */}
-      <div className="flex h-14 shrink-0 items-center gap-2 pl-4 pr-2 rail:justify-center rail:px-0">
-        <Logo className={cn("flex-1", toggle && "rail:hidden")} />
-        {toggle}
+      <div className="flex h-14 shrink-0 items-center px-4 rail:justify-center rail:px-0">
+        <Logo className="rail:[&>span:last-child]:sr-only" />
       </div>
       {spaceSwitch ? <div className="pb-4 rail:hidden">{spaceSwitch}</div> : null}
       <div className="px-4 pb-2 rail:hidden">

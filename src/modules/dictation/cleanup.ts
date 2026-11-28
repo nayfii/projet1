@@ -42,7 +42,72 @@ const PHANTOMS = [
   /^sous-titr(?:es|age)\b.*(?:amara|st'? ?501|radio-canada|société)/iu,
   /^merci d'avoir regardé cette vidéo\s*[.!]?$/iu,
   /^(?:thanks? (?:you )?for watching|subtitles by the amara\.org community)\s*[.!]?$/iu,
+  // Seen on silence in other languages (German, Spanish, Italian, Portuguese, Dutch, Russian, Japanese…).
+  /^untertitel(?:ung)?\b.*(?:zdf|amara|community|auftrag)/iu,
+  /^(?:vielen dank (?:fürs|für's) zu(?:schauen|sehen)|bis zum nächsten mal)\s*[.!]?$/iu,
+  /^(?:subtítulos (?:realizados )?por la comunidad de amara\.org|gracias por ver(?: el vídeo)?)\s*[.!]?$/iu,
+  /^(?:sottotitoli (?:creati )?(?:dalla comunità|a cura) .*|grazie per la visione)\s*[.!]?$/iu,
+  /^(?:legendas pela comunidade amara\.org|obrigad[oa] por assistir)\s*[.!]?$/iu,
+  /^(?:ondertiteld door .*|bedankt voor het kijken)\s*[.!]?$/iu,
+  /^(?:продолжение следует|субтитры .*)\.*$/iu,
+  /^(?:ご視聴ありがとうございました|字幕.*)$/u,
 ];
+
+/**
+ * Words that say which language a text is in (the most frequent short words of each language we
+ * see in dictation). Enough to tell a French sentence from a stray "Hallo." or "Thank you.", not a
+ * general language detector: anything unsure answers null.
+ */
+const MARKERS: Record<string, readonly string[]> = {
+  fr: ["le", "la", "les", "un", "une", "des", "du", "de", "et", "est", "je", "tu", "il", "nous", "vous", "que", "qui", "pour", "pas", "on", "ce", "ça", "avec", "dans", "sur", "mais", "bonjour", "merci", "oui", "au", "aux", "mon", "ma", "c'est", "j'ai", "très", "bien"],
+  en: ["the", "a", "an", "and", "is", "are", "i", "you", "he", "we", "they", "to", "of", "in", "for", "that", "it", "this", "with", "on", "not", "be", "have", "hello", "thanks", "thank", "yes", "my", "your", "what", "can", "will"],
+  de: ["der", "die", "das", "und", "ist", "ich", "du", "wir", "sie", "nicht", "mit", "zu", "ein", "eine", "auf", "für", "hallo", "danke", "ja", "nein", "auch", "es", "den", "dem", "tschüss", "bitte", "schön", "gut"],
+  es: ["el", "la", "los", "las", "y", "es", "yo", "tú", "que", "de", "en", "para", "con", "no", "una", "un", "por", "hola", "gracias", "sí", "pero", "muy", "está", "como"],
+  it: ["il", "lo", "la", "gli", "e", "è", "io", "tu", "che", "di", "per", "con", "non", "una", "un", "ciao", "grazie", "sì", "ma", "molto", "sono", "come"],
+  pt: ["o", "a", "os", "as", "e", "é", "eu", "você", "que", "de", "em", "para", "com", "não", "uma", "um", "olá", "obrigado", "obrigada", "sim", "mas", "muito", "está"],
+  nl: ["de", "het", "een", "en", "is", "ik", "jij", "wij", "niet", "met", "voor", "van", "dat", "hallo", "dank", "bedankt", "ja", "nee", "ook", "maar", "goed"],
+};
+
+/** The language of a piece of dictated text, when its words say it clearly; null when unsure. */
+export function guessLanguage(text: string): string | null {
+  const words = text.toLowerCase().match(/[\p{L}'’]+/gu) ?? [];
+  if (words.length === 0) return null;
+  // Another writing system says it at once.
+  if (/[\u0400-\u04ff]/u.test(text)) return "ru";
+  if (/[\u3040-\u30ff]/u.test(text)) return "ja";
+  if (/[\u4e00-\u9fff]/u.test(text)) return "zh";
+  if (/[\u0600-\u06ff]/u.test(text)) return "ar";
+  const scores = Object.entries(MARKERS).map(([lang, list]) => [lang, words.filter((w) => list.includes(w.replace("’", "'"))).length] as const);
+  scores.sort((a, b) => b[1] - a[1]);
+  const [best, second] = scores;
+  return best[1] > 0 && best[1] > second[1] ? best[0] : null;
+}
+
+/** The language most of these parts are in, once they say it clearly (at least 6 words); else null. */
+export function dominantLanguage(parts: readonly string[]): string | null {
+  const text = parts.join(" ");
+  if ((text.match(/[\p{L}'’]+/gu) ?? []).length < 6) return null;
+  return guessLanguage(text);
+}
+
+/**
+ * A part to leave out of a dictation: what models invent on silence, or a few words in another
+ * language than the rest ("…on se voit lundi." then "Hallo." or "Thank you."). A person who really
+ * switches language says more than four words.
+ */
+export function isStrayPart(text: string, others: readonly string[]): boolean {
+  if (isPhantomTranscript(text)) return true;
+  const words = text.match(/[\p{L}\p{N}'’]+/gu) ?? [];
+  if (words.length > 4) return false;
+  const main = dominantLanguage(others);
+  if (main === null) return false;
+  // The languages its words may belong to ("Hallo": German or Dutch); stray if none is the main one.
+  const own = guessLanguage(text);
+  if (own !== null) return own !== main;
+  const lower = words.map((w) => w.toLowerCase().replace("’", "'"));
+  const candidates = Object.entries(MARKERS).filter(([, list]) => lower.some((w) => list.includes(w))).map(([lang]) => lang);
+  return candidates.length > 0 && !candidates.includes(main);
+}
 
 export function isPhantomTranscript(text: string): boolean {
   const t = text.trim();

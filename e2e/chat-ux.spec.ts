@@ -186,15 +186,14 @@ test("holding Ctrl + Shift + Space dictates while held, and the text appears whi
   await page.keyboard.down("Space");
   await expect(page.getByTestId("dictation-bar")).toBeVisible();
   // A long dictation is cut at a pause (at the latest after about 15 s) and each part transcribed at
-  // once: the first part shows under the message box before the person has finished.
-  await expect(page.getByTestId("dictation-live")).toContainText("ceci est une dictée", { timeout: 40_000 });
+  // once: the first part is written right in the message box before the person has finished.
+  await expect(composer()).toHaveValue(/ceci est une dictée/, { timeout: 40_000 });
   await expect(page.getByTestId("dictation-bar")).toBeVisible();
   await page.keyboard.up("Space");
   await page.keyboard.up("Shift");
   await page.keyboard.up("Control");
   await expect(page.getByTestId("dictation-bar")).toBeHidden();
   await expect(composer()).toHaveValue(/^Ceci est une dictée de démonstration \(mode test\)\./, { timeout: 20_000 });
-  await expect(page.getByTestId("dictation-live")).toBeHidden();
   // Nothing typed by the shortcut itself, nothing sent.
   expect(await composer().inputValue()).not.toContain("  ");
   await composer().fill("");

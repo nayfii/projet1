@@ -45,6 +45,9 @@ export async function POST(request: Request) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (!sniffAudioType(bytes)) return fail("invalid_audio", 400);
   const locale = form?.get("locale") === "en" ? "en" : "fr";
+  // The dictation's language once its first words said it (two lowercase letters, ISO 639-1); else detected.
+  const spoken = form?.get("language");
+  const language = typeof spoken === "string" && /^[a-z]{2}$/.test(spoken) ? spoken : null;
 
   if (quota?.state.state === "blocked") {
     await logBlockedRequest(companyId, userId, quota.state.scope === "user" ? "quota_user" : "quota_company");
@@ -56,7 +59,7 @@ export async function POST(request: Request) {
   const usage = { companyId, userId, feature: "dictation" as const, conversationId: null, messageId: null, provider: "openai" as const, autoRouted: false, inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, tokensEstimated: false };
   let result: Awaited<ReturnType<typeof transcribeSpeech>>;
   try {
-    result = await transcribeSpeech(bytes, locale);
+    result = await transcribeSpeech(bytes, locale, language);
   } catch (error) {
     const code = error instanceof Error && error.name ? error.name : "unknown";
     after(() => recordUsage({ ...usage, modelId: "dictation", apiModelId: "dictation", credits: 0, estimatedCostUsd: 0, status: "error", errorCode: code.slice(0, 60), latencyMs: Date.now() - started }));

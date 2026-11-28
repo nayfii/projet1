@@ -108,11 +108,11 @@ test("a refused microphone says how to allow it; a missing one says so; the butt
 test("the first words show while talking; stopping puts the text in the box at once, to edit", async () => {
   await page.getByRole("button", { name: "Dicter" }).click();
   await expect(bar()).toHaveAttribute("aria-label", "Enregistrement en cours");
-  await expect(page.getByTestId("dictation-live")).toContainText("ceci est une dictée", { timeout: 8_000 });
+  // The words are written right in the message box while the person talks (like Claude).
+  await expect(composer()).toHaveValue(/ceci est une dictée/, { timeout: 8_000 });
   await expect(bar()).toBeVisible();
   await page.getByRole("button", { name: "Terminer et transcrire" }).click();
   await expect(composer()).toHaveValue(/^Ceci est une dictée de démonstration \(mode test\)\./, { timeout: 10_000 });
-  await expect(page.getByTestId("dictation-live")).toBeHidden();
   expect(await liveTracks()).toBe(0);
   await composer().press("End");
   await composer().pressSequentially(" Merci.");

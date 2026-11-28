@@ -1224,6 +1224,8 @@
     "done": "Terminé",
     "protectedTitle": "Protégé : l’IA ne l’a pas vu",
     "modesMenu": "Ce que Hide protège",
+    "offHint": "Masquage auto désactivé : cliquez pour protéger vos messages",
+    "onHint": "Masquage auto activé : ce qui est sensible est masqué avant l'envoi",
     "modeMessage": "Le message",
     "modeMessageHint": "Masque automatiquement ce qui est sensible avant l'envoi.",
     "modeDocuments": "Les fichiers joints",

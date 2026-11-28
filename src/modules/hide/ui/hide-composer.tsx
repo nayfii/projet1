@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { AlertTriangleIcon, ChevronDownIcon, ShieldCheckIcon, ShieldIcon, XIcon } from "lucide-react";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
+import { Tooltip } from "@/components/ui/tooltip";
 import { Sheet, SheetClose, SheetContent } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { MAX_BLUR_CHARS, type AutoCategory, type HideMode, type Span } from "../categories";
@@ -286,19 +286,31 @@ export function AutoSwitch({ state, disabled }: { state: HideComposerState; disa
     { key: "manual", label: t("modeManual"), hint: t("modeManualHint"), checked: state.manual, set: state.setManual },
   ];
   return (
-    <span className="inline-flex items-center rounded-lg hover:bg-accent/60">
-      <label className="inline-flex h-8 cursor-pointer items-center gap-2 pl-2 pr-1 text-[13px] text-muted-foreground">
-        {state.on ? <ShieldCheckIcon className="size-4 text-success" /> : <ShieldIcon className="size-4" />}
-        <span className="hidden @md:inline">{t("auto")}</span>
-        <Switch checked={state.on} onCheckedChange={state.setOn} disabled={disabled} aria-label={t("auto")} />
-      </label>
+    <span className="inline-flex items-center">
+      {/* One click: on (green shield) or off (plain shield). A switch for screen readers and tests. */}
+      <Tooltip content={state.on ? t("onHint") : t("offHint")}>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={state.on}
+          aria-label={t("auto")}
+          disabled={disabled}
+          onClick={() => state.setOn(!state.on)}
+          className={cn(
+            "flex size-9 items-center justify-center rounded-full transition-colors duration-150 hover:bg-accent disabled:opacity-50",
+            state.on ? "text-success" : "text-foreground/80",
+          )}
+        >
+          {state.on ? <ShieldCheckIcon className="size-[18px]" /> : <ShieldIcon className="size-[18px]" />}
+        </button>
+      </Tooltip>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button
             type="button"
             disabled={disabled}
             aria-label={t("modesMenu")}
-            className="flex h-8 w-6 items-center justify-center rounded-md text-muted-foreground hover:text-foreground disabled:opacity-50"
+            className="-ml-1.5 flex h-8 w-5 items-center justify-center rounded-md text-muted-foreground hover:text-foreground disabled:opacity-50"
           >
             <ChevronDownIcon className="size-3.5" />
           </button>
