@@ -20,7 +20,7 @@ database changes are additive migrations only (`migrations-safety.test.ts`); pro
 | 01 | Repository discovery | — | **Done 2026-11-28** | docs/ARCHITECTURE.md Part A |
 | 02 | Previous roadmap recovery | 01 | **Done 2026-11-28** | docs/FEATURE_MATRIX.md (352 rows) |
 | 03 | Functional reality audit | 01 | **Done 2026-11-28** (177 controls, 0 dead, 21 problems; fixes in progress) | docs/FUNCTIONAL_AUDIT.md |
-| 04 | Architecture & performance review | 01 | Architecture done; performance in progress | ARCHITECTURE §A6, PERFORMANCE_BASELINE |
+| 04 | Architecture & performance review | 01 | **Done 2026-11-28** (baseline and blocking budgets; raw results in docs/perf/) | ARCHITECTURE §A6, PERFORMANCE_BASELINE |
 | 05 | Development safety net | 01 | **Done 2026-11-28** (CI runs integration; e2e in CI planned in 29) | TEST_STRATEGY, HANDOFF, DEPENDENCIES |
 | 06 | Security foundations | 03–05 | Next | R1, R5, R8, SECURITY.md §4 |
 | 07 | Data architecture & lifecycle | 06 | Planned | R2, R3, matrix (retention, deletion, export) |
