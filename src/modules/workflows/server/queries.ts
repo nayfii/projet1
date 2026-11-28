@@ -65,9 +65,11 @@ export async function workflowForEditor(ctx: MemberContext, id: string) {
     .eq("id", id)
     .maybeSingle();
   if (!data) return null;
-  const [{ data: versions }, { data: runs }] = await Promise.all([
+  const [{ data: versions }, { data: runs }, { data: active }] = await Promise.all([
     supabase.from("workflow_versions").select("id, version, created_at").eq("workflow_id", id).order("version", { ascending: false }).limit(10),
     supabase.from("workflow_runs").select("id, mode, trigger, status, error_code, created_at, finished_at").eq("workflow_id", id).order("created_at", { ascending: false }).limit(20),
+    // The version that runs, to tell the editor whether the draft has changes not turned on yet.
+    data.active_version_id ? supabase.from("workflow_versions").select("graph").eq("id", data.active_version_id).maybeSingle() : Promise.resolve({ data: null }),
   ]);
   return {
     id: data.id,
@@ -78,6 +80,7 @@ export async function workflowForEditor(ctx: MemberContext, id: string) {
     graph: graphSchema.safeParse(data.draft).data ?? EMPTY_GRAPH,
     revision: data.draft_revision,
     activeVersion: (versions ?? []).find((v) => v.id === data.active_version_id)?.version ?? null,
+    activeGraph: active ? (graphSchema.safeParse(active.graph).data ?? null) : null,
     versions: (versions ?? []).map((v) => ({ id: v.id, version: v.version, createdAt: v.created_at })),
     hasWebhookSecret: Boolean(data.webhook_secret_hash),
     runs: (runs ?? []).map((r) => ({ id: r.id, mode: r.mode, trigger: r.trigger, status: r.status, errorCode: r.error_code, createdAt: r.created_at, finishedAt: r.finished_at })),

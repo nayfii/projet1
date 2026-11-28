@@ -547,7 +547,107 @@
     "home": "Accueil",
     "apps": "Applis",
     "plugins": "Plugins",
-    "team": "Équipe"
+    "team": "Équipe",
+    "motion": "Motion"
+  },
+  "motionPreview": {
+    "title": "Motion",
+    "description": "Le système de mouvement de Cendr : ses jetons, ses gestes et ses composants, à rejouer ici. Rapide, discret, jamais décoratif.",
+    "replay": "Rejouer",
+    "example": "Exemple",
+    "tokens": {
+      "title": "Jetons",
+      "body": "Les durées et les courbes de tout le produit (appearance.css et src/lib/motion.ts). Rejouez-les pour sentir leur différence.",
+      "durations": "Durées",
+      "curves": "Courbes",
+      "rhythm": "Rythme",
+      "instant": "Appui, bascule",
+      "micro": "Survol, petit changement, info-bulle",
+      "standard": "Menu, popover, changement de vue",
+      "panel": "Contenu d'un panneau",
+      "complex": "Fenêtre, carte qui s'ouvre, mise en page",
+      "entrance": "Les blocs d'une page qui arrivent, une fois",
+      "data": "Chiffres qui défilent, barres et lignes qui se tracent",
+      "easeOut": "Tout ce qui entre ou répond",
+      "easeInOut": "Ce qui se déplace à l'écran",
+      "easeDrawer": "Tiroirs et panneaux latéraux",
+      "stagger": "Écart entre deux éléments d'un groupe (il diminue ensuite)",
+      "rise": "Distance parcourue par ce qui entre",
+      "pressScale": "Échelle d'un bouton pressé",
+      "popScale": "Échelle de départ d'un menu ou d'une fenêtre (jamais 0)"
+    },
+    "presets": {
+      "title": "Préréglages",
+      "body": "Les quatre façons d'apparaître (PRESET dans src/lib/motion.ts).",
+      "fadeUp": "Monte en fondu",
+      "fadeUpUse": "L'entrée par défaut",
+      "fade": "Fondu",
+      "fadeUse": "Un contenu qui en remplace un autre",
+      "pop": "Surgit",
+      "popUse": "Une puce, une carte créée, un résultat",
+      "swap": "Échange",
+      "swapUse": "Un libellé qui change sur place",
+      "swapA": "En cours",
+      "swapB": "Terminé"
+    },
+    "numbers": {
+      "title": "Chiffres",
+      "body": "AnimatedNumber : les chiffres défilent jusqu'à leur nouvelle valeur, sans que la largeur saute, au format de la langue. À la première vue, ils sont simplement là.",
+      "count": "Nombre",
+      "percent": "Pourcentage",
+      "price": "Prix",
+      "less": "Moins",
+      "more": "Plus",
+      "meter": "Jauge"
+    },
+    "groups": {
+      "title": "Groupes et cartes",
+      "body": "Une grille arrive en vague (.motion-stagger) ; une carte cliquable se soulève d'un pixel au survol et s'enfonce au clic (.motion-lift).",
+      "card": "Carte {n}",
+      "lift": "Carte cliquable",
+      "liftBody": "Survolez-la, puis cliquez.",
+      "buttons": "Boutons",
+      "primary": "Principal",
+      "outline": "Contour",
+      "ghost": "Discret"
+    },
+    "surfaces": {
+      "title": "Menus, fenêtres et onglets",
+      "body": "Un menu s'ouvre depuis son bouton ; une fenêtre depuis le centre ; la sélection d'onglets glisse vers son onglet ; une partie s'ouvre sur place.",
+      "menu": "Ouvrir un menu",
+      "menuItem": "Élément {n}",
+      "dialog": "Ouvrir une fenêtre",
+      "dialogTitle": "Une fenêtre",
+      "dialogBody": "Elle s'ouvre en 300 ms et se ferme deux fois plus vite.",
+      "close": "Fermer",
+      "tabs": "Onglets",
+      "tabA": "Aperçu",
+      "tabB": "Activité",
+      "tabC": "Réglages",
+      "collapse": "Afficher le détail",
+      "collapseHide": "Masquer le détail",
+      "collapseBody": "Sa hauteur suit son contenu, puis il reste immobile. Fermé, il est retiré du clavier et des lecteurs d'écran."
+    },
+    "loading": {
+      "title": "Chargement",
+      "body": "Un squelette n'apparaît que si l'attente dure ; le contenu le remplace par un court fondu.",
+      "load": "Charger",
+      "loaded": "Le contenu est arrivé.",
+      "loadedBody": "Il remplace le squelette sans saut de mise en page."
+    },
+    "charts": {
+      "title": "Graphiques",
+      "body": "Les barres poussent depuis leur base et les lignes se tracent, une seule fois, à l'apparition.",
+      "bars": "Crédits par jour (exemple)",
+      "line": "Demandes par semaine (exemple)",
+      "series": "Exemple",
+      "week": "S{n}"
+    },
+    "reduced": {
+      "title": "Moins d'animations",
+      "on": "Cet appareil demande moins d'animations : tout ce qui est ici reste immobile et apparaît d'un coup, rien n'est cassé.",
+      "off": "Quand l'appareil demande moins d'animations (réglage d'accessibilité du système), tout reste immobile et apparaît d'un coup. Activez-le pour vérifier."
+    }
   },
   "platform": {
     "companiesTitle": "Entreprises",

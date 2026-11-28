@@ -25,6 +25,9 @@ export const graphSchema = z.object({
 
 export const EMPTY_GRAPH: WfGraph = { nodes: [], edges: [] };
 
+/** The canvas grid: one row per step down the path, one column per branch (steps are 240 × ~80 px). */
+export const GRID = { row: 140, column: 300 } as const;
+
 export type GraphIssue = { node: string | null; code: "no_trigger" | "two_triggers" | "into_trigger" | "unreachable" | "cycle" | "missing_field" | "bad_handle" | "dangling" | "soon" | "too_many" | "bad_connection"; field?: string };
 
 /**

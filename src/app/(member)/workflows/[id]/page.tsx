@@ -23,7 +23,7 @@ export default async function WorkflowPage({ params }: PageProps<"/workflows/[id
   const canEdit = workflow.mine || (workflow.scope === "company" && (ctx.active.role === "owner" || hasScope(ctx.active, "models")));
   return (
     <WorkflowEditor
-      workflow={{ id: workflow.id, name: workflow.name, status: workflow.status, graph: workflow.graph, revision: workflow.revision, activeVersion: workflow.activeVersion, runs: workflow.runs, hasWebhookSecret: workflow.hasWebhookSecret }}
+      workflow={{ id: workflow.id, name: workflow.name, status: workflow.status, graph: workflow.graph, revision: workflow.revision, activeVersion: workflow.activeVersion, activeGraph: workflow.activeGraph, runs: workflow.runs, hasWebhookSecret: workflow.hasWebhookSecret }}
       context={context}
       canEdit={canEdit}
     />

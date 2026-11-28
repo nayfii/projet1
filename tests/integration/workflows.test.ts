@@ -150,6 +150,31 @@ describe("Play and Pause", () => {
     expect(run).toMatchObject({ status: "failed", error_code: "interrupted", error_node: "n4" });
     expect((await sql<{ n: number }>("select count(*)::int as n from public.memory_entries where space_id = $1", [atlasSpace]))[0].n).toBe(before);
   });
+
+  // Bug (2026-11-28): while a workflow was on, the editor only offered Pause, so a changed draft could
+  // not be turned on without pausing it first. "Mettre à jour" (the same Play) now does it in place.
+  it("an active workflow takes the edited draft as a new version without stopping (Mettre à jour)", async () => {
+    as(alice);
+    const { workflowForEditor } = await import("@/modules/workflows/server/queries");
+    const { sameSteps } = await import("@/modules/workflows/editing");
+    // On again, with the version that ran (the draft was emptied by an earlier test).
+    const [{ graph: last }] = await sql<{ graph: unknown }>("select v.graph from public.workflows w join public.workflow_versions v on v.id = w.active_version_id where w.id = $1", [minutes]);
+    await actions.saveDraftAction({ id: minutes, graph: last, revision: (await draftOf(minutes)).draft_revision });
+    expect(await actions.playWorkflowAction({ id: minutes, confirmed: true })).toMatchObject({ ok: true, data: { status: "active" } });
+    const running = await workflowForEditor(state.member as never, minutes);
+    expect(running).toMatchObject({ status: "active" });
+    expect(sameSteps(running!.graph, running!.activeGraph!)).toBe(true);
+    const edited = { ...running!.activeGraph!, nodes: running!.activeGraph!.nodes.map((n) => (n.type === "ai.summarize" ? { ...n, config: { ...n.config, length: "short" } } : n)) };
+    await actions.saveDraftAction({ id: minutes, graph: edited, revision: running!.revision });
+    const changed = await workflowForEditor(state.member as never, minutes);
+    expect(sameSteps(changed!.graph, changed!.activeGraph!)).toBe(false);
+
+    expect(await actions.playWorkflowAction({ id: minutes, confirmed: true })).toMatchObject({ ok: true, data: { status: "active" } });
+    const updated = await workflowForEditor(state.member as never, minutes);
+    expect(updated).toMatchObject({ status: "active", activeVersion: running!.activeVersion! + 1 });
+    expect(sameSteps(updated!.graph, updated!.activeGraph!)).toBe(true);
+    expect(updated!.activeGraph!.nodes.find((n) => n.type === "ai.summarize")!.config.length).toBe("short");
+  });
 });
 
 describe("triggers", () => {

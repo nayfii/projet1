@@ -1,0 +1,49 @@
+/* Workflow editor (ui/editor.tsx): React Flow's handles, links, selection box and minimap in Cendr's
+ * tokens (the shared .react-flow colours are in app/globals.css). Opacity and colour only move. */
+
+.wf-canvas .react-flow__handle.wf-handle {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--card);
+  background: color-mix(in oklab, var(--muted-foreground) 80%, transparent);
+  transition: background-color 150ms ease-out;
+}
+.wf-canvas .react-flow__handle.wf-handle:hover,
+.wf-canvas .react-flow__handle.wf-handle.connectingto,
+.wf-canvas .react-flow__handle.wf-handle.valid {
+  background: var(--foreground);
+}
+.wf-canvas .react-flow__edge-path {
+  stroke-width: 1.5;
+}
+.wf-canvas .react-flow__edge.selected .react-flow__edge-path,
+.wf-canvas .react-flow__edge:focus-visible .react-flow__edge-path {
+  stroke-width: 2;
+}
+.wf-canvas .react-flow__connection-path {
+  stroke-width: 1.5;
+  stroke-dasharray: 4 4;
+}
+.wf-canvas .react-flow__node:focus-visible {
+  outline: none;
+}
+.wf-canvas .react-flow__node:focus-visible > div {
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 35%, transparent);
+}
+.wf-canvas .react-flow__selection,
+.wf-canvas .react-flow__nodesselection-rect {
+  background: color-mix(in oklab, var(--ring) 8%, transparent);
+  border: 1px solid color-mix(in oklab, var(--ring) 45%, transparent);
+  border-radius: 0.5rem;
+}
+.wf-canvas .react-flow__minimap {
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wf-canvas .react-flow__handle.wf-handle {
+    transition: none;
+  }
+}

@@ -1,9 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { useFormatter, useTranslations } from "next-intl";
-import { toast } from "sonner";
-import { FlaskConicalIcon, LoaderIcon, SearchIcon, SendIcon, SparklesIcon } from "lucide-react";
+import { useFormatter, useNow, useTranslations } from "next-intl";
+import { ArrowUpIcon, CheckIcon, CircleCheckIcon, CircleDashedIcon, CircleXIcon, FlaskConicalIcon, LoaderIcon, MinusIcon, SearchIcon, SparklesIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ComingSoon } from "@/components/ui/coming-soon";
@@ -13,55 +12,76 @@ import type { WfGraph } from "../graph";
 import { CATEGORIES, NODES, nodeDef } from "../nodes";
 import type { GraphOp } from "../ops";
 import { copilotAction } from "../server/copilot";
-import { getRunAction, runWorkflowAction, type RunView } from "../server/actions";
+import type { RunView } from "../server/actions";
 import type { EditorContext } from "./settings-panel";
 import { nodeKey } from "./step-node";
 
 export const DRAG_TYPE = "application/x-cendr-node";
 
-/** Left: the node library, by family; app nodes only when a suitable app is connected. */
-export function Library({ context, onAdd, readOnly }: { context: EditorContext; onAdd: (type: string) => void; readOnly: boolean }) {
+/**
+ * The node library (a drawer over the canvas, a full sheet on a phone): the steps by family; a click
+ * adds one after the chosen step, a drag places it on the canvas. App steps say when an app must be
+ * connected first; steps not built yet are "Bientôt".
+ */
+export function Library({ context, after, hasTrigger, onAdd, onClose }: { context: EditorContext; after: string | null; hasTrigger: boolean; onAdd: (type: string) => void; onClose: () => void }) {
   const t = useTranslations("workflows");
   const [query, setQuery] = React.useState("");
   const apps = new Set(context.connections.flatMap((c) => c.apps));
   const q = query.trim().toLowerCase();
+  const name = (type: string) => t(`node.${nodeKey(type)}` as "node.trigger_manual");
+  const desc = (type: string) => t(`desc.${nodeKey(type)}` as "desc.trigger_manual");
   return (
-    <div className="flex h-full flex-col gap-3" data-testid="node-library">
-      <div className="relative">
-        <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-        <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("searchNodes")} aria-label={t("searchNodes")} className="h-8 pl-8 text-[13px]" />
+    <div className="flex h-full flex-col" onKeyDown={(e) => e.key === "Escape" && onClose()}>
+      <div className="flex items-start gap-2 px-4 pb-2 pt-3.5">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-sm font-semibold">{t("addStep")}</h2>
+          <p className="truncate text-xs text-muted-foreground">{after ? t("addAfterNamed", { step: after }) : t("addHint")}</p>
+        </div>
+        <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label={t("closeLibrary")} className="-mr-1.5 -mt-1">
+          <XIcon />
+        </Button>
       </div>
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
+      <div className="relative px-4 pb-2">
+        <SearchIcon className="pointer-events-none absolute left-6.5 top-[calc(50%-4px)] size-3.5 -translate-y-1/2 text-muted-foreground" />
+        <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("searchNodes")} aria-label={t("searchNodes")} className="h-8 pl-8 text-[13px]" autoFocus />
+      </div>
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-2 pb-4 pt-1">
         {CATEGORIES.map((category) => {
-          const items = NODES.filter((n) => n.category === category && t(`node.${nodeKey(n.type)}` as "node.trigger_manual").toLowerCase().includes(q));
+          const items = NODES.filter((n) => n.category === category && `${name(n.type)} ${desc(n.type)}`.toLowerCase().includes(q));
           if (items.length === 0) return null;
           return (
-            <div key={category} className="space-y-1">
-              <p className="px-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{t(`category.${category}`)}</p>
+            <section key={category} className="space-y-0.5" aria-label={t(`category.${category}`)}>
+              <p className="px-2 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                {t(`category.${category}`)}
+                {category === "trigger" && hasTrigger ? <span className="ml-1.5 normal-case tracking-normal">{t("replacesTrigger")}</span> : null}
+              </p>
               {items.map((n) => {
                 const needsApp = n.fields.find((f) => f.kind === "connection")?.apps;
                 const missingApp = needsApp && !needsApp.some((a) => apps.has(a));
-                const disabled = readOnly || n.status === "soon";
+                const soon = n.status === "soon";
                 return (
                   <button
                     key={n.type}
                     type="button"
-                    disabled={disabled}
-                    draggable={!disabled}
+                    disabled={soon}
+                    draggable={!soon}
                     onDragStart={(e) => {
                       e.dataTransfer.setData(DRAG_TYPE, n.type);
                       e.dataTransfer.effectAllowed = "move";
                     }}
                     onClick={() => onAdd(n.type)}
-                    title={missingApp ? t("needsApp") : t(`desc.${nodeKey(n.type)}` as "desc.trigger_manual")}
-                    className={cn("flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] transition-colors hover:bg-accent disabled:opacity-50", missingApp ? "text-muted-foreground" : "")}
+                    title={missingApp ? t("needsApp") : undefined}
+                    className="flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left transition-colors duration-150 hover:bg-accent focus-visible:bg-accent focus-visible:outline-none disabled:pointer-events-none disabled:opacity-55"
                   >
-                    <span className="min-w-0 flex-1 truncate">{t(`node.${nodeKey(n.type)}` as "node.trigger_manual")}</span>
-                    {n.status === "soon" ? <ComingSoon className="text-[10px]" /> : missingApp ? <span className="text-[10px]">{t("toConnect")}</span> : null}
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[13px]">{name(n.type)}</span>
+                      {soon ? null : <span className="block truncate text-[11.5px] text-muted-foreground">{desc(n.type)}</span>}
+                    </span>
+                    {soon ? <ComingSoon className="mt-0.5 text-[10px]" /> : missingApp ? <span className="mt-0.5 shrink-0 text-[10.5px] text-muted-foreground">{t("toConnect")}</span> : null}
                   </button>
                 );
               })}
-            </div>
+            </section>
           );
         })}
       </div>
@@ -69,161 +89,233 @@ export function Library({ context, onAdd, readOnly }: { context: EditorContext; 
   );
 }
 
-type Message = { role: "user" | "assistant"; text: string; pending?: { ops: GraphOp[]; graph: WfGraph } };
+type Message = { role: "user" | "assistant"; text: string; ops?: GraphOp[]; state?: "applied" | "pending" | "ignored"; note?: string };
 
-/** Right: Cendr AI, which really edits the workflow (sensitive changes are shown first). */
-export function CopilotPanel({ workflowId, graph, readOnly, onApply }: { workflowId: string; graph: WfGraph; readOnly: boolean; onApply: (graph: WfGraph, label: string) => void }) {
+/**
+ * Cendr AI, docked in the side panel: the conversation scrolls, the box stays at the bottom. It really
+ * edits the workflow (undo puts it back); a change that touches an action writing outside waits for
+ * the person's "Appliquer".
+ */
+export function CopilotPanel({ workflowId, graph, selected, readOnly, onApply }: { workflowId: string; graph: WfGraph; selected: string | null; readOnly: boolean; onApply: (ops: GraphOp[]) => { applied: number; rejected: number } }) {
   const t = useTranslations("workflows");
   const tErrors = useTranslations("errors");
   const [messages, setMessages] = React.useState<Message[]>([]);
   const [draft, setDraft] = React.useState("");
   const [busy, setBusy] = React.useState(false);
+  const list = React.useRef<HTMLDivElement>(null);
+  const box = React.useRef<HTMLTextAreaElement>(null);
   const examples = [t("copilotExample1"), t("copilotExample2"), t("copilotExample3")];
 
+  // The latest message stays in view.
+  React.useEffect(() => {
+    const el = list.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [messages, busy]);
+  // The box grows with the text, up to a few lines.
+  React.useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 144)}px`;
+  }, [draft]);
+
+  const update = (i: number, patch: Partial<Message>) => setMessages((all) => all.map((m, j) => (j === i ? { ...m, ...patch } : m)));
+
   const send = async (text: string) => {
-    if (!text.trim() || busy) return;
+    if (!text.trim() || busy || readOnly) return;
     const history = messages.slice(-6).map((m) => ({ role: m.role, text: m.text }));
     setMessages((m) => [...m, { role: "user", text }]);
     setDraft("");
     setBusy(true);
-    const result = await copilotAction({ workflowId, graph, message: text, history });
+    const result = await copilotAction({ workflowId, graph, message: text, history, selected });
     setBusy(false);
     if (!result.ok) {
-      setMessages((m) => [...m, { role: "assistant", text: t.has(`batchError.${result.error}` as "batchError.provider_error") ? t(`batchError.${result.error}` as "batchError.provider_error") : tErrors(result.error as "unknown") }]);
+      const error = t.has(`batchError.${result.error}` as "batchError.provider_error") ? t(`batchError.${result.error}` as "batchError.provider_error") : tErrors(result.error as "unknown");
+      setMessages((m) => [...m, { role: "assistant", text: error }]);
       return;
     }
     const data = result.data!;
     const reply = data.reply || t("copilotDone");
     if (data.applied > 0 && data.sensitive) {
-      setMessages((m) => [...m, { role: "assistant", text: reply, pending: { ops: data.ops, graph: data.graph } }]);
-    } else {
-      if (data.applied > 0) onApply(data.graph, t("copilotApplied"));
-      setMessages((m) => [...m, { role: "assistant", text: data.rejected > 0 ? `${reply} ${t("copilotRejected", { count: data.rejected })}` : reply }]);
+      setMessages((m) => [...m, { role: "assistant", text: reply, ops: data.ops, state: "pending" }]);
+      return;
     }
+    // Applied to the workflow as it is now (it may have changed while Cendr AI was answering).
+    const applied = data.applied > 0 ? onApply(data.ops) : { applied: 0, rejected: data.rejected };
+    const note = applied.rejected > 0 ? t("copilotRejected", { count: applied.rejected }) : undefined;
+    setMessages((m) => [...m, { role: "assistant", text: reply, ...(applied.applied > 0 ? { state: "applied" as const } : {}), note }]);
   };
 
   return (
     <div className="flex h-full flex-col" data-testid="copilot">
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
+      <div ref={list} className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4" aria-live="polite">
         {messages.length === 0 ? (
-          <div className="space-y-2 text-[13px] text-muted-foreground">
-            <p className="flex items-center gap-2 font-medium text-foreground">
-              <SparklesIcon className="size-4" />
-              {t("copilotIntro")}
-            </p>
-            {examples.map((e) => (
-              <button key={e} type="button" disabled={readOnly} onClick={() => void send(e)} className="block w-full rounded-lg border px-3 py-2 text-left hover:bg-accent disabled:opacity-50">
-                {e}
-              </button>
-            ))}
+          <div className="space-y-3">
+            <div className="flex items-start gap-2.5">
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted">
+                <SparklesIcon className="size-3.5" />
+              </span>
+              <p className="pt-1 text-[13px] leading-5">{t("copilotIntro")}</p>
+            </div>
+            <div className="space-y-1.5">
+              {examples.map((e) => (
+                <button key={e} type="button" disabled={readOnly} onClick={() => void send(e)} className="block w-full rounded-xl border px-3 py-2 text-left text-[13px] text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground disabled:opacity-50">
+                  {e}
+                </button>
+              ))}
+            </div>
           </div>
         ) : null}
-        {messages.map((m, i) => (
-          <div key={i} className={cn("rounded-xl px-3 py-2 text-[13px]", m.role === "user" ? "ml-6 bg-muted" : "mr-6 border")}>
-            {m.text}
-            {m.pending ? (
-              <div className="mt-2 space-y-2 border-t pt-2">
-                <p className="text-xs text-muted-foreground">{t("copilotPreview", { count: m.pending.ops.length })}</p>
-                <div className="flex gap-2">
-                  <Button
-                    size="sm"
-                    onClick={() => {
-                      onApply(m.pending!.graph, t("copilotApplied"));
-                      setMessages((list) => list.map((x, j) => (j === i ? { ...x, pending: undefined, text: `${x.text} ✓` } : x)));
-                    }}
-                  >
-                    {t("copilotApply")}
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => setMessages((list) => list.map((x, j) => (j === i ? { ...x, pending: undefined } : x)))}>
-                    {t("copilotIgnore")}
-                  </Button>
+        {messages.map((m, i) =>
+          m.role === "user" ? (
+            <div key={i} className="flex justify-end pl-8 animate-in fade-in-0 duration-150 motion-reduce:animate-none">
+              <p className="max-w-full whitespace-pre-wrap break-words rounded-2xl bg-muted px-3.5 py-2 text-[13px] leading-5">{m.text}</p>
+            </div>
+          ) : (
+            <div key={i} className="space-y-2 text-[13px] leading-5 animate-in fade-in-0 duration-200 motion-reduce:animate-none">
+              <p>
+                {m.text}
+                {m.note ? <span className="text-muted-foreground"> {m.note}</span> : null}
+              </p>
+              {m.state === "applied" ? (
+                <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <CheckIcon className="size-3.5" />
+                  {t("copilotApplied")}
+                </p>
+              ) : null}
+              {m.state === "ignored" ? (
+                <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <MinusIcon className="size-3.5" />
+                  {t("copilotIgnored")}
+                </p>
+              ) : null}
+              {m.state === "pending" && m.ops ? (
+                <div className="space-y-2 rounded-xl border bg-warning-soft/40 p-3">
+                  <p className="flex items-start gap-2 text-xs">
+                    <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0 text-warning" />
+                    {t("copilotPreview", { count: m.ops.length })}
+                  </p>
+                  <div className="flex gap-2">
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        const r = onApply(m.ops!);
+                        update(i, { state: r.applied > 0 ? "applied" : "ignored", note: r.rejected > 0 ? t("copilotRejected", { count: r.rejected }) : undefined });
+                      }}
+                    >
+                      {t("copilotApply")}
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => update(i, { state: "ignored" })}>
+                      {t("copilotIgnore")}
+                    </Button>
+                  </div>
                 </div>
-              </div>
-            ) : null}
-          </div>
-        ))}
+              ) : null}
+            </div>
+          ),
+        )}
         {busy ? (
           <p className="flex items-center gap-2 text-xs text-muted-foreground">
-            <LoaderIcon className="size-3.5 animate-spin" />
+            <LoaderIcon className="size-3.5 animate-spin motion-reduce:animate-none" />
             {t("copilotThinking")}
           </p>
         ) : null}
       </div>
       <form
-        className="mt-3 flex gap-2"
+        className="shrink-0 border-t p-3"
         onSubmit={(e) => {
           e.preventDefault();
           void send(draft);
         }}
       >
-        <Input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={t("copilotPlaceholder")} aria-label={t("copilotPlaceholder")} disabled={readOnly} />
-        <Button type="submit" size="icon" disabled={readOnly || busy || !draft.trim()} aria-label={t("send")}>
-          <SendIcon />
-        </Button>
+        <div className="flex items-end gap-2 rounded-[22px] border bg-card px-3 py-1.5 transition-colors duration-150 focus-within:border-ring">
+          <textarea
+            ref={box}
+            value={draft}
+            rows={1}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                void send(draft);
+              }
+            }}
+            placeholder={t("copilotPlaceholder")}
+            aria-label={t("copilotPlaceholder")}
+            disabled={readOnly}
+            className="max-h-36 min-h-7 flex-1 resize-none bg-transparent py-1 text-[13px] leading-5 outline-none placeholder:text-muted-foreground disabled:opacity-50"
+          />
+          <Button type="submit" size="icon-sm" className="mb-0.5 size-7" disabled={readOnly || busy || !draft.trim()} aria-label={t("send")}>
+            <ArrowUpIcon />
+          </Button>
+        </div>
       </form>
     </div>
   );
 }
 
-const TERMINAL = new Set(["succeeded", "failed", "cancelled"]);
+export type RunSummary = { id: string; mode: string; status: string; createdAt: string };
 
-/** Right: test with sample data (actions are only shown), follow a run step by step, see past runs. */
-export function RunsPanel({ workflowId, graph, active, runs, onRun, beforeRun }: { workflowId: string; graph: WfGraph; active: boolean; runs: { id: string; mode: string; status: string; createdAt: string }[]; onRun: (run: RunView | null) => void; beforeRun: () => Promise<boolean> }) {
+/**
+ * Tests and runs: test data, "Lancer un test" (the draft; AI and reads for real, actions only shown),
+ * the run step by step (a step opens on the canvas), and the recent runs.
+ */
+export function RunsPanel({
+  input,
+  onInput,
+  inputRef,
+  run,
+  runs,
+  starting,
+  active,
+  readOnly,
+  onTest,
+  onRunNow,
+  onOpenRun,
+  onFocusStep,
+}: {
+  input: string;
+  onInput: (value: string) => void;
+  inputRef: React.RefObject<HTMLTextAreaElement | null>;
+  run: RunView | null;
+  runs: RunSummary[];
+  starting: boolean;
+  active: boolean;
+  readOnly: boolean;
+  onTest: () => void;
+  onRunNow: () => void;
+  onOpenRun: (id: string) => void;
+  onFocusStep: (nodeId: string) => void;
+}) {
   const t = useTranslations("workflows");
-  const tErrors = useTranslations("errors");
   const format = useFormatter();
-  const sample = String(graph.nodes.find((n) => n.type === "trigger.manual")?.config.sample ?? "");
-  const [input, setInput] = React.useState(sample);
-  const [run, setRun] = React.useState<RunView | null>(null);
-  const [starting, setStarting] = React.useState(false);
-
-  React.useEffect(() => {
-    if (!run || TERMINAL.has(run.status)) return;
-    const timer = setInterval(async () => {
-      const next = await getRunAction({ runId: run.id });
-      if (next.ok) {
-        setRun(next.data!);
-        onRun(next.data!);
-      }
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [run, onRun]);
-
-  const start = async (mode: "test" | "live", runId?: string) => {
-    setStarting(true);
-    // A test runs the draft as saved: unsaved changes are saved first.
-    if (!runId && !(await beforeRun())) {
-      setStarting(false);
-      return;
-    }
-    const result = runId ? { ok: true as const, data: { runId } } : await runWorkflowAction({ id: workflowId, mode, data: input });
-    setStarting(false);
-    if (!result.ok) {
-      toast.error(tErrors(result.error));
-      return;
-    }
-    const first = await getRunAction({ runId: result.data!.runId });
-    if (first.ok) {
-      setRun(first.data!);
-      onRun(first.data!);
-    }
-  };
-
+  // A run just started is "now", never "in 2 seconds" (the database's clock may be ahead of this one).
+  const now = useNow({ updateInterval: 10_000 });
+  const runLabel = (mode: string) => (mode === "test" ? t("testRun") : t("liveRun"));
+  const duration = run?.finishedAt ? Date.parse(run.finishedAt) - Date.parse(run.createdAt) : null;
   return (
-    <div className="flex h-full flex-col gap-4 overflow-y-auto pr-1" data-testid="runs-panel">
+    <div className="h-full space-y-5 overflow-y-auto overscroll-contain px-4 py-4" data-testid="runs-panel">
       <div className="space-y-2">
         <label htmlFor="test-input" className="text-xs font-medium">
           {t("testInput")}
         </label>
-        <textarea id="test-input" value={input} onChange={(e) => setInput(e.target.value)} rows={4} className="w-full rounded-md border bg-transparent px-3 py-2 text-[13px] outline-none focus-visible:border-ring" />
-        <p className="text-[11.5px] text-muted-foreground">{t("testHint")}</p>
+        <textarea
+          id="test-input"
+          ref={inputRef}
+          value={input}
+          onChange={(e) => onInput(e.target.value)}
+          rows={4}
+          disabled={readOnly}
+          className="w-full resize-y rounded-xl border bg-transparent px-3 py-2 text-[13px] outline-none transition-colors duration-150 focus-visible:border-ring"
+        />
+        <p className="text-[11.5px] leading-4 text-muted-foreground">{t("testHint")}</p>
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" onClick={() => void start("test")} disabled={starting}>
-            <FlaskConicalIcon />
+          <Button size="sm" onClick={onTest} disabled={starting || readOnly}>
+            {starting ? <LoaderIcon className="animate-spin motion-reduce:animate-none" /> : <FlaskConicalIcon />}
             {t("runTest")}
           </Button>
           {active ? (
-            <Button size="sm" variant="outline" onClick={() => void start("live")} disabled={starting}>
+            <Button size="sm" variant="outline" onClick={onRunNow} disabled={starting || readOnly}>
               {t("runNow")}
             </Button>
           ) : null}
@@ -231,52 +323,94 @@ export function RunsPanel({ workflowId, graph, active, runs, onRun, beforeRun }:
       </div>
 
       {run ? (
-        <div className="space-y-2 rounded-xl border p-3" data-testid="run-detail">
-          <p className="flex items-center gap-2 text-[13px] font-medium">
-            {run.mode === "test" ? t("testRun") : t("liveRun")}
-            <Badge variant="outline">{t(`runStatus.${run.status as "succeeded"}`)}</Badge>
-          </p>
-          {run.errorCode ? <p className="text-xs text-destructive">{t.has(`runError.${run.errorCode}` as "runError.provider_error") ? t(`runError.${run.errorCode}` as "runError.provider_error") : run.errorCode}</p> : null}
-          <ol className="space-y-1.5">
+        <section className="space-y-2" data-testid="run-detail" aria-label={runLabel(run.mode)}>
+          <div className="flex items-center gap-2">
+            <h3 className="text-[13px] font-medium">{runLabel(run.mode)}</h3>
+            <Badge variant={run.status === "failed" ? "outline" : "neutral"} className={cn(run.status === "failed" && "text-destructive")}>
+              {t(`runStatus.${run.status as "succeeded"}`)}
+            </Badge>
+            {duration !== null ? <span className="ml-auto text-xs text-muted-foreground">{format.number(duration / 1000, { style: "unit", unit: "second", unitDisplay: "narrow", maximumFractionDigits: 1 })}</span> : null}
+          </div>
+          {run.errorCode ? <p className="text-xs text-destructive">{runError(t, run.errorCode)}</p> : null}
+          <ol className="divide-y rounded-xl border">
             {run.steps.map((s) => (
-              <li key={`${s.nodeId}-${s.iteration}`} className="rounded-lg bg-muted/50 px-2.5 py-1.5 text-xs">
-                <span className="flex items-center justify-between gap-2">
-                  <span className="font-medium">
-                    {s.nodeId} · {t(`node.${nodeKey(s.nodeType)}` as "node.trigger_manual")}
-                    {s.iteration ? ` #${s.iteration}` : ""}
+              <li key={`${s.nodeId}-${s.iteration}`}>
+                <button type="button" onClick={() => onFocusStep(s.nodeId)} className="w-full space-y-1 px-3 py-2 text-left text-xs transition-colors duration-150 hover:bg-accent/60">
+                  <span className="flex items-center gap-2">
+                    <StepIcon status={s.status} />
+                    <span className="min-w-0 flex-1 truncate font-medium">
+                      {t(`node.${nodeKey(s.nodeType)}` as "node.trigger_manual")}
+                      {s.iteration ? ` #${s.iteration}` : ""}
+                    </span>
+                    <span className="shrink-0 text-muted-foreground">
+                      {t(`stepStatus.${s.status as "succeeded"}`)}
+                      {s.durationMs !== null && s.durationMs > 0 ? ` · ${format.number(s.durationMs, { style: "unit", unit: "millisecond", unitDisplay: "narrow" })}` : ""}
+                    </span>
                   </span>
-                  <span className="shrink-0 text-muted-foreground">
-                    {t(`stepStatus.${s.status as "succeeded"}`)}
-                    {s.durationMs !== null ? ` · ${s.durationMs} ms` : ""}
-                  </span>
-                </span>
-                {s.errorCode ? <span className="block text-destructive">{t.has(`runError.${s.errorCode}` as "runError.provider_error") ? t(`runError.${s.errorCode}` as "runError.provider_error") : s.errorCode}</span> : null}
-                {s.output !== null && s.output !== undefined && nodeDef(s.nodeType)?.category !== "trigger" ? (
-                  <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-[10.5px] text-muted-foreground">{JSON.stringify(s.output, null, 2).slice(0, 2000)}</pre>
-                ) : null}
+                  {s.errorCode ? <span className="block pl-6 text-destructive">{runError(t, s.errorCode)}</span> : null}
+                  {s.output !== null && s.output !== undefined && nodeDef(s.nodeType)?.category !== "trigger" ? <Output value={s.output} /> : null}
+                </button>
               </li>
             ))}
           </ol>
-        </div>
+        </section>
       ) : null}
 
       {runs.length > 0 ? (
-        <div className="space-y-1">
-          <p className="text-xs font-medium">{t("history")}</p>
-          <ul className="divide-y rounded-lg border text-xs">
+        <section className="space-y-2" aria-labelledby="wf-history">
+          <h3 id="wf-history" className="text-xs font-medium">
+            {t("history")}
+          </h3>
+          <ul className="divide-y rounded-xl border text-xs" data-testid="run-history">
             {runs.map((r) => (
               <li key={r.id}>
-                <button type="button" onClick={() => void start("test", r.id)} className="flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left hover:bg-accent">
-                  <span>
-                    {r.mode === "test" ? t("testRun") : t("liveRun")} · {format.relativeTime(new Date(r.createdAt))}
+                <button type="button" onClick={() => onOpenRun(r.id)} className={cn("flex w-full items-center gap-2 px-3 py-2 text-left transition-colors duration-150 hover:bg-accent/60", run?.id === r.id && "bg-accent/50")}>
+                  <StepIcon status={r.status} />
+                  <span className="min-w-0 flex-1 truncate">
+                    {runLabel(r.mode)} · {format.relativeTime(new Date(Math.min(Date.parse(r.createdAt), now.getTime())), now)}
                   </span>
-                  <span className="text-muted-foreground">{t(`runStatus.${r.status as "succeeded"}`)}</span>
+                  <span className="shrink-0 text-muted-foreground">{t(`runStatus.${r.status as "succeeded"}`)}</span>
                 </button>
               </li>
             ))}
           </ul>
-        </div>
+        </section>
       ) : null}
     </div>
   );
+}
+
+function runError(t: ReturnType<typeof useTranslations<"workflows">>, code: string) {
+  return t.has(`runError.${code}` as "runError.provider_error") ? t(`runError.${code}` as "runError.provider_error") : code;
+}
+
+function StepIcon({ status }: { status: string }) {
+  const c = "size-4 shrink-0";
+  if (status === "succeeded") return <CircleCheckIcon className={cn(c, "text-success")} aria-hidden />;
+  if (status === "simulated") return <CircleDashedIcon className={cn(c, "text-brand")} aria-hidden />;
+  if (status === "failed") return <CircleXIcon className={cn(c, "text-destructive")} aria-hidden />;
+  if (status === "running" || status === "queued" || status === "waiting") return <LoaderIcon className={cn(c, "animate-spin text-muted-foreground motion-reduce:animate-none")} aria-hidden />;
+  return <MinusIcon className={cn(c, "text-muted-foreground")} aria-hidden />;
+}
+
+/** A step's result, readable: a text as text, a simulated action as what it would have sent, else key: value. */
+function Output({ value }: { value: unknown }) {
+  const shown = value && typeof value === "object" && !Array.isArray(value) && (value as { not_sent?: unknown }).not_sent ? (value as { would?: unknown }).would : value;
+  const text = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v, null, 1) ?? "");
+  if (shown && typeof shown === "object" && !Array.isArray(shown)) {
+    const entries = Object.entries(shown as Record<string, unknown>).filter(([k]) => k !== "passages");
+    if (entries.length === 1 && entries[0][0] === "text") return <span className="block max-h-40 overflow-y-auto whitespace-pre-wrap break-words pl-6 text-muted-foreground">{text(entries[0][1]).slice(0, 2000)}</span>;
+    return (
+      <span className="block max-h-40 space-y-0.5 overflow-y-auto pl-6 text-muted-foreground">
+        {entries.slice(0, 12).map(([k, v]) => (
+          <span key={k} className="block whitespace-pre-wrap break-words">
+            <span className="text-foreground/80">{k}</span>
+            {": "}
+            {v === null ? "—" : text(v).slice(0, 400)}
+          </span>
+        ))}
+      </span>
+    );
+  }
+  return <span className="block max-h-40 overflow-y-auto whitespace-pre-wrap break-words pl-6 text-muted-foreground">{text(shown).slice(0, 2000)}</span>;
 }

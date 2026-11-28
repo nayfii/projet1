@@ -5,22 +5,53 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { Background, Controls, MiniMap, ReactFlow, ReactFlowProvider, useReactFlow, type Connection, type Edge, type EdgeChange, type Node, type NodeChange } from "@xyflow/react";
+import { Background, ConnectionLineType, MiniMap, ReactFlow, ReactFlowProvider, useReactFlow, type Connection, type Edge, type EdgeChange, type Node, type NodeChange, type OnDelete } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { ArrowLeftIcon, CircleAlertIcon, LayoutListIcon, PanelLeftIcon, PanelRightIcon, PauseIcon, PlayIcon, Redo2Icon, Undo2Icon } from "lucide-react";
+import "./editor.css";
+import {
+  ArrowLeftIcon,
+  CircleAlertIcon,
+  EllipsisIcon,
+  FlaskConicalIcon,
+  LayoutListIcon,
+  LoaderIcon,
+  MaximizeIcon,
+  MinusIcon,
+  PanelRightIcon,
+  PauseIcon,
+  PlayIcon,
+  PlusIcon,
+  Redo2Icon,
+  RefreshCwIcon,
+  SparklesIcon,
+  Trash2Icon,
+  Undo2Icon,
+  XIcon,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { validateGraph, type GraphIssue, type WfGraph, type WfNode } from "../graph";
+import { createDraftSaver, type SaveState } from "../draft-saver";
+import { addStep, arrange, duplicateStep, isTrigger, lastStep, removeItems, sameSteps, type Anchor } from "../editing";
+import { validateGraph, type GraphIssue, type WfGraph } from "../graph";
+import { historyReducer, initialHistory } from "../history";
 import { nodeDef, type Sensitivity } from "../nodes";
-import { pauseWorkflowAction, playWorkflowAction, rotateWebhookAction, saveDraftAction, type RunView } from "../server/actions";
-import { CopilotPanel, DRAG_TYPE, Library, RunsPanel } from "./panels";
+import { applyOps, linkAllowed, type GraphOp } from "../ops";
+import { deleteWorkflowAction, getRunAction, pauseWorkflowAction, playWorkflowAction, rotateWebhookAction, runWorkflowAction, saveDraftAction, type RunView } from "../server/actions";
+import { CopilotPanel, DRAG_TYPE, Library, RunsPanel, type RunSummary } from "./panels";
 import { SettingsPanel, type EditorContext } from "./settings-panel";
-import { StepNode, type StepData } from "./step-node";
+import { CanvasActions, nodeKey, StepEdge, StepNode, type LinkData, type StepData } from "./step-node";
 
 const NODE_TYPES = { step: StepNode };
+const EDGE_TYPES = { step: StepEdge };
+const TERMINAL = new Set(["succeeded", "failed", "cancelled"]);
+const TABS = ["settings", "copilot", "runs"] as const;
+type Tab = (typeof TABS)[number];
+/** A step on the canvas is 240 px wide and about 80 px high: its centre, from its position. */
+const CENTER = { x: 120, y: 40 };
 
 export type EditorWorkflow = {
   id: string;
@@ -29,41 +60,24 @@ export type EditorWorkflow = {
   graph: WfGraph;
   revision: number;
   activeVersion: number | null;
-  runs: { id: string; mode: string; status: string; createdAt: string }[];
+  /** The version that runs (to tell whether the draft has changes not turned on yet). */
+  activeGraph: WfGraph | null;
+  runs: RunSummary[];
   hasWebhookSecret: boolean;
 };
 
-/** Top-to-bottom layers from the trigger ("Organiser"). */
-function layout(graph: WfGraph): WfGraph {
-  const trigger = graph.nodes.find((n) => nodeDef(n.type)?.category === "trigger");
-  if (!trigger) return graph;
-  const depth = new Map<string, number>([[trigger.id, 0]]);
-  const queue = [trigger.id];
-  while (queue.length) {
-    const id = queue.shift()!;
-    for (const e of graph.edges) if (e.source === id && !depth.has(e.target)) {
-      depth.set(e.target, depth.get(id)! + 1);
-      queue.push(e.target);
-    }
-  }
-  const rows = new Map<number, string[]>();
-  for (const n of graph.nodes) {
-    const d = depth.get(n.id) ?? Math.max(0, ...depth.values()) + 1;
-    rows.set(d, [...(rows.get(d) ?? []), n.id]);
-  }
-  return { ...graph, nodes: graph.nodes.map((n) => {
-    const d = depth.get(n.id) ?? Math.max(0, ...depth.values()) + 1;
-    const row = rows.get(d)!;
-    const i = row.indexOf(n.id);
-    return { ...n, position: { x: (i - (row.length - 1) / 2) * 290, y: d * 150 } };
-  }) };
-}
+// The side panel sits beside the canvas from 1024 px; below, it is a full sheet over the canvas.
+const isWide = () => window.matchMedia("(min-width: 1024px)").matches;
+const motionMs = () => (window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 200);
 
-function newId(graph: WfGraph): string {
-  let i = graph.nodes.length + 1;
-  while (graph.nodes.some((n) => n.id === `n${i}`)) i++;
-  return `n${i}`;
+/** The interface's light or dark (`data-scheme` on <html>), for the canvas. */
+function subscribeScheme(callback: () => void) {
+  const observer = new MutationObserver(callback);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-scheme"] });
+  return () => observer.disconnect();
 }
+const schemeNow = (): "light" | "dark" => (document.documentElement.dataset.scheme === "dark" ? "dark" : "light");
+const schemeOnServer = (): "light" | "dark" => "light";
 
 export function WorkflowEditor(props: { workflow: EditorWorkflow; context: EditorContext; canEdit: boolean }) {
   return (
@@ -73,87 +87,93 @@ export function WorkflowEditor(props: { workflow: EditorWorkflow; context: Edito
   );
 }
 
+/**
+ * The workflow editor (CLAUDE.md §12): a top bar (name, save state, Test, Play / Pause), the canvas,
+ * and ONE side panel showing the selected step's settings, Cendr AI or the tests and runs. The step
+ * library opens as a drawer over the canvas; on a phone, the library and the panel are full sheets.
+ */
 function EditorInner({ workflow, context, canEdit }: { workflow: EditorWorkflow; context: EditorContext; canEdit: boolean }) {
   const t = useTranslations("workflows");
   const tErrors = useTranslations("errors");
   const router = useRouter();
   const flow = useReactFlow();
-  const [graph, setGraph] = React.useState<WfGraph>(workflow.graph);
-  const [name, setName] = React.useState(workflow.name);
-  const [past, setPast] = React.useState<WfGraph[]>([]);
-  const [future, setFuture] = React.useState<WfGraph[]>([]);
-  const [selected, setSelected] = React.useState<string | null>(null);
-  const [tab, setTab] = React.useState<"copilot" | "settings" | "runs">("copilot");
-  const [left, setLeft] = React.useState(true);
-  const [right, setRight] = React.useState(true);
-  const [save, setSave] = React.useState<"saved" | "saving" | "error" | "conflict">("saved");
-  const [run, setRun] = React.useState<RunView | null>(null);
-  const [confirm, setConfirm] = React.useState<Sensitivity[] | null>(null);
-  const [webhook, setWebhook] = React.useState<string | null>(null);
-  const [showIssues, setShowIssues] = React.useState(false);
-  const [serverIssues, setServerIssues] = React.useState<GraphIssue[]>([]);
-  const [pending, start] = React.useTransition();
-  const revision = React.useRef(workflow.revision);
-  const first = React.useRef(true);
+  const scheme = React.useSyncExternalStore(subscribeScheme, schemeNow, schemeOnServer);
   const readOnly = !canEdit;
 
-  // Commit = a change that can be undone; set = a change in progress (a drag).
-  const commit = React.useCallback((next: WfGraph) => {
-    setGraph((current) => {
-      setPast((p) => [...p.slice(-49), current]);
-      setFuture([]);
-      return next;
-    });
-  }, []);
-  const undo = React.useCallback(() => {
-    setPast((p) => {
-      if (!p.length) return p;
-      setGraph((current) => {
-        setFuture((f) => [current, ...f]);
-        return p[p.length - 1];
-      });
-      return p.slice(0, -1);
-    });
-  }, []);
-  const redo = React.useCallback(() => {
-    setFuture((f) => {
-      if (!f.length) return f;
-      setGraph((current) => {
-        setPast((p) => [...p, current]);
-        return f[0];
-      });
-      return f.slice(1);
-    });
-  }, []);
+  // ─── The graph, with undo / redo ───
+  const [history, dispatch] = React.useReducer(historyReducer, workflow.graph, initialHistory);
+  const graph = history.graph;
+  const latest = React.useRef(graph);
+  React.useLayoutEffect(() => {
+    latest.current = graph;
+  });
+  const commit = React.useCallback((next: WfGraph | ((g: WfGraph) => WfGraph)) => dispatch({ type: "commit", graph: next }), []);
+  const dragStart = React.useRef<WfGraph | null>(null);
+  const [name, setName] = React.useState(workflow.name);
+  const [measured, setMeasured] = React.useState<Record<string, { width: number; height: number }>>({});
 
-  // Autosave of the draft (the active version only changes with Play). `flush` saves at once (before Play or a test).
-  const latest = React.useRef({ graph, name });
-  const dirty = React.useRef(false);
-  const saveNow = React.useCallback(async () => {
-    if (!dirty.current || readOnly) return true;
-    dirty.current = false;
-    setSave("saving");
-    const result = await saveDraftAction({ id: workflow.id, graph: latest.current.graph, revision: revision.current, name: latest.current.name });
-    if (result.ok) {
-      revision.current = result.data!.revision;
-      setSave("saved");
-      return true;
-    }
-    setSave(result.error === "conflict" ? "conflict" : "error");
-    return false;
-  }, [workflow.id, readOnly]);
+  // ─── Selection, side panel, library ───
+  const [selection, setSelection] = React.useState<{ nodes: string[]; edges: string[] }>({ nodes: [], edges: [] });
+  const selectedNodes = selection.nodes.filter((id) => graph.nodes.some((n) => n.id === id));
+  const primary = graph.nodes.find((n) => n.id === selectedNodes.at(-1)) ?? null;
+  const [tab, setTab] = React.useState<Tab>("copilot");
+  const shownTab: Tab = tab === "settings" && !primary ? "copilot" : tab;
+  const [panel, setPanel] = React.useState({ wide: true, narrow: false });
+  const [library, setLibrary] = React.useState<{ open: boolean; anchor: Anchor | null }>({ open: false, anchor: null });
+
+  const openPanel = (next: Tab) => {
+    setTab(next);
+    setPanel({ wide: true, narrow: true });
+    if (!isWide()) setLibrary((l) => ({ ...l, open: false }));
+  };
+  const closePanel = () => setPanel({ wide: false, narrow: false });
+  const togglePanel = () => ((isWide() ? panel.wide : panel.narrow) ? closePanel() : openPanel(shownTab));
+  const openLibrary = (anchor: Anchor | null) => {
+    setLibrary({ open: true, anchor });
+    if (!isWide()) setPanel((p) => ({ ...p, narrow: false }));
+  };
+  const closeLibrary = () => setLibrary({ open: false, anchor: null });
+
+  // ─── Autosave of the draft (the version that runs only changes with Play / Mettre à jour) ───
+  const [save, setSave] = React.useState<SaveState>("saved");
+  const [saver] = React.useState(() => {
+    // The revision the next save starts from (a stale one is refused: no silent overwrite).
+    let revision = workflow.revision;
+    return createDraftSaver<{ graph: WfGraph; name: string }>({
+      initial: { graph: workflow.graph, name: workflow.name },
+      save: async (value) => {
+        const result = await saveDraftAction({ id: workflow.id, graph: value.graph, revision, name: value.name });
+        if (result.ok) {
+          revision = result.data!.revision;
+          return "ok";
+        }
+        return result.error === "conflict" ? "conflict" : "error";
+      },
+      onState: setSave,
+    });
+  });
   React.useEffect(() => {
-    latest.current = { graph, name };
-    if (first.current) {
-      first.current = false;
-      return;
-    }
     if (readOnly) return;
-    dirty.current = true;
-    const timer = setTimeout(() => void saveNow(), 800);
-    return () => clearTimeout(timer);
-  }, [graph, name, readOnly, saveNow]);
+    saver.set({ graph, name });
+    if (!saver.dirty()) return;
+    const timer = window.setTimeout(() => void saver.flush(), 700);
+    return () => window.clearTimeout(timer);
+  }, [graph, name, readOnly, saver]);
+  // Leaving the editor (back, another page, closing the tab): what is not saved yet is saved.
+  React.useEffect(() => {
+    const onLeave = (e: BeforeUnloadEvent) => {
+      if (!saver.dirty()) return;
+      void saver.flush();
+      e.preventDefault();
+    };
+    window.addEventListener("beforeunload", onLeave);
+    return () => {
+      window.removeEventListener("beforeunload", onLeave);
+      void saver.flush();
+    };
+  }, [saver]);
 
+  // ─── Problems: what the editor sees, plus what our server found at the last Play ───
   const connectionOk = React.useCallback(
     (type: string, id: string) => {
       const apps = context.connections.find((c) => c.id === id)?.apps ?? [];
@@ -161,103 +181,251 @@ function EditorInner({ workflow, context, canEdit }: { workflow: EditorWorkflow;
     },
     [context.connections],
   );
-  // What the editor sees, plus what our server found at the last Play (e.g. a connection the author lost).
+  const [serverIssues, setServerIssues] = React.useState<GraphIssue[]>([]);
+  const [issuesOpen, setIssuesOpen] = React.useState(false);
   const issues = React.useMemo(() => {
     const local = validateGraph(graph, connectionOk);
     const extra = serverIssues.filter((i) => !local.some((l) => l.node === i.node && l.code === i.code && l.field === i.field) && (!i.node || graph.nodes.some((n) => n.id === i.node)));
     return [...local, ...extra];
   }, [graph, connectionOk, serverIssues]);
+  const stepName = (id: string) => {
+    const node = graph.nodes.find((n) => n.id === id);
+    return node ? t(`node.${nodeKey(node.type)}` as "node.trigger_manual") : id;
+  };
+  const issueText = (i: GraphIssue) => `${i.node ? `${stepName(i.node)} · ` : ""}${t(`issue.${i.code}`)}${i.field ? ` (${t(`field.${i.field}` as "field.prompt")})` : ""}`;
+
+  // ─── Tests and runs (kept here: they go on while another tab is open) ───
+  const sample = String(workflow.graph.nodes.find((n) => n.type === "trigger.manual")?.config.sample ?? "");
+  const [testInput, setTestInput] = React.useState(sample);
+  const testInputRef = React.useRef<HTMLTextAreaElement>(null);
+  const [run, setRun] = React.useState<RunView | null>(null);
+  const [starting, setStarting] = React.useState(false);
+  const [localRuns, setLocalRuns] = React.useState<RunSummary[]>([]);
+  const runs = React.useMemo(() => [...localRuns.filter((r) => !workflow.runs.some((w) => w.id === r.id)), ...workflow.runs].slice(0, 20), [localRuns, workflow.runs]);
+  const runId = run?.id ?? null;
+  const runDone = !run || TERMINAL.has(run.status);
+  React.useEffect(() => {
+    if (!runId || runDone) return;
+    let stopped = false;
+    const timer = window.setInterval(async () => {
+      const next = await getRunAction({ runId });
+      if (stopped || !next.ok) return;
+      const view = next.data!;
+      setRun(view);
+      setLocalRuns((list) => list.map((r) => (r.id === view.id ? { ...r, status: view.status } : r)));
+      // Finished: the history and "last run" come from our server again.
+      if (TERMINAL.has(view.status)) router.refresh();
+    }, 900);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, [runId, runDone, router]);
   const stepStatus = React.useMemo(() => new Map((run?.steps ?? []).map((s) => [s.nodeId, s.status])), [run]);
 
-  const nodes: Node[] = React.useMemo(
-    () =>
-      graph.nodes.map((n) => ({
-        id: n.id,
-        type: "step",
-        position: n.position,
-        selected: n.id === selected,
-        data: { type: n.type, config: n.config, issues: issues.filter((i) => i.node === n.id).length, run: stepStatus.get(n.id) } satisfies StepData as unknown as Record<string, unknown>,
-        deletable: !readOnly && nodeDef(n.type)?.category !== "trigger",
-      })),
-    [graph.nodes, selected, issues, stepStatus, readOnly],
-  );
-  const edges: Edge[] = React.useMemo(
-    () => graph.edges.map((e) => ({ id: e.id, source: e.source, target: e.target, sourceHandle: e.handle, label: e.handle === "out" ? undefined : t(`handle.${e.handle}` as "handle.true"), deletable: !readOnly })),
-    [graph.edges, readOnly, t],
-  );
-
-  const onNodesChange = (changes: NodeChange[]) => {
-    let next = graph;
-    let done = false;
-    for (const c of changes) {
-      if (c.type === "position" && c.position) {
-        next = { ...next, nodes: next.nodes.map((n) => (n.id === c.id ? { ...n, position: c.position! } : n)) };
-        if (!c.dragging) done = true;
-      } else if (c.type === "select" && c.selected) {
-        setSelected(c.id);
-        setTab("settings");
-        setRight(true);
-      } else if (c.type === "remove" && !readOnly) {
-        next = { nodes: next.nodes.filter((n) => n.id !== c.id), edges: next.edges.filter((e) => e.source !== c.id && e.target !== c.id) };
-        done = true;
-        if (selected === c.id) setSelected(null);
+  const startRun = async (mode: "test" | "live") => {
+    if (readOnly || starting) return;
+    setStarting(true);
+    try {
+      // A test runs the draft as saved: everything the person sees is saved first.
+      if (!(await saver.flush())) {
+        toast.error(t("saveFirst"));
+        return;
       }
+      const result = await runWorkflowAction({ id: workflow.id, mode, data: testInput });
+      if (!result.ok) {
+        toast.error(tErrors(result.error));
+        return;
+      }
+      const first = await getRunAction({ runId: result.data!.runId });
+      if (first.ok) {
+        const view = first.data!;
+        setRun(view);
+        setLocalRuns((list) => [{ id: view.id, mode: view.mode, status: view.status, createdAt: view.createdAt }, ...list]);
+      }
+    } finally {
+      setStarting(false);
     }
-    if (next === graph) return;
-    if (done) commit(next);
-    else setGraph(next);
   };
-  const onEdgesChange = (changes: EdgeChange[]) => {
-    const removed = changes.filter((c) => c.type === "remove").map((c) => c.id);
-    if (removed.length && !readOnly) commit({ ...graph, edges: graph.edges.filter((e) => !removed.includes(e.id)) });
-  };
-  const onConnect = (c: Connection) => {
-    if (readOnly || !c.source || !c.target || c.source === c.target) return;
-    const target = graph.nodes.find((n) => n.id === c.target);
-    if (nodeDef(target?.type ?? "")?.category === "trigger") return;
-    const handle = c.sourceHandle ?? "out";
-    if (graph.edges.some((e) => e.source === c.source && e.target === c.target && e.handle === handle)) return;
-    commit({ ...graph, edges: [...graph.edges, { id: `e-${c.source}-${c.target}-${handle}-${Date.now().toString(36)}`, source: c.source, target: c.target, handle }] });
-  };
-
-  const addNode = (type: string, position?: { x: number; y: number }) => {
-    const def = nodeDef(type);
-    if (readOnly || !def || def.status !== "available") return;
-    if (def.category === "trigger" && graph.nodes.some((n) => nodeDef(n.type)?.category === "trigger")) {
-      toast.error(t("oneTrigger"));
+  const test = () => {
+    openPanel("runs");
+    const trigger = latest.current.nodes.find(isTrigger);
+    // A manual or webhook start needs data to work on: the field is shown first when it is empty.
+    if ((trigger?.type === "trigger.manual" || trigger?.type === "trigger.webhook") && !testInput.trim()) {
+      window.requestAnimationFrame(() => testInputRef.current?.focus());
       return;
     }
-    const id = newId(graph);
-    const after = graph.nodes.find((n) => n.id === selected) ?? [...graph.nodes].sort((a, b) => b.position.y - a.position.y)[0];
-    const node: WfNode = { id, type, position: position ?? { x: after?.position.x ?? 0, y: (after?.position.y ?? -150) + 150 }, config: {} };
-    const edgesNext = after && !position && def.category !== "trigger" ? [...graph.edges, { id: `e-${after.id}-${id}`, source: after.id, target: id, handle: nodeDef(after.type)?.handles[0] ?? "out" }] : graph.edges;
-    commit({ nodes: [...graph.nodes, node], edges: edgesNext });
-    setSelected(id);
-    setTab("settings");
+    void startRun("test");
+  };
+  const openRun = async (id: string) => {
+    const result = await getRunAction({ runId: id });
+    if (result.ok) setRun(result.data!);
+    else toast.error(tErrors(result.error));
   };
 
-  const duplicate = () => {
-    const node = graph.nodes.find((n) => n.id === selected);
-    if (!node || readOnly || nodeDef(node.type)?.category === "trigger") return;
-    const id = newId(graph);
-    commit({ ...graph, nodes: [...graph.nodes, { ...node, id, position: { x: node.position.x + 40, y: node.position.y + 40 }, config: { ...node.config } }] });
-    setSelected(id);
+  // ─── Canvas ───
+  const canvasRef = React.useRef<HTMLDivElement>(null);
+  /** Brings a step into view, only when it is not already well visible (the canvas stays calm). */
+  const reveal = (x: number, y: number) =>
+    window.requestAnimationFrame(() => {
+      const area = canvasRef.current?.getBoundingClientRect();
+      const topLeft = flow.flowToScreenPosition({ x, y });
+      const bottomRight = flow.flowToScreenPosition({ x: x + 2 * CENTER.x, y: y + 2 * CENTER.y });
+      const inside = area && topLeft.x >= area.left + 16 && topLeft.y >= area.top + 56 && bottomRight.x <= area.right - 16 && bottomRight.y <= area.bottom - 64;
+      if (!inside) void flow.setCenter(x + CENTER.x, y + CENTER.y, { zoom: Math.max(flow.getZoom(), 0.6), duration: motionMs() });
+    });
+  const fitSoon = () => window.setTimeout(() => void flow.fitView({ padding: 0.25, maxZoom: 1, duration: motionMs() }), 60);
+  const focusStep = (id: string, settings: boolean) => {
+    const node = latest.current.nodes.find((n) => n.id === id);
+    if (!node) return;
+    setSelection({ nodes: [id], edges: [] });
+    if (settings) openPanel("settings");
+    else if (!isWide()) setPanel((p) => ({ ...p, narrow: false }));
+    reveal(node.position.x, node.position.y);
   };
 
-  // Keyboard: undo / redo, duplicate.
+  const insert = (type: string, where: { anchor?: Anchor | null; position?: { x: number; y: number } }) => {
+    if (readOnly) return;
+    const result = addStep(latest.current, type, where);
+    if (!result) return;
+    commit(result.graph);
+    setSelection({ nodes: [result.id], edges: [] });
+    closeLibrary();
+    openPanel("settings");
+    const node = result.graph.nodes.find((n) => n.id === result.id)!;
+    reveal(node.position.x, node.position.y);
+  };
+  const duplicate = (id = primary?.id) => {
+    if (readOnly || !id) return;
+    const result = duplicateStep(latest.current, id);
+    if (!result) return;
+    commit(result.graph);
+    setSelection({ nodes: [result.id], edges: [] });
+  };
+  const removeSelected = () => {
+    if (readOnly) return;
+    commit((g) => removeItems(g, selectedNodes, selection.edges));
+    setSelection({ nodes: [], edges: [] });
+  };
+  const applyCopilot = (ops: GraphOp[]) => {
+    const result = applyOps(latest.current, ops);
+    if (result.applied > 0) {
+      commit(result.graph);
+      fitSoon();
+    }
+    return { applied: result.applied, rejected: result.rejected };
+  };
+  const organise = () => {
+    commit((g) => arrange(g));
+    fitSoon();
+  };
+
+  const updateSelection = (kind: "nodes" | "edges", changes: Map<string, boolean>) =>
+    setSelection((s) => {
+      const list = s[kind].filter((id) => changes.get(id) !== false);
+      for (const [id, on] of changes) if (on && !list.includes(id)) list.push(id);
+      return { ...s, [kind]: list };
+    });
+  const onNodesChange = (changes: NodeChange[]) => {
+    let next = graph;
+    let dragEnd = false;
+    const select = new Map<string, boolean>();
+    const dims: Record<string, { width: number; height: number }> = {};
+    for (const c of changes) {
+      if (c.type === "position") {
+        const p = c.position;
+        if (p) next = { ...next, nodes: next.nodes.map((n) => (n.id === c.id ? { ...n, position: { x: Math.round(p.x), y: Math.round(p.y) } } : n)) };
+        if (c.dragging === false) dragEnd = true;
+      } else if (c.type === "select") select.set(c.id, c.selected);
+      else if (c.type === "dimensions" && c.dimensions) dims[c.id] = c.dimensions;
+      // Removals arrive through onDelete, as one change.
+    }
+    if (Object.keys(dims).length) setMeasured((m) => ({ ...m, ...dims }));
+    if (select.size) {
+      updateSelection("nodes", select);
+      if ([...select.values()].some(Boolean)) openPanel("settings");
+    }
+    if (dragEnd) {
+      dispatch({ type: "commit", graph: next, before: dragStart.current ?? undefined });
+      dragStart.current = null;
+    } else if (next !== graph) dispatch({ type: "preview", graph: next });
+  };
+  const onEdgesChange = (changes: EdgeChange[]) => {
+    const select = new Map<string, boolean>();
+    for (const c of changes) if (c.type === "select") select.set(c.id, c.selected);
+    if (select.size) updateSelection("edges", select);
+  };
+  const onDelete: OnDelete = ({ nodes: gone, edges: cut }) => {
+    if (readOnly) return;
+    // The links of a removed step go with it (its neighbours are joined); other links were chosen.
+    const ids = new Set(gone.map((n) => n.id));
+    commit((g) => removeItems(g, ids, cut.filter((e) => !ids.has(e.source) && !ids.has(e.target)).map((e) => e.id)));
+  };
+  const onConnect = (c: Connection) => {
+    if (readOnly) return;
+    const result = applyOps(latest.current, [{ op: "connect", source: c.source, target: c.target, handle: c.sourceHandle ?? "out" }]);
+    if (result.applied) commit(result.graph);
+  };
+  const isValidConnection = (c: Connection | Edge) => !readOnly && linkAllowed(graph, c.source, c.target, c.sourceHandle ?? "out");
+
+  const selectedKey = selectedNodes.join(",");
+  const nodes: Node[] = React.useMemo(() => {
+    const selected = new Set(selectedKey.split(","));
+    return graph.nodes.map((n) => ({
+      id: n.id,
+      type: "step",
+      position: n.position,
+      selected: selected.has(n.id),
+      data: { type: n.type, config: n.config, issues: issues.filter((i) => i.node === n.id).length, run: stepStatus.get(n.id) } satisfies StepData as unknown as Record<string, unknown>,
+      deletable: !readOnly && !isTrigger(n),
+      ...(measured[n.id] ? { measured: measured[n.id] } : {}),
+    }));
+  }, [graph.nodes, selectedKey, issues, stepStatus, readOnly, measured]);
+  const edgeKey = selection.edges.join(",");
+  const edges: Edge[] = React.useMemo(() => {
+    const selected = new Set(edgeKey.split(","));
+    return graph.edges.map((e) => ({
+      id: e.id,
+      type: "step",
+      source: e.source,
+      target: e.target,
+      sourceHandle: e.handle,
+      selected: selected.has(e.id),
+      deletable: !readOnly,
+      data: { label: e.handle === "out" ? undefined : t(`handle.${e.handle}` as "handle.true") } satisfies LinkData,
+    }));
+  }, [graph.edges, edgeKey, readOnly, t]);
+
+  const canvasActions = React.useMemo(
+    () => ({
+      readOnly,
+      addAfter: (id: string, handle: string) => openLibrary({ id, handle }),
+      removeLink: (id: string) => {
+        commit((g) => removeItems(g, [], [id]));
+        setSelection((s) => ({ ...s, edges: s.edges.filter((x) => x !== id) }));
+      },
+    }),
+    [readOnly, commit],
+  );
+
+  // Keyboard: undo / redo, duplicate, Escape closes the library.
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
-      if (target.closest("input, textarea, select, [contenteditable]")) return;
+      if (e.key === "Escape" && library.open) {
+        closeLibrary();
+        return;
+      }
+      if (readOnly || target.closest("input, textarea, select, [contenteditable], [role=dialog], [role=menu]")) return;
       const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.key.toLowerCase() === "z") {
+      const key = e.key.toLowerCase();
+      if (mod && key === "z") {
         e.preventDefault();
-        if (e.shiftKey) redo();
-        else undo();
-      } else if (mod && e.key.toLowerCase() === "y") {
+        dispatch({ type: e.shiftKey ? "redo" : "undo" });
+      } else if (mod && key === "y") {
         e.preventDefault();
-        redo();
-      } else if (mod && e.key.toLowerCase() === "d") {
+        dispatch({ type: "redo" });
+      } else if (mod && key === "d") {
         e.preventDefault();
         duplicate();
       }
@@ -266,9 +434,20 @@ function EditorInner({ workflow, context, canEdit }: { workflow: EditorWorkflow;
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  // ─── Play, Pause, Mettre à jour, delete ───
+  const [pending, start] = React.useTransition();
+  const [confirm, setConfirm] = React.useState<Sensitivity[] | null>(null);
+  const [webhook, setWebhook] = React.useState<string | null>(null);
+  const [deleting, setDeleting] = React.useState(false);
+  const active = workflow.status === "active";
+  const draftChanged = active && workflow.activeGraph !== null && !sameSteps(graph, workflow.activeGraph);
+
   const play = (confirmed = false) =>
     start(async () => {
-      if (!(await saveNow())) return;
+      if (!(await saver.flush())) {
+        toast.error(t("saveFirst"));
+        return;
+      }
       const result = await playWorkflowAction({ id: workflow.id, confirmed });
       if (!result.ok) {
         toast.error(tErrors(result.error));
@@ -278,12 +457,11 @@ function EditorInner({ workflow, context, canEdit }: { workflow: EditorWorkflow;
       if (data.status === "confirm") setConfirm(data.sensitivities);
       else if (data.status === "invalid") {
         setServerIssues(data.issues);
-        setShowIssues(true);
-        toast.error(t("cannotPlay"));
+        setIssuesOpen(true);
       } else {
         setServerIssues([]);
         setConfirm(null);
-        toast.success(t("activated"));
+        toast.success(active ? t("updated") : t("activated"));
         if (data.webhookSecret) setWebhook(data.webhookSecret);
         router.refresh();
       }
@@ -297,213 +475,445 @@ function EditorInner({ workflow, context, canEdit }: { workflow: EditorWorkflow;
         router.refresh();
       }
     });
+  const remove = () =>
+    start(async () => {
+      const result = await deleteWorkflowAction({ id: workflow.id });
+      if (!result.ok) {
+        toast.error(tErrors(result.error));
+        return;
+      }
+      saver.stop();
+      toast.success(t("deleted"));
+      router.push("/workflows");
+    });
 
-  const selectedNode = graph.nodes.find((n) => n.id === selected) ?? null;
-  const issueText = (i: GraphIssue) => `${i.node ? `${i.node} · ` : ""}${t(`issue.${i.code}`)}${i.field ? ` (${t(`field.${i.field}` as "field.prompt")})` : ""}`;
+  const anchorName = library.anchor ? stepName(library.anchor.id) : null;
+  const hasTrigger = graph.nodes.some(isTrigger);
+  const tabLabel: Record<Tab, string> = { settings: t("tab.settings"), copilot: t("tab.copilot"), runs: t("tab.runs") };
 
   return (
-    <div className="flex h-[calc(100dvh-3.5rem)] flex-col md:h-dvh" data-testid="workflow-editor">
-      <header className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
-        <Button asChild variant="ghost" size="icon-sm" aria-label={t("back")}>
-          <Link href="/workflows">
-            <ArrowLeftIcon />
-          </Link>
-        </Button>
-        <Input value={name} onChange={(e) => setName(e.target.value)} disabled={readOnly} aria-label={t("name")} className="h-8 w-56 border-transparent bg-transparent text-sm font-medium hover:border-input" />
-        <Badge variant={workflow.status === "active" ? "brand" : "outline"} data-testid="workflow-status">
-          {workflow.status === "active" ? t("statusActive") : t("statusPaused")}
-        </Badge>
-        {workflow.activeVersion ? <span className="hidden text-xs text-muted-foreground md:inline">{t("activeVersion", { version: workflow.activeVersion })}</span> : null}
-        <span className={cn("text-xs", save === "conflict" || save === "error" ? "text-destructive" : "text-muted-foreground")} aria-live="polite">
-          {readOnly ? t("readOnly") : t(`save.${save}`)}
-        </span>
-        <div className="ml-auto flex items-center gap-1">
-          <Button variant="ghost" size="icon-sm" onClick={() => setLeft((v) => !v)} aria-label={t("toggleLibrary")}>
-            <PanelLeftIcon />
+    <CanvasActions.Provider value={canvasActions}>
+      <div className="flex h-[calc(100dvh-3.5rem)] flex-col md:h-dvh" data-testid="workflow-editor">
+        {/* ─── Top bar ─── */}
+        <header className="flex h-14 shrink-0 items-center gap-1.5 border-b px-2 sm:gap-2 sm:px-3">
+          <Button asChild variant="ghost" size="icon-sm" aria-label={t("back")}>
+            <Link href="/workflows">
+              <ArrowLeftIcon />
+            </Link>
           </Button>
-          <Button variant="ghost" size="icon-sm" onClick={undo} disabled={!past.length || readOnly} aria-label={t("undo")}>
-            <Undo2Icon />
-          </Button>
-          <Button variant="ghost" size="icon-sm" onClick={redo} disabled={!future.length || readOnly} aria-label={t("redo")}>
-            <Redo2Icon />
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => commit(layout(graph))} disabled={readOnly}>
-            <LayoutListIcon />
-            <span className="hidden sm:inline">{t("arrange")}</span>
-          </Button>
-          {issues.length > 0 ? (
-            <Button variant="ghost" size="sm" onClick={() => setShowIssues((v) => !v)} className="text-warning">
-              <CircleAlertIcon />
-              {t("issuesCount", { count: issues.length })}
-            </Button>
-          ) : null}
-          {canEdit ? (
-            workflow.status === "active" ? (
-              <Button size="sm" variant="outline" onClick={pause} disabled={pending} data-testid="pause">
-                <PauseIcon />
-                {t("pause")}
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              disabled={readOnly}
+              maxLength={120}
+              aria-label={t("name")}
+              className="h-8 min-w-24 max-w-[18rem] truncate rounded-lg border border-transparent bg-transparent px-2 text-sm font-medium outline-none transition-colors duration-150 field-sizing-content hover:border-input focus-visible:border-ring disabled:hover:border-transparent max-sm:flex-1"
+            />
+            <Badge variant={active ? "brand" : "outline"} className="hidden shrink-0 md:inline-flex" data-testid="workflow-status">
+              {active ? t("statusActive") : t("statusPaused")}
+            </Badge>
+            <SaveStatus state={readOnly ? null : save} draftChanged={draftChanged} version={workflow.activeVersion} onRetry={() => void saver.flush()} />
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            {!readOnly ? (
+              <div className="hidden items-center md:flex">
+                <Tooltip content={t("undo")}>
+                  <Button variant="ghost" size="icon-sm" onClick={() => dispatch({ type: "undo" })} disabled={!history.past.length} aria-label={t("undo")}>
+                    <Undo2Icon />
+                  </Button>
+                </Tooltip>
+                <Tooltip content={t("redo")}>
+                  <Button variant="ghost" size="icon-sm" onClick={() => dispatch({ type: "redo" })} disabled={!history.future.length} aria-label={t("redo")}>
+                    <Redo2Icon />
+                  </Button>
+                </Tooltip>
+              </div>
+            ) : null}
+            {issues.length > 0 ? (
+              <DropdownMenu open={issuesOpen} onOpenChange={setIssuesOpen}>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="sm" className="gap-1.5 px-2 text-warning sm:px-2.5" aria-label={t("issuesCount", { count: issues.length })}>
+                    <CircleAlertIcon />
+                    <span className="hidden xl:inline">{t("issuesCount", { count: issues.length })}</span>
+                    <span className="xl:hidden">{issues.length}</span>
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="max-h-80 w-80 max-w-[calc(100vw-1rem)] overflow-y-auto" data-testid="issues">
+                  <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">{t("issuesTitle")}</DropdownMenuLabel>
+                  {issues.slice(0, 15).map((i, k) => (
+                    <DropdownMenuItem key={k} onSelect={() => i.node && focusStep(i.node, true)} className="items-start text-[13px]">
+                      <CircleAlertIcon className="mt-0.5 !text-warning" />
+                      <span className="min-w-0 flex-1 whitespace-normal">{issueText(i)}</span>
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : null}
+            {canEdit ? (
+              <>
+                <Button variant="outline" size="sm" onClick={test} disabled={starting} aria-label={t("test")} className="max-lg:size-8 max-lg:px-0">
+                  {starting ? <LoaderIcon className="animate-spin motion-reduce:animate-none" /> : <FlaskConicalIcon />}
+                  <span className="hidden lg:inline">{t("test")}</span>
+                </Button>
+                {active ? (
+                  <>
+                    {draftChanged ? (
+                      <Button size="sm" onClick={() => play(false)} disabled={pending} data-testid="publish" aria-label={t("publish")} className="max-sm:size-8 max-sm:px-0">
+                        <RefreshCwIcon />
+                        <span className="hidden sm:inline">{t("publish")}</span>
+                      </Button>
+                    ) : null}
+                    <Button size="sm" variant="outline" onClick={pause} disabled={pending} data-testid="pause" aria-label={t("pause")} className="max-sm:size-8 max-sm:px-0">
+                      <PauseIcon />
+                      <span className="hidden sm:inline">{t("pause")}</span>
+                    </Button>
+                  </>
+                ) : (
+                  <Button size="sm" onClick={() => play(false)} disabled={pending} data-testid="play" aria-label={t("play")} className="max-sm:size-8 max-sm:px-0">
+                    {pending ? <LoaderIcon className="animate-spin motion-reduce:animate-none" /> : <PlayIcon />}
+                    <span className="hidden sm:inline">{t("play")}</span>
+                  </Button>
+                )}
+              </>
+            ) : null}
+            <Tooltip content={t("togglePanel")}>
+              <Button variant="ghost" size="icon-sm" onClick={togglePanel} aria-label={t("togglePanel")} aria-pressed={panel.wide}>
+                <PanelRightIcon />
               </Button>
-            ) : (
-              <Button size="sm" onClick={() => play(false)} disabled={pending} data-testid="play">
-                <PlayIcon />
-                {t("play")}
-              </Button>
-            )
-          ) : null}
-          <Button variant="ghost" size="icon-sm" onClick={() => setRight((v) => !v)} aria-label={t("togglePanel")}>
-            <PanelRightIcon />
-          </Button>
-        </div>
-      </header>
-      {showIssues && issues.length > 0 ? (
-        <ul className="border-b bg-warning-soft/60 px-4 py-2 text-xs" data-testid="issues">
-          {issues.slice(0, 8).map((i, k) => (
-            <li key={k}>
-              <button type="button" className="hover:underline" onClick={() => i.node && setSelected(i.node)}>
-                {issueText(i)}
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {workflow.status === "active" ? <p className="border-b px-4 py-1.5 text-[11.5px] text-muted-foreground">{t("draftNote")}</p> : null}
+            </Tooltip>
+            {canEdit ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="icon-sm" aria-label={t("more")}>
+                    <EllipsisIcon />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onSelect={() => dispatch({ type: "undo" })} disabled={!history.past.length} className="md:hidden">
+                    <Undo2Icon />
+                    {t("undo")}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => dispatch({ type: "redo" })} disabled={!history.future.length} className="md:hidden">
+                    <Redo2Icon />
+                    {t("redo")}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={organise}>
+                    <LayoutListIcon />
+                    {t("arrange")}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem destructive onSelect={() => setDeleting(true)}>
+                    <Trash2Icon />
+                    {t("deleteWorkflow")}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : null}
+          </div>
+        </header>
 
-      <div className="relative flex min-h-0 flex-1">
-        {left ? (
-          <aside className="absolute inset-y-0 left-0 z-10 w-60 border-r bg-background p-3 lg:static">
-            <Library context={context} readOnly={readOnly} onAdd={(type) => addNode(type)} />
-          </aside>
-        ) : null}
-        <div
-          className="min-w-0 flex-1"
-          onDragOver={(e) => {
-            if (e.dataTransfer.types.includes(DRAG_TYPE)) e.preventDefault();
-          }}
-          onDrop={(e) => {
-            const type = e.dataTransfer.getData(DRAG_TYPE);
-            if (!type) return;
-            e.preventDefault();
-            addNode(type, flow.screenToFlowPosition({ x: e.clientX, y: e.clientY }));
-          }}
-        >
-          <ReactFlow
-            nodes={nodes}
-            edges={edges}
-            nodeTypes={NODE_TYPES}
-            onNodesChange={onNodesChange}
-            onEdgesChange={onEdgesChange}
-            onConnect={onConnect}
-            onPaneClick={() => setSelected(null)}
-            nodesDraggable={!readOnly}
-            nodesConnectable={!readOnly}
-            deleteKeyCode={readOnly ? null : ["Backspace", "Delete"]}
-            multiSelectionKeyCode={["Shift", "Meta", "Control"]}
-            snapToGrid
-            snapGrid={[10, 10]}
-            fitView
-            fitViewOptions={{ padding: 0.3, maxZoom: 1.1 }}
-            minZoom={0.2}
-            proOptions={{ hideAttribution: true }}
-            colorMode="system"
+        <div className="relative flex min-h-0 flex-1">
+          {/* ─── Canvas (and the library drawer over it) ─── */}
+          <div
+            ref={canvasRef}
+            className="wf-canvas relative min-w-0 flex-1"
+            onDragOver={(e) => {
+              if (e.dataTransfer.types.includes(DRAG_TYPE)) e.preventDefault();
+            }}
+            onDrop={(e) => {
+              const type = e.dataTransfer.getData(DRAG_TYPE);
+              if (!type) return;
+              e.preventDefault();
+              const at = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+              insert(type, { position: { x: at.x - CENTER.x, y: at.y - CENTER.y } });
+            }}
           >
-            <Background gap={20} size={1} />
-            <Controls showInteractive={false} />
-            {graph.nodes.length > 8 ? <MiniMap pannable zoomable className="!bg-card" /> : null}
-          </ReactFlow>
-        </div>
-        {right ? (
-          <aside className="absolute inset-y-0 right-0 z-10 flex w-[22rem] max-w-full flex-col border-l bg-background lg:static">
-            <div className="flex gap-1 border-b p-2" role="tablist">
-              {(["copilot", "settings", "runs"] as const).map((k) => (
-                <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={cn("rounded-md px-2.5 py-1 text-[13px]", tab === k ? "bg-accent font-medium" : "text-muted-foreground hover:text-foreground")}>
-                  {t(`tab.${k}`)}
-                </button>
-              ))}
+            <ReactFlow
+              nodes={nodes}
+              edges={edges}
+              nodeTypes={NODE_TYPES}
+              edgeTypes={EDGE_TYPES}
+              onNodesChange={onNodesChange}
+              onEdgesChange={onEdgesChange}
+              onDelete={onDelete}
+              onConnect={onConnect}
+              isValidConnection={isValidConnection}
+              onNodeDragStart={() => {
+                dragStart.current = latest.current;
+              }}
+              onPaneClick={() => setSelection({ nodes: [], edges: [] })}
+              nodesDraggable={!readOnly}
+              nodesConnectable={!readOnly}
+              selectNodesOnDrag={false}
+              deleteKeyCode={readOnly ? null : ["Backspace", "Delete"]}
+              multiSelectionKeyCode={["Shift", "Meta", "Control"]}
+              connectionLineType={ConnectionLineType.SmoothStep}
+              snapToGrid
+              snapGrid={[10, 10]}
+              fitView
+              fitViewOptions={{ padding: 0.25, maxZoom: 1 }}
+              minZoom={0.2}
+              maxZoom={1.75}
+              proOptions={{ hideAttribution: true }}
+              colorMode={scheme}
+            >
+              <Background gap={20} size={1} />
+              {graph.nodes.length > 8 ? <MiniMap pannable zoomable className="!bottom-14 !right-1 max-lg:!hidden" /> : null}
+            </ReactFlow>
+
+            {!readOnly && !library.open ? (
+              <Button
+                variant="outline"
+                size="sm"
+                className="absolute left-3 top-3 z-10 bg-card shadow-xs"
+                onClick={() => openLibrary(primary ? { id: primary.id } : lastStep(graph) ? { id: lastStep(graph)!.id } : null)}
+              >
+                <PlusIcon />
+                {t("addStep")}
+              </Button>
+            ) : null}
+
+            {/* The panel closed: Cendr AI stays one click away. */}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => openPanel("copilot")}
+              className={cn("absolute bottom-3 left-3 z-10 bg-card shadow-xs animate-in fade-in-0 duration-150 motion-reduce:animate-none", panel.narrow ? "max-lg:hidden" : "max-lg:inline-flex", panel.wide ? "lg:hidden" : "lg:inline-flex")}
+            >
+              <SparklesIcon />
+              {t("tab.copilot")}
+            </Button>
+
+            <div className="absolute bottom-3 right-3 z-10 flex items-center gap-0.5 rounded-full border bg-card p-1 shadow-xs" role="toolbar" aria-label={t("canvasTools")}>
+              <Tooltip content={t("zoomOut")}>
+                <Button variant="ghost" size="icon-sm" className="size-7" onClick={() => void flow.zoomOut({ duration: motionMs() })} aria-label={t("zoomOut")}>
+                  <MinusIcon />
+                </Button>
+              </Tooltip>
+              <Tooltip content={t("zoomIn")}>
+                <Button variant="ghost" size="icon-sm" className="size-7" onClick={() => void flow.zoomIn({ duration: motionMs() })} aria-label={t("zoomIn")}>
+                  <PlusIcon />
+                </Button>
+              </Tooltip>
+              <Tooltip content={t("fit")}>
+                <Button variant="ghost" size="icon-sm" className="size-7" onClick={() => void flow.fitView({ padding: 0.25, maxZoom: 1, duration: motionMs() })} aria-label={t("fit")}>
+                  <MaximizeIcon />
+                </Button>
+              </Tooltip>
+              {!readOnly ? (
+                <Tooltip content={t("arrangeHint")}>
+                  <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs" onClick={organise}>
+                    <LayoutListIcon />
+                    <span className="hidden md:inline">{t("arrange")}</span>
+                  </Button>
+                </Tooltip>
+              ) : null}
             </div>
-            <div className="min-h-0 flex-1 overflow-hidden p-3">
-              {tab === "copilot" ? <CopilotPanel workflowId={workflow.id} graph={graph} readOnly={readOnly} onApply={(next) => commit(next)} /> : null}
-              {tab === "settings" ? (
-                selectedNode ? (
-                  <div className="h-full overflow-y-auto pr-1">
-                    <SettingsPanel
-                      key={selectedNode.id}
-                      graph={graph}
-                      node={selectedNode}
-                      context={context}
-                      issues={issues}
-                      readOnly={readOnly}
-                      onChange={(config) => commit({ ...graph, nodes: graph.nodes.map((n) => (n.id === selectedNode.id ? { ...n, config } : n)) })}
-                      onRemove={() => {
-                        commit({ nodes: graph.nodes.filter((n) => n.id !== selectedNode.id), edges: graph.edges.filter((e) => e.source !== selectedNode.id && e.target !== selectedNode.id) });
-                        setSelected(null);
-                      }}
-                      onDuplicate={duplicate}
-                    />
-                    {selectedNode.type === "trigger.webhook" && canEdit ? (
-                      <div className="mt-4 space-y-2 rounded-lg border p-3 text-xs">
+
+            {selectedNodes.length + selection.edges.length > 1 && !readOnly ? (
+              <div className="absolute left-1/2 top-3 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border bg-card py-1 pl-3 pr-1 text-xs shadow-xs animate-in fade-in-0 duration-150 motion-reduce:animate-none">
+                {t("selectedCount", { count: selectedNodes.length + selection.edges.length })}
+                <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs hover:text-destructive" onClick={removeSelected}>
+                  <Trash2Icon />
+                  {t("remove")}
+                </Button>
+              </div>
+            ) : null}
+
+            {library.open && !readOnly ? (
+              <aside
+                data-testid="node-library"
+                aria-label={t("addStep")}
+                className="absolute inset-0 z-30 flex flex-col bg-background animate-in fade-in-0 slide-in-from-left-2 duration-200 ease-out motion-reduce:animate-none md:right-auto md:w-72 md:border-r md:shadow-[12px_0_32px_-24px_var(--glass-shadow-color)]"
+              >
+                <Library context={context} after={anchorName} hasTrigger={hasTrigger} onAdd={(type) => insert(type, { anchor: library.anchor })} onClose={closeLibrary} />
+              </aside>
+            ) : null}
+          </div>
+
+          {/* ─── The side panel: settings, Cendr AI, tests and runs ─── */}
+          <aside
+            aria-label={tabLabel[shownTab]}
+            data-testid="side-panel"
+            className={cn(
+              "z-30 flex-col bg-background",
+              "max-lg:absolute max-lg:inset-0 max-lg:animate-in max-lg:fade-in-0 max-lg:slide-in-from-bottom-2 max-lg:duration-200 max-lg:ease-out motion-reduce:animate-none",
+              "lg:w-[22.5rem] lg:shrink-0 lg:border-l xl:w-96",
+              panel.narrow ? "max-lg:flex" : "max-lg:hidden",
+              panel.wide ? "lg:flex" : "lg:hidden",
+            )}
+          >
+            <div className="flex h-12 shrink-0 items-center gap-1 border-b px-2">
+              <div role="tablist" aria-label={t("panelTabs")} className="flex items-center gap-0.5">
+                {TABS.map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    role="tab"
+                    id={`wf-tab-${k}`}
+                    aria-controls={`wf-tabpanel-${k}`}
+                    aria-selected={shownTab === k}
+                    disabled={k === "settings" && !primary}
+                    onClick={() => setTab(k)}
+                    className={cn(
+                      "h-8 rounded-full px-3 text-[13px] transition-colors duration-150 disabled:pointer-events-none disabled:opacity-40",
+                      shownTab === k ? "bg-accent font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {tabLabel[k]}
+                  </button>
+                ))}
+              </div>
+              <Button variant="ghost" size="icon-sm" className="ml-auto" onClick={closePanel} aria-label={t("closePanel")}>
+                <XIcon />
+              </Button>
+            </div>
+            <div className="relative min-h-0 flex-1">
+              <div role="tabpanel" id="wf-tabpanel-settings" aria-labelledby="wf-tab-settings" hidden={shownTab !== "settings"} className="h-full overflow-y-auto overscroll-contain px-4 py-4 animate-in fade-in-0 duration-150 motion-reduce:animate-none">
+                {primary ? (
+                  <SettingsPanel
+                    key={primary.id}
+                    graph={graph}
+                    node={primary}
+                    context={context}
+                    issues={issues}
+                    readOnly={readOnly}
+                    onChange={(config) => commit((g) => ({ ...g, nodes: g.nodes.map((n) => (n.id === primary.id ? { ...n, config } : n)) }))}
+                    onRemove={() => {
+                      commit((g) => removeItems(g, [primary.id]));
+                      setSelection({ nodes: [], edges: [] });
+                    }}
+                    onDuplicate={() => duplicate(primary.id)}
+                    onChangeTrigger={() => openLibrary(null)}
+                  >
+                    {primary.type === "trigger.webhook" && canEdit ? (
+                      <div className="space-y-2 rounded-xl border p-3 text-xs">
                         <p>{t("webhookHint")}</p>
-                        <Button size="sm" variant="outline" onClick={() => start(async () => {
-                          const result = await rotateWebhookAction({ id: workflow.id });
-                          if (result.ok) setWebhook(result.data!.secret);
-                          else toast.error(tErrors(result.error));
-                        })}>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            start(async () => {
+                              const result = await rotateWebhookAction({ id: workflow.id });
+                              if (result.ok) setWebhook(result.data!.secret);
+                              else toast.error(tErrors(result.error));
+                            })
+                          }
+                        >
                           {workflow.hasWebhookSecret ? t("webhookRotate") : t("webhookCreate")}
                         </Button>
                       </div>
                     ) : null}
-                  </div>
-                ) : (
-                  <p className="text-[13px] text-muted-foreground">{t("selectNode")}</p>
-                )
-              ) : null}
-              {tab === "runs" ? <RunsPanel workflowId={workflow.id} graph={graph} active={workflow.status === "active"} runs={workflow.runs} onRun={setRun} beforeRun={saveNow} /> : null}
+                  </SettingsPanel>
+                ) : null}
+              </div>
+              <div role="tabpanel" id="wf-tabpanel-copilot" aria-labelledby="wf-tab-copilot" hidden={shownTab !== "copilot"} className="h-full">
+                <CopilotPanel workflowId={workflow.id} graph={graph} selected={primary?.id ?? null} readOnly={readOnly} onApply={applyCopilot} />
+              </div>
+              <div role="tabpanel" id="wf-tabpanel-runs" aria-labelledby="wf-tab-runs" hidden={shownTab !== "runs"} className="h-full">
+                <RunsPanel
+                  input={testInput}
+                  onInput={setTestInput}
+                  inputRef={testInputRef}
+                  run={run}
+                  runs={runs}
+                  starting={starting}
+                  active={active}
+                  readOnly={readOnly}
+                  onTest={() => void startRun("test")}
+                  onRunNow={() => void startRun("live")}
+                  onOpenRun={(id) => void openRun(id)}
+                  onFocusStep={(id) => focusStep(id, false)}
+                />
+              </div>
             </div>
           </aside>
-        ) : null}
+        </div>
+
+        <Dialog open={confirm !== null} onOpenChange={(o) => !o && setConfirm(null)}>
+          <DialogContent className="max-w-md" closeLabel={t("cancel")}>
+            <DialogHeader>
+              <DialogTitle>{t("confirmTitle")}</DialogTitle>
+              <DialogDescription>{t("confirmBody")}</DialogDescription>
+            </DialogHeader>
+            <ul className="list-disc space-y-1 pl-5 text-sm" data-testid="play-warnings">
+              {(confirm ?? []).map((s) => (
+                <li key={s}>{t(`sensitivity.${s}`)}</li>
+              ))}
+            </ul>
+            <p className="text-xs text-muted-foreground">{t("confirmNote")}</p>
+            <DialogFooter>
+              <Button variant="ghost" onClick={() => setConfirm(null)}>
+                {t("cancel")}
+              </Button>
+              <Button onClick={() => play(true)} disabled={pending}>
+                {t("confirmPlay")}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        <Dialog open={webhook !== null} onOpenChange={(o) => !o && setWebhook(null)}>
+          <DialogContent className="max-w-lg" closeLabel={t("cancel")}>
+            <DialogHeader>
+              <DialogTitle>{t("webhookTitle")}</DialogTitle>
+              <DialogDescription>{t("webhookBody")}</DialogDescription>
+            </DialogHeader>
+            <div className="space-y-2 text-xs">
+              <p className="font-medium">{t("webhookUrl")}</p>
+              <code className="block break-all rounded-lg border bg-muted/40 px-2 py-1.5">{typeof window !== "undefined" ? `${window.location.origin}/api/workflows/hooks/${workflow.id}` : ""}</code>
+              <p className="font-medium">{t("webhookSecret")}</p>
+              <code className="block break-all rounded-lg border bg-muted/40 px-2 py-1.5" data-testid="webhook-secret">
+                {webhook}
+              </code>
+            </div>
+            <DialogFooter>
+              <Button onClick={() => setWebhook(null)}>{t("done")}</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        <Dialog open={deleting} onOpenChange={setDeleting}>
+          <DialogContent className="max-w-md" closeLabel={t("cancel")}>
+            <DialogHeader>
+              <DialogTitle>{t("deleteTitle")}</DialogTitle>
+              <DialogDescription>{t("deleteBody")}</DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button variant="ghost" onClick={() => setDeleting(false)}>
+                {t("cancel")}
+              </Button>
+              <Button variant="destructive" onClick={remove} disabled={pending}>
+                {t("deleteConfirm")}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </div>
+    </CanvasActions.Provider>
+  );
+}
 
-      <Dialog open={confirm !== null} onOpenChange={(o) => !o && setConfirm(null)}>
-        <DialogContent className="max-w-md" closeLabel={t("cancel")}>
-          <DialogHeader>
-            <DialogTitle>{t("confirmTitle")}</DialogTitle>
-            <DialogDescription>{t("confirmBody")}</DialogDescription>
-          </DialogHeader>
-          <ul className="list-disc space-y-1 pl-5 text-sm" data-testid="play-warnings">
-            {(confirm ?? []).map((s) => (
-              <li key={s}>{t(`sensitivity.${s}`)}</li>
-            ))}
-          </ul>
-          <p className="text-xs text-muted-foreground">{t("confirmNote")}</p>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setConfirm(null)}>
-              {t("cancel")}
-            </Button>
-            <Button onClick={() => play(true)} disabled={pending}>
-              {t("confirmPlay")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={webhook !== null} onOpenChange={(o) => !o && setWebhook(null)}>
-        <DialogContent className="max-w-lg" closeLabel={t("cancel")}>
-          <DialogHeader>
-            <DialogTitle>{t("webhookTitle")}</DialogTitle>
-            <DialogDescription>{t("webhookBody")}</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-2 text-xs">
-            <p className="font-medium">{t("webhookUrl")}</p>
-            <code className="block break-all rounded-md border bg-muted/40 px-2 py-1.5">{typeof window !== "undefined" ? `${window.location.origin}/api/workflows/hooks/${workflow.id}` : ""}</code>
-            <p className="font-medium">{t("webhookSecret")}</p>
-            <code className="block break-all rounded-md border bg-muted/40 px-2 py-1.5" data-testid="webhook-secret">
-              {webhook}
-            </code>
-          </div>
-          <DialogFooter>
-            <Button onClick={() => setWebhook(null)}>{t("done")}</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </div>
+/** "Brouillon enregistré", "Enregistrement…", a failed save with "Réessayer", or a conflict with "Recharger". */
+function SaveStatus({ state, draftChanged, version, onRetry }: { state: SaveState | null; draftChanged: boolean; version: number | null; onRetry: () => void }) {
+  const t = useTranslations("workflows");
+  if (state === null) return <span className="hidden shrink-0 text-xs text-muted-foreground lg:inline">{t("readOnly")}</span>;
+  if (state === "error" || state === "conflict") {
+    return (
+      <span className="flex shrink-0 items-center gap-1 text-xs text-destructive" aria-live="polite">
+        <span className="hidden lg:inline">{t(`save.${state}`)}</span>
+        <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-destructive" onClick={state === "conflict" ? () => window.location.reload() : onRetry}>
+          {state === "conflict" ? t("reload") : t("retry")}
+        </Button>
+      </span>
+    );
+  }
+  return (
+    <span className="hidden min-w-0 items-center gap-1.5 truncate text-xs text-muted-foreground lg:flex" aria-live="polite">
+      {state === "saving" ? <LoaderIcon className="size-3 shrink-0 animate-spin motion-reduce:animate-none" /> : null}
+      <span className="truncate">{t(`save.${state}`)}</span>
+      {draftChanged && version ? <span className="truncate">{` · ${t("draftPending", { version })}`}</span> : null}
+    </span>
   );
 }

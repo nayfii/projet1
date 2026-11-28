@@ -26,13 +26,14 @@ const SYSTEM = [
   'Ops: {"op":"add_node","type":"<node type>","config":{...},"after":"<node id it follows>","handle":"<exit of that node, e.g. out, true, false, each, done>"} · {"op":"update_node","id":"<id>","config":{...},"type":"<optional new type of the same family>"} · {"op":"remove_node","id":"<id>"} · {"op":"connect","source":"<id>","target":"<id>","handle":"<exit>"} · {"op":"disconnect","source":"<id>","target":"<id>"}.',
   "Use only node types and setting keys from the context. Settings may use variables: {{trigger.<field>}}, {{steps.<node id>.<field>}} (text, label, items, answer…), {{vars.<name>}}, {{loop.item}}.",
   "For a connection setting, use the id of one of the person's connections that has a suitable app; if none fits, leave it empty and say which app to connect in Intégrations.",
+  "selected_step, when present, is the id of the step the person has selected on the canvas: \"this step\" means that one.",
   "To explain or answer a question without changing anything, return \"ops\": [].",
   "Never invent ids that are not in the context, never include secrets, keep the workflow as simple as possible.",
 ].join("\n");
 
 export type CopilotResult = { reply: string; ops: GraphOp[]; graph: WfGraph; applied: number; rejected: number; sensitive: boolean };
 
-export async function copilotAction(input: { workflowId: string; graph: unknown; message: string; history?: { role: "user" | "assistant"; text: string }[] }): Promise<ActionResult<CopilotResult> | { ok: false; error: MemoryTaskError }> {
+export async function copilotAction(input: { workflowId: string; graph: unknown; message: string; history?: { role: "user" | "assistant"; text: string }[]; selected?: string | null }): Promise<ActionResult<CopilotResult> | { ok: false; error: MemoryTaskError }> {
   const ctx = await memberOrNull();
   if (!ctx) return { ok: false, error: "forbidden" };
   const parsed = z
@@ -41,6 +42,7 @@ export async function copilotAction(input: { workflowId: string; graph: unknown;
       graph: graphSchema,
       message: z.string().trim().min(1).max(2000),
       history: z.array(z.object({ role: z.enum(["user", "assistant"]), text: z.string().max(2000) })).max(8).default([]),
+      selected: z.string().max(40).nullish(),
     })
     .safeParse(input);
   if (!parsed.success) return { ok: false, error: "validation" };
@@ -56,6 +58,7 @@ export async function copilotAction(input: { workflowId: string; graph: unknown;
   }));
   const user = JSON.stringify({
     workflow: compactGraph(parsed.data.graph),
+    ...(parsed.data.selected && parsed.data.graph.nodes.some((n) => n.id === parsed.data.selected) ? { selected_step: parsed.data.selected } : {}),
     node_types: catalog,
     connections: context.connections.map((c) => ({ id: c.id, provider: c.provider, apps: c.apps })),
     memories: context.spaces,

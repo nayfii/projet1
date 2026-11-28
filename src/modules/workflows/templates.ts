@@ -1,4 +1,4 @@
-import type { WfEdge, WfGraph, WfNode } from "./graph";
+import { GRID, type WfEdge, type WfGraph, type WfNode } from "./graph";
 
 /**
  * Ready-made workflows (CLAUDE.md §12): real graphs the person adapts. Connections, recipients and
@@ -24,7 +24,7 @@ function chain(steps: Step[]): WfGraph {
     depth.set(e.target, (depth.get(e.source) ?? 0) + 1);
     column.set(e.target, (column.get(e.source) ?? 0) + (e.handle === "false" ? 1 : 0));
   }
-  for (const n of nodes) n.position = { x: (column.get(n.id) ?? 0) * 300, y: (depth.get(n.id) ?? 0) * 140 };
+  for (const n of nodes) n.position = { x: (column.get(n.id) ?? 0) * GRID.column, y: (depth.get(n.id) ?? 0) * GRID.row };
   return { nodes, edges };
 }
 

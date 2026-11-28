@@ -547,7 +547,107 @@
     "home": "Home",
     "apps": "Apps",
     "plugins": "Plugins",
-    "team": "Team"
+    "team": "Team",
+    "motion": "Motion"
+  },
+  "motionPreview": {
+    "title": "Motion",
+    "description": "Cendr's motion system: its tokens, gestures and components, to replay here. Fast, quiet, never decorative.",
+    "replay": "Replay",
+    "example": "Example",
+    "tokens": {
+      "title": "Tokens",
+      "body": "The durations and curves of the whole product (appearance.css and src/lib/motion.ts). Replay them to feel the difference.",
+      "durations": "Durations",
+      "curves": "Curves",
+      "rhythm": "Rhythm",
+      "instant": "Press, toggle",
+      "micro": "Hover, small change, tooltip",
+      "standard": "Menu, popover, switching a view",
+      "panel": "A panel's content",
+      "complex": "Dialog, card opening, layout change",
+      "entrance": "A page's blocks coming in, once",
+      "data": "Numbers rolling, bars and lines drawing",
+      "easeOut": "Everything that enters or answers",
+      "easeInOut": "What moves on screen",
+      "easeDrawer": "Drawers and side panels",
+      "stagger": "Gap between two items of a group (it shrinks afterwards)",
+      "rise": "How far things travel when they come in",
+      "pressScale": "Scale of a pressed button",
+      "popScale": "Starting scale of a menu or dialog (never 0)"
+    },
+    "presets": {
+      "title": "Presets",
+      "body": "The four ways to appear (PRESET in src/lib/motion.ts).",
+      "fadeUp": "Fade up",
+      "fadeUpUse": "The default entrance",
+      "fade": "Fade",
+      "fadeUse": "Content replacing other content",
+      "pop": "Pop",
+      "popUse": "A chip, a card just created, a result",
+      "swap": "Swap",
+      "swapUse": "A label that changes in place",
+      "swapA": "In progress",
+      "swapB": "Done"
+    },
+    "numbers": {
+      "title": "Numbers",
+      "body": "AnimatedNumber: digits roll to their new value, the width never jumps, the language's format is kept. On first view, they are simply there.",
+      "count": "Count",
+      "percent": "Percentage",
+      "price": "Price",
+      "less": "Less",
+      "more": "More",
+      "meter": "Meter"
+    },
+    "groups": {
+      "title": "Groups and cards",
+      "body": "A grid comes in as one wave (.motion-stagger); a clickable card lifts by a pixel on hover and presses in when clicked (.motion-lift).",
+      "card": "Card {n}",
+      "lift": "Clickable card",
+      "liftBody": "Hover it, then click.",
+      "buttons": "Buttons",
+      "primary": "Primary",
+      "outline": "Outline",
+      "ghost": "Ghost"
+    },
+    "surfaces": {
+      "title": "Menus, dialogs and tabs",
+      "body": "A menu opens from its button; a dialog from the centre; the tab selection glides to its tab; a part opens in place.",
+      "menu": "Open a menu",
+      "menuItem": "Item {n}",
+      "dialog": "Open a dialog",
+      "dialogTitle": "A dialog",
+      "dialogBody": "It opens in 300 ms and closes twice as fast.",
+      "close": "Close",
+      "tabs": "Tabs",
+      "tabA": "Overview",
+      "tabB": "Activity",
+      "tabC": "Settings",
+      "collapse": "Show details",
+      "collapseHide": "Hide details",
+      "collapseBody": "Its height follows its content, then it stays still. Closed, it is out of the keyboard's and screen readers' way."
+    },
+    "loading": {
+      "title": "Loading",
+      "body": "A skeleton only appears if the wait lasts; the content replaces it with a short fade.",
+      "load": "Load",
+      "loaded": "The content has arrived.",
+      "loadedBody": "It replaces the skeleton without any layout shift."
+    },
+    "charts": {
+      "title": "Charts",
+      "body": "Bars grow from their baseline and lines draw, once, when they appear.",
+      "bars": "Credits per day (example)",
+      "line": "Requests per week (example)",
+      "series": "Example",
+      "week": "W{n}"
+    },
+    "reduced": {
+      "title": "Less motion",
+      "on": "This device asks for less motion: everything here stays still and appears at once, nothing breaks.",
+      "off": "When the device asks for less motion (the system's accessibility setting), everything stays still and appears at once. Turn it on to check."
+    }
   },
   "platform": {
     "companiesTitle": "Companies",

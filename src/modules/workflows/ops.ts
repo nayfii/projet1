@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { WfGraph, WfNode } from "./graph";
+import { GRID, reachable, type WfGraph, type WfNode } from "./graph";
 import { nodeDef } from "./nodes";
 
 /**
@@ -23,6 +23,27 @@ const allowedConfig = (type: string, config: Record<string, unknown>) => {
   return Object.fromEntries(Object.entries(config).filter(([k]) => keys.has(k)));
 };
 
+/** A link id not used yet in the graph. */
+function edgeId(graph: WfGraph, source: string, target: string, handle: string): string {
+  const base = `e-${source}-${target}-${handle}`;
+  let id = base;
+  for (let i = 2; graph.edges.some((e) => e.id === id); i++) id = `${base}-${i}`;
+  return id;
+}
+
+/**
+ * Whether a link may be drawn: between two existing steps, never into the trigger, never to itself,
+ * never twice the same, never closing a loop (the target must not already lead back to the source).
+ */
+export function linkAllowed(graph: WfGraph, source: string, target: string, handle = "out"): boolean {
+  const to = graph.nodes.find((n) => n.id === target);
+  if (!to || source === target || !graph.nodes.some((n) => n.id === source)) return false;
+  if (nodeDef(to.type)?.category === "trigger") return false;
+  if (!nodeDef(graph.nodes.find((n) => n.id === source)!.type)?.handles.includes(handle)) return false;
+  if (graph.edges.some((e) => e.source === source && e.target === target)) return false;
+  return !reachable(graph, target).has(source);
+}
+
 function freshId(graph: WfGraph): string {
   let i = graph.nodes.length + 1;
   while (graph.nodes.some((n) => n.id === `n${i}`)) i++;
@@ -45,17 +66,27 @@ export function applyOps(graph: WfGraph, ops: GraphOp[]): { graph: WfGraph; appl
         }
         const id = op.id && !has(op.id) ? op.id : freshId(g);
         const after = op.after && has(op.after) ? g.nodes.find((n) => n.id === op.after)! : null;
-        const position = after ? { x: after.position.x + (op.handle === "false" ? 300 : 0), y: after.position.y + 140 } : { x: 0, y: Math.max(0, ...g.nodes.map((n) => n.position.y)) + 140 };
+        const handles = after ? (nodeDef(after.type)?.handles ?? ["out"]) : [];
+        const handle = after ? (op.handle && handles.includes(op.handle) ? op.handle : handles[0]) : "out";
+        const lowest = [...g.nodes].sort((a, b) => b.position.y - a.position.y)[0];
+        // A second exit (No, Done) opens a column to the right; the first one goes straight down.
+        const position = after
+          ? { x: after.position.x + (handles.indexOf(handle) > 0 ? GRID.column : 0), y: after.position.y + GRID.row }
+          : { x: lowest?.position.x ?? 0, y: (lowest?.position.y ?? -GRID.row) + GRID.row };
         const node: WfNode = { id, type: op.type, position, config: allowedConfig(op.type, op.config) };
         g.nodes.push(node);
         if (after) {
-          const handle = op.handle && nodeDef(after.type)?.handles.includes(op.handle) ? op.handle : (nodeDef(after.type)?.handles[0] ?? "out");
           // Inserted between `after` and what followed it on that exit.
           for (const e of g.edges.filter((x) => x.source === after.id && x.handle === handle)) {
             e.source = id;
             e.handle = def.handles[0];
           }
-          g.edges.push({ id: `e-${after.id}-${id}`, source: after.id, target: id, handle });
+          g.edges.push({ id: edgeId(g, after.id, id, handle), source: after.id, target: id, handle });
+          // Make room: what now follows the new step moves down one row, so no step lands on another.
+          const below = reachable(g, id);
+          below.delete(id);
+          below.delete(after.id);
+          for (const n of g.nodes) if (below.has(n.id)) n.position = { x: n.position.x, y: n.position.y + GRID.row };
         }
         applied++;
         break;
@@ -83,17 +114,19 @@ export function applyOps(graph: WfGraph, ops: GraphOp[]): { graph: WfGraph; appl
         g.nodes = g.nodes.filter((n) => n.id !== op.id);
         g.edges = g.edges.filter((e) => e.source !== op.id && e.target !== op.id);
         // A node in the middle of a chain: its neighbours are joined again.
-        if (incoming.length === 1 && outgoing.length === 1) g.edges.push({ id: `e-${incoming[0].source}-${outgoing[0].target}`, source: incoming[0].source, target: outgoing[0].target, handle: incoming[0].handle });
+        if (incoming.length === 1 && outgoing.length === 1 && !g.edges.some((e) => e.source === incoming[0].source && e.target === outgoing[0].target)) {
+          g.edges.push({ id: edgeId(g, incoming[0].source, outgoing[0].target, incoming[0].handle), source: incoming[0].source, target: outgoing[0].target, handle: incoming[0].handle });
+        }
         applied++;
         break;
       }
       case "connect": {
         const source = g.nodes.find((n) => n.id === op.source);
-        if (!source || !has(op.target) || !nodeDef(source.type)?.handles.includes(op.handle) || g.edges.some((e) => e.source === op.source && e.target === op.target)) {
+        if (!source || !nodeDef(source.type)?.handles.includes(op.handle) || !linkAllowed(g, op.source, op.target, op.handle)) {
           rejected++;
           break;
         }
-        g.edges.push({ id: `e-${op.source}-${op.target}-${op.handle}`, source: op.source, target: op.target, handle: op.handle });
+        g.edges.push({ id: edgeId(g, op.source, op.target, op.handle), source: op.source, target: op.target, handle: op.handle });
         applied++;
         break;
       }

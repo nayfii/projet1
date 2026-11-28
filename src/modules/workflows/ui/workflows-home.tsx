@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useFormatter, useTranslations } from "next-intl";
+import { useFormatter, useNow, useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { ArrowRightIcon, PlusIcon, WorkflowIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -20,6 +20,8 @@ export function WorkflowsHome({ workflows, canShare }: { workflows: WorkflowSumm
   const t = useTranslations("workflows");
   const tErrors = useTranslations("errors");
   const format = useFormatter();
+  // "il y a 2 minutes", from the same clock on the server and in the browser.
+  const now = useNow({ updateInterval: 60_000 });
   const router = useRouter();
   const [creating, setCreating] = React.useState<{ template: string | null } | null>(null);
   const [name, setName] = React.useState("");
@@ -56,7 +58,7 @@ export function WorkflowsHome({ workflows, canShare }: { workflows: WorkflowSumm
                     <span className="block truncate text-sm font-medium">{w.name}</span>
                     <span className="block text-xs text-muted-foreground">
                       {w.scope === "company" ? t("scopeCompany") : t("scopePersonal")}
-                      {w.lastRunAt ? ` · ${t("lastRun", { when: format.relativeTime(new Date(w.lastRunAt)) })}` : ""}
+                      {w.lastRunAt ? ` · ${t("lastRun", { when: format.relativeTime(new Date(Math.min(Date.parse(w.lastRunAt), now.getTime())), now) })}` : ""}
                       {w.lastRunStatus ? ` · ${t(`runStatus.${w.lastRunStatus as "succeeded"}`)}` : ""}
                     </span>
                   </span>

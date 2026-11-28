@@ -65,7 +65,7 @@ function variablesFor(graph: WfGraph, nodeId: string): string[] {
   return out;
 }
 
-export function SettingsPanel({ graph, node, context, issues, readOnly, onChange, onRemove, onDuplicate }: { graph: WfGraph; node: WfNode; context: EditorContext; issues: GraphIssue[]; readOnly: boolean; onChange: (config: Record<string, unknown>) => void; onRemove: () => void; onDuplicate: () => void }) {
+export function SettingsPanel({ graph, node, context, issues, readOnly, onChange, onRemove, onDuplicate, onChangeTrigger, children }: { graph: WfGraph; node: WfNode; context: EditorContext; issues: GraphIssue[]; readOnly: boolean; onChange: (config: Record<string, unknown>) => void; onRemove: () => void; onDuplicate: () => void; onChangeTrigger: () => void; children?: React.ReactNode }) {
   const t = useTranslations("workflows");
   const tMemory = useTranslations("memory");
   const def = nodeDef(node.type);
@@ -83,7 +83,7 @@ export function SettingsPanel({ graph, node, context, issues, readOnly, onChange
     let control: React.ReactNode;
     switch (f.kind) {
       case "textarea":
-        control = <textarea {...common} value={String(value ?? "")} onChange={(e) => set(f.key, e.target.value)} rows={4} className="w-full rounded-md border bg-transparent px-3 py-2 text-sm outline-none focus-visible:border-ring aria-[invalid=true]:border-warning" />;
+        control = <textarea {...common} value={String(value ?? "")} onChange={(e) => set(f.key, e.target.value)} rows={4} className="w-full resize-y rounded-lg border bg-transparent px-3 py-2 text-sm outline-none transition-colors duration-150 focus-visible:border-ring aria-[invalid=true]:border-warning" />;
         break;
       case "number":
         control = <Input {...common} type="number" min={f.min} max={f.max} value={value === undefined ? "" : String(value)} onChange={(e) => set(f.key, e.target.value === "" ? undefined : Number(e.target.value))} />;
@@ -96,7 +96,7 @@ export function SettingsPanel({ graph, node, context, issues, readOnly, onChange
         break;
       case "select":
         control = (
-          <select {...common} value={String(value ?? f.options?.[0] ?? "")} onChange={(e) => set(f.key, e.target.value)} className="h-9 w-full rounded-md border bg-transparent px-2 text-sm">
+          <select {...common} value={String(value ?? f.options?.[0] ?? "")} onChange={(e) => set(f.key, e.target.value)} className="h-9 w-full rounded-lg border bg-transparent px-2 text-sm">
             {f.options?.map((o) => (
               <option key={o} value={o}>
                 {f.key === "weekday" ? t(`weekday.${o}` as "weekday.1") : t(`option.${o}` as "option.daily")}
@@ -116,7 +116,7 @@ export function SettingsPanel({ graph, node, context, issues, readOnly, onChange
               </Link>
             </p>
           ) : (
-            <select {...common} value={String(value ?? "")} onChange={(e) => set(f.key, e.target.value)} className="h-9 w-full rounded-md border bg-transparent px-2 text-sm aria-[invalid=true]:border-warning">
+            <select {...common} value={String(value ?? "")} onChange={(e) => set(f.key, e.target.value)} className="h-9 w-full rounded-lg border bg-transparent px-2 text-sm aria-[invalid=true]:border-warning">
               <option value="">{t("choose")}</option>
               {usable.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -129,7 +129,7 @@ export function SettingsPanel({ graph, node, context, issues, readOnly, onChange
       }
       case "model":
         control = (
-          <select {...common} value={String(value ?? "")} onChange={(e) => set(f.key, e.target.value || undefined)} className="h-9 w-full rounded-md border bg-transparent px-2 text-sm">
+          <select {...common} value={String(value ?? "")} onChange={(e) => set(f.key, e.target.value || undefined)} className="h-9 w-full rounded-lg border bg-transparent px-2 text-sm">
             <option value="">{t("modelDefault")}</option>
             {context.models.map((m) => (
               <option key={m.id} value={m.id} disabled={!m.available}>
@@ -141,7 +141,7 @@ export function SettingsPanel({ graph, node, context, issues, readOnly, onChange
         break;
       case "space":
         control = (
-          <select {...common} value={String(value ?? "")} onChange={(e) => set(f.key, e.target.value)} className="h-9 w-full rounded-md border bg-transparent px-2 text-sm aria-[invalid=true]:border-warning">
+          <select {...common} value={String(value ?? "")} onChange={(e) => set(f.key, e.target.value)} className="h-9 w-full rounded-lg border bg-transparent px-2 text-sm aria-[invalid=true]:border-warning">
             <option value="">{t("choose")}</option>
             {context.spaces.map((s) => (
               <option key={s.id} value={s.id}>
@@ -153,7 +153,7 @@ export function SettingsPanel({ graph, node, context, issues, readOnly, onChange
         break;
       case "workflow":
         control = (
-          <select {...common} value={String(value ?? "")} onChange={(e) => set(f.key, e.target.value)} className="h-9 w-full rounded-md border bg-transparent px-2 text-sm">
+          <select {...common} value={String(value ?? "")} onChange={(e) => set(f.key, e.target.value)} className="h-9 w-full rounded-lg border bg-transparent px-2 text-sm">
             <option value="">{t("choose")}</option>
             {context.workflows.map((w) => (
               <option key={w.id} value={w.id}>
@@ -188,11 +188,17 @@ export function SettingsPanel({ graph, node, context, issues, readOnly, onChange
 
   return (
     <div className="space-y-4" data-testid="settings-panel">
-      <div>
+      <div className="space-y-0.5">
         <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{t(`category.${def.category}`)}</p>
         <h3 className="text-sm font-semibold">{t(`node.${nodeKey(node.type)}` as "node.trigger_manual")}</h3>
-        <p className="mt-0.5 text-xs text-muted-foreground">{t(`desc.${nodeKey(node.type)}` as "desc.trigger_manual")}</p>
+        <p className="text-xs text-muted-foreground">{t(`desc.${nodeKey(node.type)}` as "desc.trigger_manual")}</p>
+        {def.category === "trigger" && !readOnly ? (
+          <Button size="sm" variant="link" className="h-auto py-0.5 text-xs" onClick={onChangeTrigger}>
+            {t("changeTrigger")}
+          </Button>
+        ) : null}
       </div>
+      {def.fields.length === 0 ? <p className="text-xs text-muted-foreground">{t("noSettings")}</p> : null}
       {def.fields.map(field)}
       {def.canContinue ? (
         <label className="flex items-start gap-2 text-xs">
@@ -200,14 +206,15 @@ export function SettingsPanel({ graph, node, context, issues, readOnly, onChange
           <span>{t("continueOnError")}</span>
         </label>
       ) : null}
-      {def.sensitivity ? <p className="rounded-md bg-warning-soft px-3 py-2 text-xs">{t(`sensitivity.${def.sensitivity}`)}</p> : null}
-      {!readOnly ? (
-        <div className="flex gap-2 border-t pt-3">
-          <Button size="sm" variant="ghost" onClick={onDuplicate} disabled={def.category === "trigger"}>
+      {def.sensitivity ? <p className="rounded-lg bg-warning-soft px-3 py-2 text-xs">{t(`sensitivity.${def.sensitivity}`)}</p> : null}
+      {children}
+      {!readOnly && def.category !== "trigger" ? (
+        <div className="flex gap-1 border-t pt-3">
+          <Button size="sm" variant="ghost" onClick={onDuplicate}>
             <CopyIcon />
             {t("duplicate")}
           </Button>
-          <Button size="sm" variant="ghost" onClick={onRemove} disabled={def.category === "trigger"}>
+          <Button size="sm" variant="ghost" onClick={onRemove} className="hover:text-destructive">
             <Trash2Icon />
             {t("remove")}
           </Button>
