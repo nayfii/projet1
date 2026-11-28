@@ -19,7 +19,7 @@ database changes are additive migrations only (`migrations-safety.test.ts`); pro
 |---|---|---|---|---|
 | 01 | Repository discovery | — | **Done 2026-11-28** | docs/ARCHITECTURE.md Part A |
 | 02 | Previous roadmap recovery | 01 | **Done 2026-11-28** | docs/FEATURE_MATRIX.md (352 rows) |
-| 03 | Functional reality audit | 01 | In progress | docs/FUNCTIONAL_AUDIT.md |
+| 03 | Functional reality audit | 01 | **Done 2026-11-28** (177 controls, 0 dead, 21 problems; fixes in progress) | docs/FUNCTIONAL_AUDIT.md |
 | 04 | Architecture & performance review | 01 | Architecture done; performance in progress | ARCHITECTURE §A6, PERFORMANCE_BASELINE |
 | 05 | Development safety net | 01 | **Done 2026-11-28** (CI runs integration; e2e in CI planned in 29) | TEST_STRATEGY, HANDOFF, DEPENDENCIES |
 | 06 | Security foundations | 03–05 | Next | R1, R5, R8, SECURITY.md §4 |
@@ -43,7 +43,7 @@ database changes are additive migrations only (`migrations-safety.test.ts`); pro
 | 24 | Cendr Meeting capture | 07, 06 | Planned | dictation pipeline to reuse |
 | 25 | Cendr Meeting intelligence | 24, 12 | Planned | Meeting Minutes app to reuse |
 | 26 | Daily intelligence & home | 12, 18, 21 | Planned | home page, Studio overview patterns |
-| 27 | Design system & light mode | — | **Pulled forward** (no dependency, founder complaint) | CLAUDE.md §14, MOTION.md |
+| 27 | Design system & light mode | — | **Light mode done 2026-11-28** (pulled forward); accessibility and visual checks planned | CLAUDE.md §14, MOTION.md |
 | 28 | Performance, fluidity & cost | 04 | Continuous (gate in every mission) + dedicated pass | PERFORMANCE_BASELINE |
 | 29 | End-to-end & enterprise readiness | most | Planned | scenarios A–O |
 | 30 | Final reconciliation & release | all | Planned | founder's "Lancer" |
