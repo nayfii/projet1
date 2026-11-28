@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { memberOrNull } from "@/lib/auth/guards";
-import { oauthClient, oauthRedirectUri } from "@/lib/env";
+import { oauthRedirectUri } from "@/lib/env";
 import { isProviderId, PROVIDERS, scopesFor } from "@/modules/integrations/providers";
 import { canGovernIntegrations, providerAvailability } from "@/modules/integrations/server/access";
+import { oauthClientFor } from "@/modules/integrations/server/clients";
 import { authorizeUrl, newCodeVerifier, newState } from "@/modules/integrations/server/oauth";
 import { saveOAuthState } from "@/modules/integrations/server/store";
 
@@ -22,7 +23,7 @@ export async function GET(request: Request, ctx: RouteContext<"/api/integrations
   const scope = params.get("scope") === "company" ? "company" : "personal";
   if (scope === "company" && !canGovernIntegrations(member)) return back("forbidden");
   const availability = (await providerAvailability(member.active.companyId)).find((a) => a.id === id);
-  const client = oauthClient(provider.env);
+  const client = await oauthClientFor(id);
   if (!availability?.ready || !client || !provider.oauth) return back(availability?.reason ?? "not_configured");
   const known = new Set(provider.apps.map((a) => a.id));
   const apps = provider.apps.length === 1 ? [provider.apps[0].id] : [...new Set((params.get("apps") ?? "").split(",").filter((a) => known.has(a)))];

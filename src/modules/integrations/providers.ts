@@ -1,7 +1,8 @@
 /**
  * The integrations catalogue (CLAUDE.md §12): one definition per provider, used by the catalogue screen,
- * the OAuth flow, the actions and the workflows. No secret here: client ids and secrets are read on our
- * server from the environment (see `.env.example`).
+ * the OAuth flow, the actions and the workflows. No secret here: each provider's app (client id and
+ * secret) is entered by our team in our console (Workspace → Plugins, sealed in the database), with the
+ * environment as a fallback (see `.env.example` and server/clients.ts).
  *
  * Permissions are asked per app (least privilege): connecting Google Calendar alone never asks for Gmail.
  * Every capability listed is implemented against the provider's official API (server/executors.ts);
@@ -41,7 +42,7 @@ export type ProviderDef = {
   id: ProviderId;
   name: string;
   status: "available" | "soon";
-  /** Environment variables holding the OAuth client (set by our team in Vercel). */
+  /** Environment variables that may hold the OAuth client (fallback: our console's Plugins page comes first). */
   env: { clientId: string; clientSecret: string };
   oauth: OAuthConfig | null;
   baseScopes: string[];

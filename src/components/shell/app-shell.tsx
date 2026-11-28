@@ -41,6 +41,7 @@ import {
   PanelsTopLeftIcon,
   TrendingUpIcon,
   WorkflowIcon,
+  PlugIcon,
 } from "lucide-react";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -73,6 +74,7 @@ const ICONS = {
   library: BookOpenIcon,
   apps: LayoutGridIcon,
   workflows: WorkflowIcon,
+  plugins: PlugIcon,
   profile: UserIcon,
   overview: LayoutDashboardIcon,
   members: UsersIcon,

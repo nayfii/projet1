@@ -66,6 +66,8 @@ const KNOWN = new Set<string>([
   "render_failed",
   "render_rate_changed",
   "provider_tested",
+  "integration_app_saved",
+  "integration_app_removed",
   "settings_exchange_rate",
   "settings_dictation_rate",
   "release_launched",

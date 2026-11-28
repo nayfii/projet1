@@ -2,8 +2,8 @@ import "server-only";
 import { logEvent } from "@/lib/log";
 import type { MemberContext } from "@/lib/auth/guards";
 import { hasScope } from "@/lib/auth/context";
-import { oauthClient } from "@/lib/env";
 import { capability, isProviderId, PROVIDERS, scopesFor, type ProviderDef, type ProviderId } from "../providers";
+import { oauthClientFor, oauthClients } from "./clients";
 import { integrationsConfigured } from "./crypto";
 import { caller, EXECUTORS, ProviderCallError } from "./executors";
 import { OAuthError, refreshTokens } from "./oauth";
@@ -29,12 +29,16 @@ export type ProviderAvailability = {
   companyDisabled: boolean;
 };
 
-/** Whether each provider can be connected here: built, set up by our team, allowed by the company. */
+/**
+ * Whether each provider can be connected here: built, set up by our team (in our console's Plugins, or
+ * the environment as a fallback), allowed by the company.
+ */
 export async function providerAvailability(companyId: string): Promise<ProviderAvailability[]> {
-  const disabled = new Set(await readDisabledProviders(companyId));
+  const [disabledList, clients] = await Promise.all([readDisabledProviders(companyId), oauthClients()]);
+  const disabled = new Set(disabledList);
   const keyReady = integrationsConfigured();
   return Object.values(PROVIDERS).map((p) => {
-    const reason = p.status === "soon" ? "soon" : !oauthClient(p.env) ? "not_configured" : !keyReady ? "no_key" : disabled.has(p.id) ? "disabled" : null;
+    const reason = p.status === "soon" ? "soon" : !clients.get(p.id) ? "not_configured" : !keyReady ? "no_key" : disabled.has(p.id) ? "disabled" : null;
     return { id: p.id, ready: reason === null, reason, companyDisabled: disabled.has(p.id) };
   });
 }
@@ -60,7 +64,7 @@ export async function runCapability(ctx: MemberContext, connectionId: string, ca
   if (row.status === "expired") return { ok: false, error: "expired" };
   const cap = capability(provider, capabilityId);
   if (!cap || !row.apps.includes(cap.app)) return { ok: false, error: "not_granted" };
-  const client = oauthClient(provider.env);
+  const client = await oauthClientFor(provider.id);
   const executor = EXECUTORS[provider.id]?.run[capabilityId];
   if (!client || !executor) return { ok: false, error: "inactive" };
 
@@ -120,7 +124,7 @@ export async function checkConnection(ctx: MemberContext, connectionId: string):
   const found = await usableConnection(ctx, connectionId);
   if (!found || found.row.status === "revoked") return "not_found";
   const { row, provider } = found;
-  const client = oauthClient(provider.env);
+  const client = await oauthClientFor(provider.id);
   const tokens = await loadTokens(row.id);
   if (!client || !tokens) return "not_found";
   try {

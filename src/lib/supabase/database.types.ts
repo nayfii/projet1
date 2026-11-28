@@ -751,6 +751,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"integration_provider_apps": {
+                  Row: {
+                    "check_result": string | null,"checked_at": string | null,"client_id": string,"client_secret": string,"created_at": string,"provider": string,"secret_updated_at": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "check_result"?: string | null,"checked_at"?: string | null,"client_id": string,"client_secret": string,"created_at"?: string,"provider": string,"secret_updated_at"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "check_result"?: string | null,"checked_at"?: string | null,"client_id"?: string,"client_secret"?: string,"created_at"?: string,"provider"?: string,"secret_updated_at"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "integration_provider_apps_updated_by_fkey"
+      columns: ["updated_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"integration_tokens": {
                   Row: {
                     "access_token": string,"connection_id": string,"expires_at": string | null,"refresh_token": string | null,"updated_at": string

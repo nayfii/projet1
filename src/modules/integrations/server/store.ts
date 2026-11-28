@@ -2,11 +2,12 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { ProviderId } from "../providers";
 import type { TokenSet } from "./oauth";
-import { openToken, sealToken } from "./crypto";
+import { openClientSecret, openToken, sealClientSecret, sealToken } from "./crypto";
 
 /**
- * The only place that touches OAuth states and tokens (service role: no signed-in person can read
- * those tables). Callers check permissions first (server/access.ts). Tokens are sealed before writing.
+ * The only place that touches OAuth states, tokens and our team's provider apps (service role: no
+ * signed-in person can read those tables). Callers check permissions first (server/access.ts,
+ * server/provider-apps.ts). Tokens and client secrets are sealed before writing.
  */
 
 const STATE_TTL_MS = 10 * 60 * 1000;
@@ -142,4 +143,78 @@ export async function logIntegration(companyId: string, actorId: string, action:
 export async function readDisabledProviders(companyId: string): Promise<string[]> {
   const { data } = await createAdminClient().from("company_integration_settings").select("disabled_providers").eq("company_id", companyId).maybeSingle();
   return data?.disabled_providers ?? [];
+}
+
+// ─── Our team's provider apps (Plugins, our console) ───────────────────────────────────────────────
+
+/** What our console may show about a provider app: never the secret, sealed or not. */
+export type ProviderAppMeta = {
+  provider: string;
+  clientId: string;
+  secretUpdatedAt: string;
+  checkedAt: string | null;
+  checkResult: string | null;
+  updatedAt: string;
+};
+
+export async function readProviderAppsMeta(): Promise<ProviderAppMeta[]> {
+  const { data, error } = await createAdminClient()
+    .from("integration_provider_apps")
+    .select("provider, client_id, secret_updated_at, checked_at, check_result, updated_at")
+    .order("provider");
+  if (error) throw error;
+  return (data ?? []).map((r) => ({ provider: r.provider, clientId: r.client_id, secretUpdatedAt: r.secret_updated_at, checkedAt: r.checked_at, checkResult: r.check_result, updatedAt: r.updated_at }));
+}
+
+/**
+ * The provider apps' credentials, opened for our server's OAuth requests only. A secret that cannot be
+ * opened (the encryption key changed) is left out, so that provider reads as not set up.
+ */
+export async function readProviderAppClients(): Promise<{ provider: string; clientId: string; clientSecret: string }[]> {
+  const { data, error } = await createAdminClient().from("integration_provider_apps").select("provider, client_id, client_secret");
+  if (error) throw error;
+  return (data ?? []).flatMap((r) => {
+    try {
+      return [{ provider: r.provider, clientId: r.client_id, clientSecret: openClientSecret(r.client_secret) }];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/** Saves a provider app; the secret is sealed here. Without a new secret, the stored one is kept. */
+export async function writeProviderApp(input: { provider: ProviderId; clientId: string; clientSecret: string | null; actorId: string }): Promise<{ created: boolean; clientIdChanged: boolean }> {
+  const admin = createAdminClient();
+  const { data: existing } = await admin.from("integration_provider_apps").select("client_id").eq("provider", input.provider).maybeSingle();
+  const now = new Date().toISOString();
+  const secret = input.clientSecret ? { client_secret: sealClientSecret(input.clientSecret), secret_updated_at: now } : {};
+  // Another app or secret: the last check no longer says anything about it.
+  const recheck = !existing || existing.client_id !== input.clientId || input.clientSecret ? { checked_at: null, check_result: null } : {};
+  if (existing) {
+    const { error } = await admin
+      .from("integration_provider_apps")
+      .update({ client_id: input.clientId, updated_by: input.actorId, ...secret, ...recheck })
+      .eq("provider", input.provider);
+    if (error) throw error;
+  } else {
+    if (!input.clientSecret) throw new Error("secret_required");
+    const { error } = await admin.from("integration_provider_apps").insert({ provider: input.provider, client_id: input.clientId, client_secret: sealClientSecret(input.clientSecret), updated_by: input.actorId });
+    if (error) throw error;
+  }
+  return { created: !existing, clientIdChanged: !!existing && existing.client_id !== input.clientId };
+}
+
+export async function deleteProviderApp(provider: ProviderId): Promise<boolean> {
+  const { data, error } = await createAdminClient().from("integration_provider_apps").delete().eq("provider", provider).select("provider");
+  if (error) throw error;
+  return (data ?? []).length > 0;
+}
+
+export async function writeProviderAppCheck(provider: ProviderId, result: string) {
+  await createAdminClient().from("integration_provider_apps").update({ checked_at: new Date().toISOString(), check_result: result }).eq("provider", provider);
+}
+
+/** Our platform activity log: what changed in our team's setup (provider and kind of change, never a value). */
+export async function logPlatformIntegration(actorId: string, action: "integration_app.saved" | "integration_app.removed", provider: ProviderId, metadata: Record<string, string | boolean>) {
+  await createAdminClient().from("audit_log").insert({ scope: "platform", company_id: null, actor_id: actorId, action, target_type: "integration_provider", target_id: provider, metadata: { provider, ...metadata } });
 }

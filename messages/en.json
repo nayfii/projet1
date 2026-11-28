@@ -329,6 +329,7 @@
     "clients": "Clients",
     "memory": "Consciousness",
     "library": "Apps",
+    "plugins": "Plugins",
     "profile": "My profile",
     "adminConsole": "Admin",
     "platformConsole": "Cendr console",
@@ -490,6 +491,8 @@
       "render_failed": "could not finish a video ({kind, select, motion {Motion Design} video_edit {edit} other {video}}; credits released)",
       "render_rate_changed": "changed the video rate ({kind, select, motion {Motion Design} video_edit {edit} other {video}}): {credits} credits per second",
       "provider_tested": "tested {provider, select, openai {ChatGPT (OpenAI)} anthropic {Claude (Anthropic)} google {Gemini (Google)} other {a provider}}: {ok, select, yes {answering} other {failing}}",
+      "integration_app_saved": "saved the {provider, select, google {Google Workspace} microsoft {Microsoft 365} slack {Slack} notion {Notion} canva {Canva} other {—}} plugin app",
+      "integration_app_removed": "removed the {provider, select, google {Google Workspace} microsoft {Microsoft 365} slack {Slack} notion {Notion} canva {Canva} other {—}} plugin app",
       "settings_exchange_rate": "set the exchange rate used for estimates: $1 = €{rate}",
       "conversation_participant_role": "changed the rights of {person} in a conversation",
       "conversation_participant_removed": "removed {person} from a conversation",
@@ -543,6 +546,7 @@
     "debug": "Debug",
     "home": "Home",
     "apps": "Apps",
+    "plugins": "Plugins",
     "team": "Team"
   },
   "platform": {
@@ -893,6 +897,7 @@
     "description": "Monthly AI credits: warning at 80%, stop at 100%. Credits reset on the 1st of each month.",
     "companyTitle": "Company credits this month",
     "usedOf": "{used} / {limit} credits",
+    "usedOfLive": "<used></used> / <limit></limit> credits",
     "usedNoLimit": "{used} credits used · no personal limit",
     "companyBody": "Your plan includes {plan} credits per month. To add more, contact our team.",
     "extraCredits": "{extra} extra credits were added this month.",
@@ -2356,6 +2361,136 @@
     "videoHintOn": "On: customers can make videos. The render worker must be running.",
     "reviewHintOn": "On: visible to every customer. It never scores or ranks candidates."
   },
+  "platformPlugins": {
+    "title": "Plugins",
+    "description": "Register Cendr once with each provider: your customers can then connect their accounts in one click, from their Plugins page.",
+    "tableMissing": "The database does not have the plugins table yet: launch the latest version (Releases) before saving an app.",
+    "providersTitle": "Providers · {ready} of {total} ready",
+    "prereqTitle": "To do once",
+    "prereqBody": "These two settings serve every plugin.",
+    "keyOk": "Connection encryption key set.",
+    "keyMissing": "Connection encryption key to set.",
+    "keyHow": "It encrypts your customers' access and the secrets saved here, so it cannot be kept in the database it protects: add it once in Vercel (Settings → Environment Variables), named INTEGRATIONS_ENCRYPTION_KEY, then redeploy. Never change it afterwards: existing connections would become unreadable.",
+    "keyGenerate": "Generate a key",
+    "keyGenerated": "Generated key",
+    "keyCopy": "Copy the key",
+    "keyGeneratedNote": "The key is created in your browser and never sent to Cendr. Keep a copy in your password manager too.",
+    "appUrl": "App address:",
+    "appUrlIssue": {
+      "invalid": "Invalid address: set NEXT_PUBLIC_APP_URL in Vercel (for example https://app.cendr.fr).",
+      "local": "Local address: fine for trials, but in production the redirect addresses to declare must start with https:// and your real domain (NEXT_PUBLIC_APP_URL in Vercel).",
+      "not_https": "This address is not https: providers will refuse to send people back to it. Set NEXT_PUBLIC_APP_URL in Vercel."
+    },
+    "statusReady": "Ready",
+    "statusTodo": "To set up",
+    "statusUnreadable": "Unreadable secret",
+    "sourceConsole": "App saved here on {date}.",
+    "sourceEnv": "App read from the environment variables (Vercel). Save it here to manage it without Vercel: it will take precedence.",
+    "sourceNone": "Not set up yet: your customers see \"Coming soon\".",
+    "sourceUnreadable": "The saved secret can no longer be read (the encryption key changed): paste it again.",
+    "portal": {
+      "google": "Open Google Cloud",
+      "microsoft": "Open Microsoft Entra",
+      "slack": "Open Slack API",
+      "notion": "Open Notion",
+      "canva": "Open Canva Developers"
+    },
+    "howTo": "How to register Cendr",
+    "steps": {
+      "google": {
+        "s1": "Open Google Cloud (button above) with Cendr's Google account, and create a project \"Cendr\" (or pick it).",
+        "s2": "In \"APIs & Services\" → \"Library\", enable the Gmail API, Google Calendar API and Google Drive API.",
+        "s3": "In \"OAuth consent screen\" (or \"Google Auth Platform\"): type \"External\", name \"Cendr\", support e-mail, then add the permissions listed below.",
+        "s4": "In \"Credentials\" → \"Create credentials\" → \"OAuth client ID\", type \"Web application\". Under \"Authorized redirect URIs\", paste the redirect address below.",
+        "s5": "Copy the client ID and client secret into the fields below, then \"Save\" and \"Check\".",
+        "s6": "Gmail and Drive are \"restricted\" permissions: until Google has approved the app (verification and security assessment), only the \"test users\" added on the consent screen can connect."
+      },
+      "microsoft": {
+        "s1": "Open Microsoft Entra (button above) → \"App registrations\" → \"New registration\".",
+        "s2": "Name \"Cendr\". Supported account types: \"Accounts in any organizational directory (multitenant) and personal Microsoft accounts\". Redirect URI: platform \"Web\", paste the redirect address below.",
+        "s3": "On the app's page, copy the \"Application (client) ID\".",
+        "s4": "\"Certificates & secrets\" → \"New client secret\": copy its \"Value\" (not the \"Secret ID\"), shown only once. Note its expiry date: a new one must be created before it.",
+        "s5": "\"API permissions\" → Microsoft Graph → \"Delegated permissions\": add the ones listed below.",
+        "s6": "Paste the ID and the secret's value below, \"Save\", \"Check\". Posting in Teams often needs the consent of the customer company's Microsoft 365 administrator."
+      },
+      "slack": {
+        "s1": "Open Slack API (button above) → \"Create New App\" → \"From scratch\", name \"Cendr\", in your Slack workspace.",
+        "s2": "\"OAuth & Permissions\" → \"Redirect URLs\": add the redirect address below, then \"Save URLs\".",
+        "s3": "On the same page, \"Bot Token Scopes\": add the permissions listed below.",
+        "s4": "\"Manage Distribution\": turn on public distribution, otherwise only your own Slack workspace can connect.",
+        "s5": "\"Basic Information\" → \"App Credentials\": copy the Client ID and Client Secret below, \"Save\", \"Check\"."
+      },
+      "notion": {
+        "s1": "Open Notion (button above) → \"New integration\".",
+        "s2": "Type \"Public\", name \"Cendr\", your workspace; fill in the website, privacy policy and terms of use it asks for.",
+        "s3": "Under \"Redirect URIs\", paste the redirect address below.",
+        "s4": "Capabilities: \"Read content\" and \"Insert content\". Nothing else to tick: each person picks the pages shared with Cendr when connecting.",
+        "s5": "\"Configuration\" tab: copy the \"OAuth client ID\" and \"OAuth client secret\" below, \"Save\", \"Check\"."
+      },
+      "canva": {
+        "s1": "Open Canva Developers (button above) → \"Create an integration\", type \"Public\".",
+        "s2": "\"Configuration\": name \"Cendr\". \"Credentials\": copy the Client ID and generate the Client secret (shown only once).",
+        "s3": "\"Scopes\": tick the permissions listed below.",
+        "s4": "\"Authentication\" → \"Add Authentication\": paste the redirect address below.",
+        "s5": "Paste the ID and secret below, \"Save\", \"Check\". To open it to all your customers, Canva must review the integration (\"Submit for review\")."
+      }
+    },
+    "redirectTitle": "Redirect address (redirect URI) to declare",
+    "scopesTitle": {
+      "scopes": "Permissions to declare",
+      "botScopes": "Bot permissions (Bot Token Scopes)",
+      "none": "Permissions"
+    },
+    "scopesNone": "None to declare: Notion uses none, each person picks the shared pages when connecting.",
+    "copy": "Copy",
+    "copied": "Copied.",
+    "copyFailed": "Could not copy: select the text and copy it by hand.",
+    "copyRedirect": "Copy {name}'s redirect address",
+    "copyScopes": "Copy {name}'s permissions",
+    "clientId": "Client ID",
+    "clientSecret": "Client secret",
+    "secretHint": "Pasted once: it is encrypted on our servers and never shown again.",
+    "secretEnvHint": "Left empty, Cendr keeps the one from the environment variables; paste it here to manage it from the console.",
+    "secretKept": "Saved on {date}. Leave empty to keep it, or paste a new one to replace it.",
+    "secretSavedPlaceholder": "•••••••• saved",
+    "showSecret": "Show the secret",
+    "hideSecret": "Hide the secret",
+    "changeWarning": "Changing the app makes people already connected reconnect.",
+    "save": "Save",
+    "saved": "{name} is saved.",
+    "saveNeedsKey": "Set the encryption key first (top of the page).",
+    "check": "Check",
+    "checkNeedsApp": "Save the app to be able to check it.",
+    "checkOkToast": "{name} answers and accepts the app.",
+    "checkFailedToast": "{name}: check needs attention (details on the card).",
+    "checkNow": "Check",
+    "checkLast": "Last check on {date}",
+    "checkAppConsole": "App complete (saved here).",
+    "checkAppEnv": "App complete (environment variables).",
+    "checkAppNone": "No app saved.",
+    "checkAppUrlOk": "Redirect address over https.",
+    "endpoint": {
+      "ok": "{name} answers and refused neither the ID nor the secret.",
+      "client_refused": "{name} refuses the app: check the Client ID and Client secret (copied in full, without spaces).",
+      "redirect_refused": "{name} refuses the redirect address: paste it exactly as above at the provider.",
+      "unreachable": "{name} is not answering right now. Try again in a moment.",
+      "unexpected": "{name} answered in an unexpected way: check the setup at the provider again."
+    },
+    "checkLimit": "This test runs without an account: the consent screen and the permissions are confirmed when a first person connects their account.",
+    "remove": "Remove",
+    "removeTitle": "Remove the {name} app?",
+    "removeBody": "Cendr will stop using the app saved here. If there is one in the environment variables, it takes over; otherwise {name} goes back to \"Coming soon\" for your customers and their connections stop.",
+    "removed": "{name} is removed.",
+    "cancel": "Cancel",
+    "errors": {
+      "forbidden": "Reserved for the Cendr team.",
+      "validation": "Check the fields: the Client ID and secret are pasted as they are, without spaces.",
+      "no_key": "Set the connection encryption key first (top of the page).",
+      "secret_required": "Paste the Client secret too.",
+      "not_found": "Nothing to remove: this app is not saved here.",
+      "unknown": "Something went wrong. Try again."
+    }
+  },
   "twoStep": {
     "challengeTitle": "Verification code",
     "challengeBody": "Open your authenticator app and enter the 6-digit code it shows for Cendr.",
@@ -3225,9 +3360,9 @@
     "notReady": "Knowledge import arrives with the next version of the database."
   },
   "integrations": {
-    "title": "Integrations",
-    "description": "Connect your company's apps. Cendr uses them in the chat, Consciousness and workflows, always within your rights.",
-    "notReady": "Integrations arrive with the next version of the database.",
+    "title": "Plugins",
+    "description": "Connect your company's tools in one click. Cendr uses them in the chat, Consciousness and workflows, always within your rights.",
+    "notReady": "Plugins arrive with the next version of the database.",
     "connectedBanner": "{name} is connected.",
     "callbackError": {
       "state": "The connection expired or did not come from you. Start again from this page.",
@@ -3241,32 +3376,37 @@
       "no_app": "Choose at least one app to connect.",
       "not_found": "Unknown app."
     },
-    "noKeyNotice": "Cendr setup needed: the connections' encryption key (INTEGRATIONS_ENCRYPTION_KEY) is not set on this server yet. Nobody can connect an app until then.",
     "footer": "Your access is encrypted on our servers and never shown to anyone. Cendr only asks for the permissions of the apps you choose. Actions that change something (sending an e-mail, posting a message) are recorded in the company's activity log, without their content.",
     "provider": {
       "google": {
         "body": "Gmail, Calendar, Drive (Docs and Sheets included).",
+        "tagline": "Read your e-mails, calendar and Drive, Docs and Sheets files; send e-mails from your workflows.",
         "limits": "Gmail and Drive are \"restricted\" permissions at Google: the Cendr app must pass Google's security verification before it is open to everyone. Docs and Sheets are read as text (formatting not kept); Cendr does not edit them."
       },
       "microsoft": {
         "body": "Outlook (mail and calendar), OneDrive and SharePoint (Word, Excel, PowerPoint files), Teams.",
+        "tagline": "Outlook, calendar, OneDrive and SharePoint, Teams: read your e-mails and files, post in a channel.",
         "limits": "Posting in Teams often needs a Microsoft 365 administrator's consent. PowerPoint files are not read as text; Word, Excel, PDF and text are. Microsoft offers no remote revocation for one app: Cendr deletes its keys, and the person can remove Cendr from their Microsoft account."
       },
       "slack": {
         "body": "Read the public channels Cendr is invited to, post messages there.",
+        "tagline": "Read the public channels Cendr is invited to and post messages there from your workflows.",
         "limits": "Cendr only reads public channels its app was added to. No private messages."
       },
       "notion": {
         "body": "Search and read pages, create pages.",
+        "tagline": "Find and read your pages to feed Consciousness, create pages from your workflows.",
         "limits": "Cendr only reaches the pages you share with it when connecting (or later in Notion). Text is read without nested databases."
       },
       "canva": {
         "body": "Find your designs, create a blank design, export it as PDF or PNG.",
+        "tagline": "Find your designs, create a blank design and export it as PDF or PNG.",
         "limits": "Canva's API cannot write content into a design (except brand templates to fill, reserved to Canva Enterprise): Cendr creates an empty design to complete in Canva."
       },
       "hubspot": {
         "body": "CRM: contacts, companies, deals.",
-        "limits": "Planned after V1.1: the integrations layer is ready for it."
+        "tagline": "CRM: contacts, companies and deals.",
+        "limits": "Planned after V1.1: the plugins layer is ready for it."
       }
     },
     "allowed": "Allowed",
@@ -3308,10 +3448,21 @@
       "canva_export": "Export a design (PDF, PNG)"
     },
     "connect": "Connect",
+    "state": {
+      "available": "Ready to connect",
+      "connected": "Connected",
+      "expired": "Reconnect",
+      "soon": "Coming soon",
+      "disabled": "Switched off by your company"
+    },
+    "editApps": "Change access",
+    "details": "Details",
+    "detailsWithOthers": "Details · {count, plural, one {# other account} other {# other accounts}}",
+    "connectionsTitle": "Connected accounts ({count})",
     "reason": {
       "soon": "Coming soon.",
-      "not_configured": "Waiting for setup by the Cendr team.",
-      "no_key": "Connections are not enabled on this server yet.",
+      "not_configured": "Coming soon: the Cendr team is finishing its setup.",
+      "no_key": "Coming soon: the Cendr team is finishing its setup.",
       "disabled": "Switched off by your company."
     },
     "unknownAccount": "Connected account",
@@ -3328,7 +3479,7 @@
       "expired": "Reconnect"
     },
     "connectedBy": "Connected by {name}",
-    "you": "you",
+    "connectedByYou": "Connected by you",
     "app": {
       "gmail": "Gmail",
       "calendar": "Google Calendar",
@@ -3360,11 +3511,12 @@
     "check": "Check",
     "checkOk": "The connection works.",
     "checkExpired": "The connection no longer answers: reconnect it.",
-    "revoke": "Revoke",
-    "revokeTitle": "Revoke this connection?",
+    "revoke": "Disconnect",
+    "revokeTitle": "Disconnect this account?",
     "revokeBody": "Cendr deletes its access to {account} and asks the provider to cancel it where possible. Workflows using it will stop.",
-    "revoked": "Connection revoked.",
+    "revoked": "Account disconnected.",
     "cancel": "Cancel",
+    "close": "Close",
     "connectTitle": "Connect {name}",
     "connectBody": "Cendr only asks for the permissions of the apps you tick.",
     "whichApps": "Apps",
@@ -3389,7 +3541,7 @@
       "not_found": "This connection is no longer available.",
       "inactive": "This app is not set up yet.",
       "not_granted": "This connection does not allow this action: reconnect it with the app ticked.",
-      "expired": "The connection expired: reconnect it in Integrations.",
+      "expired": "The connection expired: reconnect it in Plugins.",
       "forbidden": "The provider refuses access to this item.",
       "rate_limited": "The provider limits requests: try again in a moment.",
       "provider_error": "The provider did not answer. Try again.",
@@ -3481,7 +3633,7 @@
       "app_calendar_events": "Reads the meetings of the coming days.",
       "logic_condition": "Compares two values and picks a branch.",
       "logic_filter": "Stops this branch when the condition is not met.",
-      "logic_set": "Keeps a value for later ({{vars.name}}).",
+      "logic_set": "Keeps a value for later ('{{vars.name}}').",
       "logic_transform": "Builds a text from earlier steps.",
       "logic_loop": "Repeats the \"Each\" branch for every item of a list (50 at most).",
       "logic_delay": "Waits before going on (24 h at most). Tests skip the wait.",
@@ -3682,7 +3834,7 @@
       "invalid": "Invalid workflow.",
       "not_found": "Item not found.",
       "forbidden": "Action not allowed for the workflow's author.",
-      "expired": "Connection expired: reconnect it in Integrations.",
+      "expired": "Connection expired: reconnect it in Plugins.",
       "not_granted": "The connection lacks the needed app.",
       "connection_unavailable": "Connection unavailable.",
       "validation": "Invalid setting.",
@@ -3700,22 +3852,20 @@
     "tab": {
       "copilot": "Cendr AI",
       "settings": "Settings",
-      "runs": "Test"
+      "runs": "Runs"
     },
     "searchNodes": "Find a step",
-    "needsApp": "Connect the app in Integrations to use this step.",
+    "needsApp": "Connect the app in Plugins to use this step.",
     "toConnect": "to connect",
     "noConnection": "No suitable connection.",
-    "connectIn": "Connect in Integrations",
+    "connectIn": "Connect in Plugins",
     "choose": "Choose…",
     "modelDefault": "Company's default model",
     "variables": "Variables",
     "continueOnError": "On error, carry on with the workflow",
     "duplicate": "Duplicate",
     "remove": "Delete",
-    "selectNode": "Select a step to set it up.",
     "needsSettings": "Settings to complete",
-    "oneTrigger": "A workflow has one trigger: change the existing one.",
     "back": "Back to workflows",
     "readOnly": "Read only",
     "save": {
@@ -3725,8 +3875,6 @@
       "conflict": "Changed elsewhere: reload the page"
     },
     "activeVersion": "Active version: v{version}",
-    "draftNote": "Your changes stay a draft: the active version only changes with Play.",
-    "toggleLibrary": "Show or hide the library",
     "togglePanel": "Show or hide the panel",
     "undo": "Undo",
     "redo": "Redo",
@@ -3734,7 +3882,6 @@
     "issuesCount": "{count, plural, =1 {1 thing to fix} other {# things to fix}}",
     "play": "Play",
     "pause": "Pause",
-    "cannotPlay": "Fix the flagged points first.",
     "activated": "Workflow on: it will run automatically.",
     "paused": "{count, plural, =0 {Workflow paused.} =1 {Workflow paused; 1 waiting run cancelled.} other {Workflow paused; # waiting runs cancelled.}}",
     "confirmTitle": "Turn this workflow on?",
@@ -3748,7 +3895,7 @@
     "copilotPlaceholder": "Ask for a change…",
     "copilotThinking": "Cendr AI is thinking…",
     "copilotDone": "Done.",
-    "copilotApplied": "Changed by Cendr AI",
+    "copilotApplied": "Changes applied to the workflow.",
     "copilotRejected": "{count, plural, =1 {(1 impossible change was skipped.)} other {(# impossible changes were skipped.)}}",
     "copilotPreview": "{count, plural, =1 {This change touches an action that writes outside: check before applying it.} other {These # changes touch an action that writes outside: check before applying them.}}",
     "copilotApply": "Apply",
@@ -3767,6 +3914,39 @@
     "webhookTitle": "Webhook address",
     "webhookBody": "Copy the secret now: it will not be shown again. Send it in the \"Authorization: Bearer …\" header of a JSON POST request.",
     "webhookUrl": "Address",
-    "webhookSecret": "Secret"
+    "webhookSecret": "Secret",
+    "addStep": "Add a step",
+    "addHint": "Pick a step, or drag it onto the canvas.",
+    "addAfterNamed": "It will come after “{step}”.",
+    "addAfter": "Add a step after",
+    "addAfterExit": "Add a step after “{exit}”",
+    "closeLibrary": "Close the library",
+    "replacesTrigger": "(replaces the current one)",
+    "removeLink": "Remove this link",
+    "copilotIgnored": "Change ignored.",
+    "changeTrigger": "Change the trigger",
+    "noSettings": "This step has no settings.",
+    "saveFirst": "The draft could not be saved: try again before going on.",
+    "test": "Test",
+    "publish": "Update",
+    "updated": "Workflow updated: the next runs use your changes.",
+    "draftPending": "changes not on yet (v{version} running)",
+    "more": "More options",
+    "deleteWorkflow": "Delete the workflow",
+    "deleteTitle": "Delete this workflow?",
+    "deleteBody": "It stops and disappears with its run history. What it already did (drafts, Consciousness entries, messages) stays. This cannot be undone.",
+    "deleteConfirm": "Delete",
+    "deleted": "Workflow deleted.",
+    "canvasTools": "Canvas tools",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "fit": "Show everything",
+    "arrangeHint": "Line the steps up from top to bottom",
+    "selectedCount": "{count, plural, =1 {1 item selected} other {# items selected}}",
+    "panelTabs": "Workflow panel",
+    "closePanel": "Close the panel",
+    "issuesTitle": "To fix before Play",
+    "retry": "Try again",
+    "reload": "Reload"
   }
 }

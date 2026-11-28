@@ -55,7 +55,8 @@ export function authorizeUrl(provider: ProviderDef, client: OAuthClient, input: 
   return url.toString();
 }
 
-async function tokenRequest(provider: ProviderDef, client: OAuthClient, params: Record<string, string>): Promise<Record<string, unknown>> {
+/** The token endpoint request, built the provider's own way (shared by the exchange, the refresh and the setup check). */
+function tokenRequestInit(provider: ProviderDef, client: OAuthClient, params: Record<string, string>): { url: string; init: RequestInit } {
   const oauth = provider.oauth!;
   const headers: Record<string, string> = { Accept: "application/json" };
   const body: Record<string, string> = { ...params };
@@ -73,7 +74,12 @@ async function tokenRequest(provider: ProviderDef, client: OAuthClient, params: 
     headers["Content-Type"] = "application/x-www-form-urlencoded";
     payload = new URLSearchParams(body).toString();
   }
-  const res = await fetch(oauth.tokenUrl, { method: "POST", headers, body: payload, cache: "no-store" });
+  return { url: oauth.tokenUrl, init: { method: "POST", headers, body: payload, cache: "no-store" } };
+}
+
+async function tokenRequest(provider: ProviderDef, client: OAuthClient, params: Record<string, string>): Promise<Record<string, unknown>> {
+  const { url, init } = tokenRequestInit(provider, client, params);
+  const res = await fetch(url, init);
   const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   // Slack answers 200 with ok:false; the others use HTTP errors.
   if (!res.ok || json.ok === false || typeof json.access_token !== "string") {
@@ -181,5 +187,43 @@ export async function revokeTokens(provider: ProviderDef, client: OAuthClient, t
     return res.ok;
   } catch {
     return false;
+  }
+}
+
+/**
+ * What our console's "Vérifier" can learn without anyone's account: the provider's token endpoint is
+ * sent a made-up authorization code with our app's real credentials, exactly as a real exchange would be.
+ * A provider that knows the app refuses the code ("invalid_grant", Slack's "invalid_code"); one that does
+ * not know it, or not that secret, refuses the client. Nothing is stored, and the answer is reduced to a code.
+ */
+export type ProbeResult = "ok" | "client_refused" | "redirect_refused" | "unreachable" | "unexpected";
+
+const CLIENT_REFUSED = new Set(["invalid_client", "unauthorized_client", "invalid_client_id", "bad_client_secret", "invalid_client_secret"]);
+const REDIRECT_REFUSED = new Set(["redirect_uri_mismatch", "bad_redirect_uri", "invalid_redirect_uri"]);
+const CODE_REFUSED = new Set(["invalid_grant", "invalid_code", "code_already_used", "code_expired"]);
+
+/** Reads a token endpoint's answer to the setup check (HTTP status and the provider's error code only). */
+export function classifyProbe(status: number, json: unknown): ProbeResult {
+  if (status >= 500 || status === 0) return "unreachable";
+  const error = json && typeof json === "object" ? (json as Record<string, unknown>).error : undefined;
+  const code = typeof error === "string" ? error.toLowerCase() : "";
+  if (CLIENT_REFUSED.has(code)) return "client_refused";
+  if (REDIRECT_REFUSED.has(code)) return "redirect_refused";
+  if (CODE_REFUSED.has(code)) return "ok";
+  // Without a code, an HTTP 401 means the client's credentials were refused.
+  if (!code && status === 401) return "client_refused";
+  return "unexpected";
+}
+
+export async function probeClient(provider: ProviderDef, client: OAuthClient, redirectUri: string, timeoutMs = 8000): Promise<ProbeResult> {
+  if (!provider.oauth) return "unexpected";
+  const params: Record<string, string> = { grant_type: "authorization_code", code: `cendr-setup-check-${newState()}`, redirect_uri: redirectUri };
+  if (provider.oauth.pkce) params.code_verifier = newCodeVerifier();
+  const { url, init } = tokenRequestInit(provider, client, params);
+  try {
+    const res = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+    return classifyProbe(res.status, await res.json().catch(() => null));
+  } catch {
+    return "unreachable";
   }
 }

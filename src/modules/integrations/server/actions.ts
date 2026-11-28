@@ -3,10 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { memberOrNull } from "@/lib/auth/guards";
-import { oauthClient } from "@/lib/env";
 import type { ActionResult } from "@/lib/errors";
 import { isProviderId, PROVIDER_IDS, PROVIDERS } from "../providers";
 import { canGovernIntegrations, checkConnection, runCapability, type RunError } from "./access";
+import { oauthClientFor } from "./clients";
 import { revokeTokens } from "./oauth";
 import { loadConnection, loadTokens, logIntegration, markRevoked, setDisabledProviders } from "./store";
 
@@ -25,7 +25,7 @@ export async function revokeConnectionAction(input: { connectionId: string }): P
   if (row.owner_id !== ctx.user.id && !canGovernIntegrations(ctx)) return { ok: false, error: "forbidden" };
   if (isProviderId(row.provider)) {
     const provider = PROVIDERS[row.provider];
-    const client = oauthClient(provider.env);
+    const client = await oauthClientFor(provider.id);
     const tokens = await loadTokens(row.id).catch(() => null);
     if (client && tokens) await revokeTokens(provider, client, tokens);
   }

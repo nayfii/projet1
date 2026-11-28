@@ -23,6 +23,8 @@ export default async function PlatformLayout({ children }: { children: React.Rea
       label: t("product"),
       items: [
         { href: "/platform/apps", label: t("apps"), icon: "apps" },
+        // The app Cendr uses with each provider (Google, Microsoft, Slack, Notion, Canva).
+        { href: "/platform/plugins", label: t("plugins"), icon: "plugins" },
         { href: "/platform/releases", label: t("releases"), icon: "releases" },
         { href: "/platform/preview", label: t("preview"), icon: "preview" },
         { href: "/platform/debug", label: t("debug"), icon: "debug" },

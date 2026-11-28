@@ -31,6 +31,8 @@ export default async function MemberLayout({ children }: { children: React.React
       items: [
         { href: "/memory", label: t("memory"), icon: "memory" },
         { href: "/apps", label: t("library"), icon: "apps" },
+        // Plugins: Google, Microsoft, Slack, Notion, Canva, connected in one click (CLAUDE.md §12).
+        { href: "/integrations", label: t("plugins"), icon: "plugins" },
         { href: "/workflows", label: t("workflows"), icon: "workflows" },
       ],
     },

@@ -4,28 +4,30 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { CheckCircle2Icon, CircleAlertIcon, PlugIcon, RefreshCwIcon, ShieldCheckIcon, Trash2Icon } from "lucide-react";
+import { CheckCircle2Icon, CircleAlertIcon, PlugIcon, RefreshCwIcon, ShieldCheckIcon, UnplugIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { ComingSoon } from "@/components/ui/coming-soon";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { PROVIDER_LIST, type ProviderDef } from "../providers";
 import type { ProviderAvailability } from "../server/access";
 import type { ConnectionView } from "../server/queries";
 import { checkConnectionAction, revokeConnectionAction, setProviderEnabledAction } from "../server/actions";
+import { PluginTile } from "./provider-logo";
 
 /**
- * The integrations catalogue: each app, what Cendr can do with it (read / write, where), the
- * permissions asked in plain words, its limits, and the connections — connect, check, reconnect,
- * revoke. Company-wide switches and connections for the Owner and Admins with the "models" scope.
+ * Plugins (CLAUDE.md §12): one card per app, with what Cendr does with it in one line and its state.
+ * "Connecter" goes straight to the provider's consent screen when there is nothing to choose (one app,
+ * for oneself); otherwise a short dialog asks which apps (only their permissions are asked) and, for the
+ * Owner and Admins with the "models" scope, for whom. An app our team has not set up yet is shown
+ * "Bientôt disponible", never as a button that cannot work.
  */
 export function IntegrationsCatalog({ availability, connections, canGovern }: { availability: ProviderAvailability[]; connections: ConnectionView[]; canGovern: boolean }) {
   return (
-    <div className="space-y-4" data-testid="integrations-catalog">
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" data-testid="integrations-catalog">
       {PROVIDER_LIST.map((provider) => (
-        <ProviderCard
+        <PluginCard
           key={provider.id}
           provider={provider}
           availability={availability.find((a) => a.id === provider.id)!}
@@ -37,33 +39,81 @@ export function IntegrationsCatalog({ availability, connections, canGovern }: { 
   );
 }
 
-function ProviderCard({ provider, availability, connections, canGovern }: { provider: ProviderDef; availability: ProviderAvailability; connections: ConnectionView[]; canGovern: boolean }) {
+const connectHref = (provider: string, scope: "personal" | "company", apps: string[]) => `/api/integrations/${provider}/connect?scope=${scope}&apps=${apps.join(",")}`;
+
+/** Not set up by our team yet (or not built): the person can do nothing about it, so it is "coming". */
+const upcoming = (provider: ProviderDef, availability: ProviderAvailability) =>
+  provider.status === "soon" || availability.reason === "soon" || availability.reason === "not_configured" || availability.reason === "no_key";
+
+function PluginCard({ provider, availability, connections, canGovern }: { provider: ProviderDef; availability: ProviderAvailability; connections: ConnectionView[]; canGovern: boolean }) {
   const t = useTranslations("integrations");
   const tErrors = useTranslations("errors");
   const router = useRouter();
   const [connecting, setConnecting] = React.useState(false);
+  const [details, setDetails] = React.useState(false);
   const [pending, start] = React.useTransition();
-  const soon = provider.status === "soon";
-  const disabledByCompany = availability.companyDisabled;
+  const coming = upcoming(provider, availability);
+  // On the card: the person's own connection and the company's. Colleagues' personal connections (seen
+  // by the Owner and "models" Admins, to govern them) are listed in the details.
+  const own = connections.filter((c) => c.mine || c.scope === "company");
+  const others = connections.filter((c) => !c.mine && c.scope === "personal");
+  const mine = connections.find((c) => c.mine && c.scope === "personal");
+  const hasCompany = connections.some((c) => c.scope === "company");
+  const canConnect = availability.ready && (!mine || (canGovern && !hasCompany));
+  const direct = !canGovern && provider.apps.length === 1;
+  const state = coming ? "soon" : availability.reason === "disabled" ? "disabled" : own.some((c) => c.status === "active") ? "connected" : own.length ? "expired" : null;
 
   return (
-    <section className="rounded-2xl border bg-card p-5" aria-labelledby={`provider-${provider.id}`} data-testid={`provider-${provider.id}`}>
-      <div className="flex flex-wrap items-start gap-4">
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-muted text-sm font-semibold" aria-hidden>
-          {provider.name.slice(0, 1)}
-        </span>
-        <div className="min-w-0 flex-1 space-y-1">
-          <h2 id={`provider-${provider.id}`} className="flex flex-wrap items-center gap-2 text-[15px] font-semibold tracking-tight">
+    <section className="flex flex-col rounded-2xl border bg-card p-4" aria-labelledby={`provider-${provider.id}`} data-testid={`provider-${provider.id}`}>
+      <div className="flex items-start gap-3">
+        <PluginTile provider={provider.id} />
+        <div className="min-w-0 flex-1">
+          <h2 id={`provider-${provider.id}`} className="truncate text-[15px] font-semibold tracking-tight">
             {provider.name}
-            {soon ? <ComingSoon /> : null}
           </h2>
-          <p className="text-sm text-muted-foreground">{t(`provider.${provider.id}.body`)}</p>
+          <StateBadge state={state} />
         </div>
-        {canGovern && !soon ? (
-          <label className="flex items-center gap-2 text-xs text-muted-foreground">
+      </div>
+      <p className="mt-3 text-[13px] leading-relaxed text-muted-foreground">{t(`provider.${provider.id}.tagline`)}</p>
+
+      {own.length > 0 ? (
+        <ul className="mt-3 space-y-2" data-testid="connections">
+          {own.map((c) => (
+            <ConnectionRow key={c.id} connection={c} canGovern={canGovern} />
+          ))}
+        </ul>
+      ) : null}
+
+      <div className="mt-auto flex flex-wrap items-center gap-2 pt-4">
+        {canConnect ? (
+          direct ? (
+            <Button asChild size="sm">
+              <a href={connectHref(provider.id, "personal", [provider.apps[0].id])}>
+                <PlugIcon />
+                {t("connect")}
+              </a>
+            </Button>
+          ) : (
+            <Button size="sm" onClick={() => setConnecting(true)}>
+              <PlugIcon />
+              {t("connect")}
+            </Button>
+          )
+        ) : mine && availability.ready && provider.apps.length > 1 ? (
+          <Button size="sm" variant="outline" onClick={() => setConnecting(true)}>
+            {t("editApps")}
+          </Button>
+        ) : null}
+        {provider.status !== "soon" ? (
+          <Button size="sm" variant="ghost" onClick={() => setDetails(true)}>
+            {others.length ? t("detailsWithOthers", { count: others.length }) : t("details")}
+          </Button>
+        ) : null}
+        {canGovern && !coming ? (
+          <label className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
             {t("allowed")}
             <Switch
-              checked={!disabledByCompany}
+              checked={!availability.companyDisabled}
               disabled={pending}
               aria-label={t("allowFor", { name: provider.name })}
               onCheckedChange={(enabled) =>
@@ -78,57 +128,52 @@ function ProviderCard({ provider, availability, connections, canGovern }: { prov
         ) : null}
       </div>
 
-      {!soon ? (
-        <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <h3 className="text-xs font-medium text-muted-foreground">{t("canDo")}</h3>
-            <ul className="space-y-1 text-[13px]">
-              {provider.capabilities.map((c) => (
-                <li key={c.id} className="flex items-start gap-2">
-                  <Badge variant="outline" className="mt-px shrink-0 px-1.5 text-[10.5px]">
-                    {c.kind === "read" ? t("read") : t("write")}
-                  </Badge>
-                  <span>
-                    {t(`capability.${c.id.replace(".", "_")}` as "capability.gmail_search")}
-                    <span className="text-muted-foreground"> · {c.uses.map((u) => t(`use.${u}`)).join(", ")}</span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-          <div className="space-y-1.5">
-            <h3 className="text-xs font-medium text-muted-foreground">{t("limits")}</h3>
-            <p className="text-[13px] text-muted-foreground">{t(`provider.${provider.id}.limits`)}</p>
-          </div>
-        </div>
-      ) : null}
-
-      {connections.length > 0 ? (
-        <ul className="mt-4 divide-y rounded-xl border" data-testid="connections">
-          {connections.map((c) => (
-            <ConnectionRow key={c.id} connection={c} canGovern={canGovern} />
-          ))}
-        </ul>
-      ) : null}
-
-      {!soon ? (
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          {availability.ready ? (
-            <Button size="sm" variant="outline" onClick={() => setConnecting(true)}>
-              <PlugIcon />
-              {t("connect")}
-            </Button>
-          ) : (
-            <p className="flex items-center gap-2 text-[13px] text-muted-foreground" data-testid="not-ready">
-              <CircleAlertIcon className="size-4 shrink-0" />
-              {t(`reason.${availability.reason ?? "not_configured"}`)}
-            </p>
-          )}
-        </div>
-      ) : null}
-
-      {connecting ? <ConnectDialog provider={provider} canGovern={canGovern} onClose={() => setConnecting(false)} /> : null}
+      {connecting ? <ConnectDialog provider={provider} canGovern={canGovern} initialApps={mine?.apps} defaultScope={mine && canGovern && !hasCompany ? "company" : "personal"} onClose={() => setConnecting(false)} /> : null}
+      <DetailsDialog
+        open={details}
+        onOpenChange={setDetails}
+        provider={provider}
+        availability={availability}
+        connections={connections}
+        canGovern={canGovern}
+        onConnect={
+          canConnect
+            ? () => {
+                if (direct) {
+                  window.location.assign(connectHref(provider.id, "personal", [provider.apps[0].id]));
+                  return;
+                }
+                setDetails(false);
+                setConnecting(true);
+              }
+            : null
+        }
+      />
     </section>
+  );
+}
+
+function StateBadge({ state }: { state: "soon" | "disabled" | "connected" | "expired" | null }) {
+  const t = useTranslations("integrations");
+  if (!state) return <p className="text-xs text-muted-foreground">{t("state.available")}</p>;
+  if (state === "connected")
+    return (
+      <Badge variant="success" className="mt-0.5">
+        <CheckCircle2Icon />
+        {t("state.connected")}
+      </Badge>
+    );
+  if (state === "expired")
+    return (
+      <Badge variant="warning" className="mt-0.5">
+        <CircleAlertIcon />
+        {t("state.expired")}
+      </Badge>
+    );
+  return (
+    <Badge variant="outline" className="mt-0.5" data-testid="not-ready">
+      {t(`state.${state}`)}
+    </Badge>
   );
 }
 
@@ -140,36 +185,28 @@ function ConnectionRow({ connection: c, canGovern }: { connection: ConnectionVie
   const [revoking, setRevoking] = React.useState(false);
   const [pending, start] = React.useTransition();
   const mayManage = c.mine || canGovern;
-  const scopeQuery = c.scope === "company" ? "company" : "personal";
 
   return (
-    <li className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
-      <div className="min-w-0 flex-1">
-        <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
-          {c.accountLabel ?? t("unknownAccount")}
-          <Badge variant="outline">{c.scope === "company" ? t("scope.company") : t("scope.personal")}</Badge>
-          {c.status === "active" ? (
-            <span className="flex items-center gap-1 text-xs text-success">
-              <CheckCircle2Icon className="size-3.5" />
-              {t("status.active")}
-            </span>
-          ) : (
-            <span className="flex items-center gap-1 text-xs text-warning">
-              <CircleAlertIcon className="size-3.5" />
-              {t("status.expired")}
-            </span>
-          )}
-        </p>
-        <p className="text-xs text-muted-foreground">
-          {t("connectedBy", { name: c.mine ? t("you") : (c.ownerName ?? "?") })} · {c.apps.map((a) => t(`app.${a}` as "app.gmail")).join(", ")}
-          {c.lastUsedAt ? ` · ${t("lastUsed", { when: format.relativeTime(new Date(c.lastUsedAt)) })}` : ""}
-        </p>
-      </div>
+    <li className="rounded-xl border bg-background/40 px-3 py-2.5">
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] font-medium">
+        <span className="min-w-0 truncate">{c.accountLabel ?? t("unknownAccount")}</span>
+        {c.scope === "company" ? <Badge variant="outline">{t("scope.company")}</Badge> : null}
+        {c.status !== "active" ? (
+          <span className="flex items-center gap-1 text-xs font-normal text-warning">
+            <CircleAlertIcon className="size-3.5" />
+            {t("status.expired")}
+          </span>
+        ) : null}
+      </p>
+      <p className="mt-0.5 text-xs text-muted-foreground">
+        {c.mine ? t("connectedByYou") : t("connectedBy", { name: c.ownerName ?? "?" })} · {c.apps.map((a) => t(`app.${a}` as "app.gmail")).join(", ")}
+        {c.lastUsedAt ? ` · ${t("lastUsed", { when: format.relativeTime(new Date(c.lastUsedAt)) })}` : ""}
+      </p>
       {mayManage ? (
-        <div className="flex items-center gap-1">
+        <div className="mt-2 flex flex-wrap items-center gap-1">
           {c.status !== "active" && c.mine ? (
             <Button asChild size="sm" variant="outline">
-              <a href={`/api/integrations/${c.provider}/connect?scope=${scopeQuery}&apps=${c.apps.join(",")}`}>{t("reconnect")}</a>
+              <a href={connectHref(c.provider, c.scope, c.apps)}>{t("reconnect")}</a>
             </Button>
           ) : null}
           {c.mine ? (
@@ -191,8 +228,9 @@ function ConnectionRow({ connection: c, canGovern }: { connection: ConnectionVie
               {t("check")}
             </Button>
           ) : null}
-          <Button size="icon-sm" variant="ghost" aria-label={t("revoke")} onClick={() => setRevoking(true)}>
-            <Trash2Icon />
+          <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={() => setRevoking(true)}>
+            <UnplugIcon />
+            {t("revoke")}
           </Button>
         </div>
       ) : null}
@@ -228,12 +266,108 @@ function ConnectionRow({ connection: c, canGovern }: { connection: ConnectionVie
   );
 }
 
-/** Choose the apps (only their permissions are asked) and, for the Owner and Admins, who it is for. */
-function ConnectDialog({ provider, canGovern, onClose }: { provider: ProviderDef; canGovern: boolean; onClose: () => void }) {
+/** Everything about one plugin: what Cendr can do, its limits, every connection the person may see. */
+function DetailsDialog({
+  open,
+  onOpenChange,
+  provider,
+  availability,
+  connections,
+  canGovern,
+  onConnect,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  provider: ProviderDef;
+  availability: ProviderAvailability;
+  connections: ConnectionView[];
+  canGovern: boolean;
+  onConnect: (() => void) | null;
+}) {
   const t = useTranslations("integrations");
-  const [apps, setApps] = React.useState<string[]>(provider.apps.length === 1 ? [provider.apps[0].id] : []);
-  const [scope, setScope] = React.useState<"personal" | "company">("personal");
-  const href = `/api/integrations/${provider.id}/connect?scope=${scope}&apps=${apps.join(",")}`;
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[85dvh] max-w-lg overflow-y-auto" closeLabel={t("close")}>
+        <DialogHeader>
+          <div className="flex items-center gap-3">
+            <PluginTile provider={provider.id} />
+            <div className="min-w-0">
+              <DialogTitle>{provider.name}</DialogTitle>
+              <DialogDescription>{t(`provider.${provider.id}.body`)}</DialogDescription>
+            </div>
+          </div>
+        </DialogHeader>
+        <div className="space-y-5" data-testid={`details-${provider.id}`}>
+          <div className="space-y-1.5">
+            <h3 className="text-xs font-medium text-muted-foreground">{t("canDo")}</h3>
+            <ul className="space-y-1 text-[13px]">
+              {provider.capabilities.map((c) => (
+                <li key={c.id} className="flex items-start gap-2">
+                  <Badge variant="outline" className="mt-px shrink-0 px-1.5 text-[10.5px]">
+                    {c.kind === "read" ? t("read") : t("write")}
+                  </Badge>
+                  <span>
+                    {t(`capability.${c.id.replace(".", "_")}` as "capability.gmail_search")}
+                    <span className="text-muted-foreground"> · {c.uses.map((u) => t(`use.${u}`)).join(", ")}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="space-y-1.5">
+            <h3 className="text-xs font-medium text-muted-foreground">{t("limits")}</h3>
+            <p className="text-[13px] text-muted-foreground">{t(`provider.${provider.id}.limits`)}</p>
+          </div>
+          {connections.length ? (
+            <div className="space-y-1.5">
+              <h3 className="text-xs font-medium text-muted-foreground">{t("connectionsTitle", { count: connections.length })}</h3>
+              <ul className="space-y-2">
+                {connections.map((c) => (
+                  <ConnectionRow key={c.id} connection={c} canGovern={canGovern} />
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {!availability.ready ? (
+            <p className="flex items-start gap-2 text-[13px] text-muted-foreground">
+              <CircleAlertIcon className="mt-0.5 size-4 shrink-0" />
+              {t(`reason.${availability.reason ?? "not_configured"}`)}
+            </p>
+          ) : null}
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={() => onOpenChange(false)}>
+            {t("close")}
+          </Button>
+          {onConnect ? (
+            <Button onClick={onConnect}>
+              <PlugIcon />
+              {t("connect")}
+            </Button>
+          ) : null}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Choose the apps (only their permissions are asked) and, for the Owner and Admins, who it is for. */
+function ConnectDialog({
+  provider,
+  canGovern,
+  initialApps,
+  defaultScope,
+  onClose,
+}: {
+  provider: ProviderDef;
+  canGovern: boolean;
+  initialApps?: string[];
+  defaultScope: "personal" | "company";
+  onClose: () => void;
+}) {
+  const t = useTranslations("integrations");
+  const [apps, setApps] = React.useState<string[]>(provider.apps.length === 1 ? [provider.apps[0].id] : (initialApps ?? []));
+  const [scope, setScope] = React.useState<"personal" | "company">(defaultScope);
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-lg" closeLabel={t("cancel")}>
@@ -241,23 +375,26 @@ function ConnectDialog({ provider, canGovern, onClose }: { provider: ProviderDef
           <DialogTitle>{t("connectTitle", { name: provider.name })}</DialogTitle>
           <DialogDescription>{t("connectBody")}</DialogDescription>
         </DialogHeader>
-        <fieldset className="space-y-2">
-          <legend className="mb-1 text-xs font-medium text-muted-foreground">{t("whichApps")}</legend>
-          {provider.apps.map((a) => (
-            <label key={a.id} className="flex items-start gap-3 rounded-lg border px-3 py-2.5">
-              <Checkbox
-                checked={apps.includes(a.id)}
-                disabled={provider.apps.length === 1}
-                onCheckedChange={(v) => setApps((list) => (v === true ? [...list, a.id] : list.filter((x) => x !== a.id)))}
-                className="mt-0.5"
-              />
-              <span className="space-y-0.5">
-                <span className="block text-sm font-medium">{t(`app.${a.id}` as "app.gmail")}</span>
-                <span className="block text-xs text-muted-foreground">{t(`access.${a.id}` as "access.gmail")}</span>
-              </span>
-            </label>
-          ))}
-        </fieldset>
+        {provider.apps.length > 1 ? (
+          <fieldset className="space-y-2">
+            <legend className="mb-1 text-xs font-medium text-muted-foreground">{t("whichApps")}</legend>
+            {provider.apps.map((a) => (
+              <label key={a.id} className="flex items-start gap-3 rounded-lg border px-3 py-2.5">
+                <Checkbox
+                  checked={apps.includes(a.id)}
+                  onCheckedChange={(v) => setApps((list) => (v === true ? [...list, a.id] : list.filter((x) => x !== a.id)))}
+                  className="mt-0.5"
+                />
+                <span className="space-y-0.5">
+                  <span className="block text-sm font-medium">{t(`app.${a.id}` as "app.gmail")}</span>
+                  <span className="block text-xs text-muted-foreground">{t(`access.${a.id}` as "access.gmail")}</span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
+        ) : (
+          <p className="rounded-lg border px-3 py-2.5 text-xs text-muted-foreground">{t(`access.${provider.apps[0].id}` as "access.gmail")}</p>
+        )}
         {canGovern ? (
           <fieldset className="space-y-2">
             <legend className="mb-1 text-xs font-medium text-muted-foreground">{t("forWhom")}</legend>
@@ -282,7 +419,7 @@ function ConnectDialog({ provider, canGovern, onClose }: { provider: ProviderDef
           </Button>
           {apps.length > 0 ? (
             <Button asChild>
-              <a href={href}>{t("continueTo", { name: provider.name })}</a>
+              <a href={connectHref(provider.id, scope, apps)}>{t("continueTo", { name: provider.name })}</a>
             </Button>
           ) : (
             <Button disabled>{t("continueTo", { name: provider.name })}</Button>
@@ -290,5 +427,24 @@ function ConnectDialog({ provider, canGovern, onClose }: { provider: ProviderDef
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * Back from the provider: a toast says it worked (or what went wrong, kept on the page until the person
+ * moves on), and the address loses its "?connected=" so a reload does not say it again.
+ */
+export function ConnectResult({ connected, error }: { connected: string | null; error: string | null }) {
+  const t = useTranslations("integrations");
+  React.useEffect(() => {
+    if (connected) toast.success(t("connectedBanner", { name: connected }), { id: "integration-connected" });
+    if (connected || error) window.history.replaceState(null, "", window.location.pathname);
+  }, [connected, error, t]);
+  if (!error) return null;
+  return (
+    <p role="alert" className="flex items-center gap-2 rounded-xl border bg-warning-soft px-4 py-3 text-sm">
+      <CircleAlertIcon className="size-4 shrink-0 text-warning" />
+      {t(`callbackError.${error}` as "callbackError.state")}
+    </p>
   );
 }

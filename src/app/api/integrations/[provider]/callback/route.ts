@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { memberOrNull } from "@/lib/auth/guards";
-import { oauthClient, oauthRedirectUri } from "@/lib/env";
+import { oauthRedirectUri } from "@/lib/env";
 import { isProviderId, PROVIDERS, scopesFor } from "@/modules/integrations/providers";
 import { canGovernIntegrations } from "@/modules/integrations/server/access";
+import { oauthClientFor } from "@/modules/integrations/server/clients";
 import { exchangeCode } from "@/modules/integrations/server/oauth";
 import { logIntegration, saveConnection, takeOAuthState } from "@/modules/integrations/server/store";
 
@@ -23,7 +24,7 @@ export async function GET(request: Request, ctx: RouteContext<"/api/integrations
   if (params.get("error")) return back("error=denied");
   if (state.scope === "company" && !canGovernIntegrations(member)) return back("error=forbidden");
   const provider = PROVIDERS[id];
-  const client = oauthClient(provider.env);
+  const client = await oauthClientFor(id);
   const code = params.get("code");
   if (!client || !code) return back("error=exchange_failed");
   try {
