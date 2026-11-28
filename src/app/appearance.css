@@ -608,12 +608,14 @@ html:root[data-glass-tone="tinted"][data-theme="atmosphere"] {
  * shadows or glass (that stays Atmosphère's). One level per kind of surface, the same everywhere:
  *
  *   level  Sombre    Clair     what sits on it
- *   0      #09090B   #FFFFFF   the page (conversation, lists)
- *   1      #101012   #F7F7F8   the menu (a floating panel) and navigation
- *   2      #18181B   #FFFFFF   cards, containers, the message box, fields, the person's bubble (Clair: #F4F4F5)
- *   3      #222225   #FFFFFF   menus, popovers, dialogs, sheets, notifications (Clair: with a soft shadow)
- *   4      #2C2C30   #EFEFF1   hover and the row you are on
+ *   0      #09090B   #F4F4F5   the page (conversation, lists): Clair's page is light grey (founder, 2026-11-28)
+ *   1      #101012   #FAFAFA   the menu (a floating panel) and navigation
+ *   2      #18181B   #FFFFFF   cards, containers, the message box, fields, the person's bubble
+ *   3      #222225   #FFFFFF   menus, popovers, dialogs, sheets, notifications (Clair: white with a soft shadow)
+ *   4      #2C2C30   #EBEBEE   hover and the row you are on
  *   line   #38383D   #E4E4E7   borders and separators
+ * In Clair the nearer a surface is, the whiter it is; what is nested in a white surface (a field's fill, a
+ * chip, a code block) takes the page's grey again (--muted), so every level stays distinct.
  *
  * Text: Sombre #EDEDEF on all levels (secondary #A1A1AA), Clair #09090B (secondary #52525B): WCAG AA
  * (4.5:1 or more) on every level. The accent stays monochrome here (§11): white in Sombre, black in Clair.
@@ -680,11 +682,11 @@ html:root:not([data-theme="atmosphere"]) {
   --lg-on: #a1a1aa;
 }
 html:root:not([data-theme="atmosphere"])[data-scheme="light"] {
-  --surface-0: #ffffff;
-  --surface-1: #f7f7f8;
+  --surface-0: #f4f4f5;
+  --surface-1: #fafafa;
   --surface-2: #ffffff;
   --surface-3: #ffffff;
-  --surface-4: #efeff1;
+  --surface-4: #ebebee;
   --line: #e4e4e7;
 
   --background: var(--surface-0);
@@ -708,7 +710,7 @@ html:root:not([data-theme="atmosphere"])[data-scheme="light"] {
   --glass-elevated: var(--surface-3);
   --glass-solid: var(--surface-3);
   --glass-hover: var(--surface-4);
-  --glass-selected: #e9e9ec;
+  --glass-selected: var(--surface-4);
   --glass-lens: var(--surface-4);
   --glass-border: var(--line);
   --glass-border-strong: var(--line);
@@ -720,15 +722,15 @@ html:root:not([data-theme="atmosphere"])[data-scheme="light"] {
   --glass-blur: 0px;
   --glass-saturate: 100%;
   --avatar-surface: #f4f4f5;
-  --bubble: #f4f4f5;
+  --bubble: var(--surface-2);
   --composer: var(--surface-2);
   --composer-ring: var(--line);
   --composer-shadow: 0 2px 5px 0 oklch(0 0 0 / 0.05), 0 9px 9px 0 oklch(0 0 0 / 0.01);
   --sidebar-surface: var(--surface-1);
   --sidebar-line: var(--line);
   --sidebar-shadow: 0 8px 24px -14px oklch(0 0 0 / 0.14);
-  --sidebar-hover: var(--surface-4);
-  --sidebar-selected: #e9e9ec;
+  --sidebar-hover: color-mix(in srgb, var(--surface-4) 60%, transparent);
+  --sidebar-selected: var(--surface-4);
   --lg-on: var(--brand);
 }
 

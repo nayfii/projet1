@@ -53,7 +53,7 @@ export function isMotion(value: unknown): value is Motion {
 }
 
 /** The plain interfaces' backgrounds (Clair, Sombre: the conversation's surface); the browser bar matches. */
-export const PLAIN_BACKGROUND = { dark: "#09090b", light: "#ffffff" } as const;
+export const PLAIN_BACKGROUND = { dark: "#09090b", light: "#f4f4f5" } as const;
 
 /** The browser bar colour for a choice. */
 export function themeColor(theme: Theme, ambient: Ambient, scheme: "dark" | "light"): string {
