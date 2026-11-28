@@ -85,6 +85,13 @@ export async function leaveConversationAction(input: { conversationId: string })
 }
 
 /**
+ * What a transfer tells the sender: whether the AI drafted the handover file, the sender's own copy (a
+ * conversation forks; null for a client), and `aiSkipped: "provider_restricted"` when the AI did not
+ * draft it because the client's memory is kept away from every AI the company could use.
+ */
+export type TransferOutcome = { aiGenerated: boolean; copyId: string | null; aiSkipped?: "provider_restricted" };
+
+/**
  * Gives the conversation to a colleague, with a handover file drafted by the AI (the transfer happens
  * even if the AI cannot draft it: the recipient then writes it). The conversation forks: the
  * recipient continues it, the sender keeps a private copy up to now and never sees what follows.
@@ -92,7 +99,7 @@ export async function leaveConversationAction(input: { conversationId: string })
 export async function transferConversationAction(input: {
   conversationId: string;
   toUserId: string;
-}): Promise<ActionResult<{ aiGenerated: boolean; copyId: string | null }>> {
+}): Promise<ActionResult<TransferOutcome>> {
   const ctx = await memberOrNull();
   if (!ctx) return { ok: false, error: "forbidden" };
   const parsed = z.object({ conversationId: z.uuid(), toUserId: z.uuid() }).safeParse(input);
@@ -122,7 +129,7 @@ export async function transferConversationAction(input: {
 }
 
 /** Hands a restricted client over to a colleague (assignment, own conversations about it, handover file). */
-export async function transferClientAction(input: { clientId: string; toUserId: string }): Promise<ActionResult<{ aiGenerated: boolean }>> {
+export async function transferClientAction(input: { clientId: string; toUserId: string }): Promise<ActionResult<TransferOutcome>> {
   const ctx = await memberOrNull();
   if (!ctx) return { ok: false, error: "forbidden" };
   const parsed = z.object({ clientId: z.uuid(), toUserId: z.uuid() }).safeParse(input);
@@ -136,7 +143,7 @@ export async function transferClientAction(input: { clientId: string; toUserId: 
     .maybeSingle();
   if (!assigned) return { ok: false, error: "not_found" };
 
-  const sections = await draftClientHandover(supabase, ctx, parsed.data.clientId);
+  const { sections, restricted } = await draftClientHandover(supabase, ctx, parsed.data.clientId);
   const { error } = await supabase.rpc("transfer_client", {
     p_client: parsed.data.clientId,
     p_to: parsed.data.toUserId,
@@ -146,7 +153,7 @@ export async function transferClientAction(input: { clientId: string; toUserId: 
   if (error) return { ok: false, error: toErrorCode(error) };
   revalidatePath("/clients", "layout");
   revalidatePath("/chat", "layout");
-  return { ok: true, data: { aiGenerated: sections !== null } };
+  return { ok: true, data: { aiGenerated: sections !== null, copyId: null, ...(restricted ? { aiSkipped: "provider_restricted" as const } : {}) } };
 }
 
 /** The recipient edits the handover file. */

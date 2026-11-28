@@ -61,3 +61,27 @@ export function resolveModel(choice: string, models: CompanyModels, input: Route
   if (!models.configured.has(model.provider)) return { ok: false, error: "missing_key", model };
   return { ok: true, model, routing: null };
 }
+
+export type PolicyResolution = ModelResolution | { ok: false; error: "provider_restricted" };
+
+/**
+ * `resolveModel` for content that some memories keep away from certain providers (the company rule
+ * `memory_spaces.blocked_providers`, docs/CONSCIOUSNESS.md §6). Used by every one-shot AI task that
+ * sends memory content (`runMemoryTask`, the workflows' `runAI`); the chat applies the same rule in
+ * its Context Gateway by leaving such memories out.
+ *
+ * - Nothing blocked: exactly `resolveModel`.
+ * - The model chosen (explicitly, or by Auto) belongs to a provider that may receive the content: kept.
+ * - Otherwise: picked like Auto among the company's allowed and configured models whose provider is not
+ *   blocked; none → "provider_restricted", and nothing is sent.
+ * A choice that fails for another reason (not allowed, no key, Auto off) fails as before.
+ */
+export function resolveModelAvoiding(choice: string, models: CompanyModels, input: RouterInput, blocked: Iterable<string> = []): PolicyResolution {
+  const avoid = new Set<string>(blocked);
+  const resolution = resolveModel(choice, models, input);
+  if (avoid.size === 0 || !resolution.ok || !avoid.has(resolution.model.provider)) return resolution;
+  const permitted = models.allowed.filter((m) => models.configured.has(m.provider) && !avoid.has(m.provider));
+  const decision = routeRequest(input, permitted);
+  if (!decision) return { ok: false, error: "provider_restricted" };
+  return { ok: true, model: permitted.find((m) => m.id === decision.modelId)!, routing: decision };
+}

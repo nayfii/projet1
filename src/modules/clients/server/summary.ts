@@ -2,6 +2,7 @@ import "server-only";
 import type { MemberContext } from "@/lib/auth/guards";
 import type { UserClient } from "@/lib/supabase/server";
 import { runMemoryTask } from "@/modules/memory/server/ai-tasks";
+import { currentFacts } from "@/modules/memory/server/retrieval";
 import { autoSpans, neutralizePlaceholders } from "@/modules/hide/mask";
 import { createEphemeralMasker, getHideSettings, loadDetectionLists } from "@/modules/hide/server/masker";
 
@@ -17,14 +18,16 @@ const SUMMARY_SYSTEM = [
   "Write in {LANG}. Plain Markdown, no title.",
 ].join("\n");
 
-export type ClientSummary = { text: string; createdAt: string; fresh: boolean } | { error: "empty" | "quota_exceeded" | "unavailable" };
+/** `provider_restricted`: this client's memory is kept away from every AI the company could use (nothing sent). */
+export type ClientSummary = { text: string; createdAt: string; fresh: boolean } | { error: "empty" | "quota_exceeded" | "unavailable" | "provider_restricted" };
 
 export async function clientSummary(supabase: UserClient, ctx: MemberContext, clientId: string, locale: "fr" | "en", refresh: boolean): Promise<ClientSummary> {
   const { data: client } = await supabase.from("clients").select("name, sector, description").eq("id", clientId).maybeSingle();
   if (!client) return { error: "unavailable" };
-  const { data: space } = await supabase.from("memory_spaces").select("id").eq("client_id", clientId).maybeSingle();
+  const { data: space } = await supabase.from("memory_spaces").select("id, blocked_providers").eq("client_id", clientId).maybeSingle();
   const [{ data: entries }, { data: documents }, { data: conversations }] = await Promise.all([
-    space ? supabase.from("memory_entries").select("title, content, updated_at").eq("space_id", space.id).order("updated_at", { ascending: false }).limit(25) : Promise.resolve({ data: [] }),
+    // Current facts only: a replaced or expired fact is history, never material for the brief.
+    space ? currentFacts(supabase.from("memory_entries").select("title, content, updated_at").eq("space_id", space.id)).order("updated_at", { ascending: false }).limit(25) : Promise.resolve({ data: [] }),
     space ? supabase.from("documents").select("filename, created_at").eq("space_id", space.id).order("created_at", { ascending: false }).limit(20) : Promise.resolve({ data: [] }),
     supabase.from("conversations").select("title, last_message_at").eq("client_id", clientId).eq("owner_id", ctx.user.id).order("last_message_at", { ascending: false }).limit(10),
   ]);
@@ -75,8 +78,10 @@ export async function clientSummary(supabase: UserClient, ctx: MemberContext, cl
     system: SUMMARY_SYSTEM.replace("{LANG}", locale === "fr" ? "French" : "English"),
     user,
     feature: "client_summary",
+    // The client's memory goes only to a provider the company allows for it.
+    blockedProviders: space?.blocked_providers ?? [],
   });
-  if (!result.ok) return { error: result.error === "quota_exceeded" ? "quota_exceeded" : "unavailable" };
+  if (!result.ok) return { error: result.error === "quota_exceeded" || result.error === "provider_restricted" ? result.error : "unavailable" };
   const text = restore(result.text.trim()).slice(0, 3000);
   const createdAt = new Date().toISOString();
   await supabase

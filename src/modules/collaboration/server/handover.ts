@@ -3,6 +3,7 @@ import type { MemberContext } from "@/lib/auth/guards";
 import type { UserClient } from "@/lib/supabase/server";
 import { parseModelJson } from "@/modules/memory/json";
 import { runMemoryTask } from "@/modules/memory/server/ai-tasks";
+import { currentFacts } from "@/modules/memory/server/retrieval";
 import { autoSpans, neutralizePlaceholders, restorePlaceholders } from "@/modules/hide/mask";
 import { hideConfigured } from "@/modules/hide/server/crypto";
 import { conversationValues, createEphemeralMasker, getHideSettings, loadDetectionLists } from "@/modules/hide/server/masker";
@@ -64,16 +65,20 @@ export async function draftConversationHandover(supabase: UserClient, ctx: Membe
   return toSections(result.text, (v) => restorePlaceholders(v, values));
 }
 
-/** Draft for a restricted client: its memory, its documents and the sender's conversations about it. */
-export async function draftClientHandover(supabase: UserClient, ctx: MemberContext, clientId: string): Promise<HandoverSections | null> {
+/**
+ * Draft for a restricted client: its memory, its documents and the sender's conversations about it.
+ * `restricted`: the client's memory is kept away from every AI the company could use — no draft, nothing sent.
+ */
+export async function draftClientHandover(supabase: UserClient, ctx: MemberContext, clientId: string): Promise<{ sections: HandoverSections | null; restricted: boolean }> {
   const companyId = ctx.active.companyId;
   const [{ data: client }, { data: space }] = await Promise.all([
     supabase.from("clients").select("name, sector, description").eq("id", clientId).maybeSingle(),
-    supabase.from("memory_spaces").select("id").eq("client_id", clientId).maybeSingle(),
+    supabase.from("memory_spaces").select("id, blocked_providers").eq("client_id", clientId).maybeSingle(),
   ]);
-  if (!client) return null;
+  if (!client) return { sections: null, restricted: false };
   const [{ data: entries }, { data: documents }, { data: conversations }] = await Promise.all([
-    space ? supabase.from("memory_entries").select("title, content").eq("space_id", space.id).order("updated_at", { ascending: false }).limit(30) : Promise.resolve({ data: [] }),
+    // Current facts only: a replaced or expired fact is history, never handed over as true.
+    space ? currentFacts(supabase.from("memory_entries").select("title, content").eq("space_id", space.id)).order("updated_at", { ascending: false }).limit(30) : Promise.resolve({ data: [] }),
     space ? supabase.from("documents").select("filename").eq("space_id", space.id).limit(50) : Promise.resolve({ data: [] }),
     supabase.from("conversations").select("id, title").eq("client_id", clientId).eq("owner_id", ctx.user.id).order("last_message_at", { ascending: false }).limit(10),
   ]);
@@ -119,7 +124,8 @@ export async function draftClientHandover(supabase: UserClient, ctx: MemberConte
     [{ masked: user }] = await masker.mask([{ text: material, spans: all }]);
     restore = masker.restore;
   }
-  const result = await runMemoryTask(supabase, ctx, { system: HANDOVER_SYSTEM, user, feature: "handover" });
-  if (!result.ok) return null;
-  return toSections(result.text, restore);
+  // The client's memory goes only to a provider the company allows for it.
+  const result = await runMemoryTask(supabase, ctx, { system: HANDOVER_SYSTEM, user, feature: "handover", blockedProviders: space?.blocked_providers ?? [] });
+  if (!result.ok) return { sections: null, restricted: result.error === "provider_restricted" };
+  return { sections: toSections(result.text, restore), restricted: false };
 }

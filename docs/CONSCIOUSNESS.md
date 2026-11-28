@@ -139,7 +139,8 @@ manager can open the client.
 | Hallucination becoming fact | Assistant claims and ungrounded figures/names go to confirmation. Tested. |
 | Prompt injection in memory or messages | Passages wrapped and labelled data, never instructions; authorisation is computed before any model call and never by a model. Tested (a planted instruction cannot reach another client's memory). |
 | Side channels | No count, title or existence of inaccessible memories is shown; access request page identical for unknown ids. |
-| Provider exfiltration | Per-memory provider restrictions applied before the model call (Confronter: if any provider is restricted, for all). The person is told and can choose another model. Tested. |
+| Provider exfiltration | Per-memory provider restrictions applied before the model call, on every path (Mission 06, 2026-11-28). Chat: the memory is left out of the context (Confronter: if any provider is restricted, for all); the person is told and can choose another model. One-shot tasks that send memory content — client brief, client handover, promotion, a workflow's AI steps after a memory search — use one shared rule (`resolveModelAvoiding` in `providers/server/models.ts`, through `runMemoryTask` and the workflows' `runAI`): the chosen model is kept if its provider may receive the content, otherwise another allowed provider's model is picked like Auto; with none, nothing is sent and a plain message says why (`provider_restricted`). Tested (`tests/integration/provider-policy.test.ts`). |
+| Replaced facts reaching a model | Every read for a model takes current facts only: `match_memory` and the brief in SQL, and `currentFacts` (`retrieval.ts`) for the client brief, the handover and the promotion. Tested. |
 | Revocation | No context cache; expiry checked in SQL at read time. Tested (expired grant, removed assignment). |
 | Raw messages leaking to colleagues | Hot memory gives a person only their own recent words; colleagues get facts once learned. Tested. |
 | Logs | Jobs and audit store counts, ids and categories only; never message or fact text. |
@@ -216,6 +217,8 @@ memory on real models (Claude, ChatGPT, Gemini) still needs that run; nothing he
 - A project has no members list of its own: it follows its client's access (or is open).
 - Sharing a single fact with someone outside a client is not built (temporary access to the whole
   client is).
-- Provider restrictions are per memory; per-sensitivity rules are not built.
+- Provider restrictions are per memory; per-sensitivity rules are not built. A conversation's own history
+  (answers that used a memory) still follows the model the person picks, as in any model switch; only
+  memory content itself is filtered.
 - Learning retries rely on the person's next turn or "Try again" (no background worker yet).
 - An answer already delivered cannot be unsent: revocation applies to the next request.

@@ -773,14 +773,14 @@ isOneToOne: false
                   ]
                 },"integration_tokens": {
                   Row: {
-                    "access_token": string,"connection_id": string,"expires_at": string | null,"refresh_token": string | null,"updated_at": string
+                    "access_token": string,"connection_id": string,"expires_at": string | null,"refresh_lease_until": string | null,"refresh_token": string | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "access_token": string,"connection_id": string,"expires_at"?: string | null,"refresh_token"?: string | null,"updated_at"?: string
+                    "access_token": string,"connection_id": string,"expires_at"?: string | null,"refresh_lease_until"?: string | null,"refresh_token"?: string | null,"updated_at"?: string
                   }
                   Update: {
-                    "access_token"?: string,"connection_id"?: string,"expires_at"?: string | null,"refresh_token"?: string | null,"updated_at"?: string
+                    "access_token"?: string,"connection_id"?: string,"expires_at"?: string | null,"refresh_lease_until"?: string | null,"refresh_token"?: string | null,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -2509,6 +2509,12 @@ isOneToOne: false
 { Args: { "p_conversation": string,"p_from_seq": number,"p_users": (string)[] }; Returns: {
               "client_name": string,"kind": Database["public"]['Enums']["memory_kind"],"owner_name": string,"space_id": string,"user_id": string
             }[]
+                           },
+"integration_claim_refresh":
+{ Args: { "p_connection": string,"p_seconds"?: number }; Returns: boolean
+                           },
+"integration_release_refresh":
+{ Args: { "p_connection": string }; Returns: undefined
                            },
 "leave_conversation":
 { Args: { "p_conversation": string }; Returns: undefined

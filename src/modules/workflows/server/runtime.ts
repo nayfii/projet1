@@ -5,8 +5,9 @@ import type { UserClient } from "@/lib/supabase/server";
 import { createEphemeralMasker } from "@/modules/hide/server/masker";
 import { loadCompanyLists } from "@/modules/hide/server/store";
 import { indexEntry } from "@/modules/memory/server/indexer";
+import { blockedProvidersOf } from "@/modules/memory/server/retrieval";
 import { embeddingModelName, embeddingsAvailable, embedTexts, toVectorLiteral } from "@/modules/providers/server/embeddings";
-import { defaultChoice, getCompanyModels, resolveModel } from "@/modules/providers/server/models";
+import { defaultChoice, getCompanyModels, resolveModelAvoiding } from "@/modules/providers/server/models";
 import { getProvider } from "@/modules/providers/server/registry";
 import type { ChatUsage } from "@/modules/providers/types";
 import { computeCharge } from "@/modules/usage/credits";
@@ -23,7 +24,7 @@ import { recordUsage } from "@/modules/usage/server/record";
 export type Actor = { ctx: MemberContext; admin: ReturnType<typeof createAdminClient> };
 
 export class RunStop extends Error {
-  constructor(readonly code: "owner_inactive" | "quota_exceeded" | "no_model_available" | "provider_error" | "forbidden" | "not_found" | "timeout" | "invalid" | "interrupted" | "limit") {
+  constructor(readonly code: "owner_inactive" | "quota_exceeded" | "no_model_available" | "provider_restricted" | "provider_error" | "forbidden" | "not_found" | "timeout" | "invalid" | "interrupted" | "limit") {
     super(code);
   }
 }
@@ -50,8 +51,11 @@ export async function actorFor(companyId: string, userId: string): Promise<Actor
 /**
  * One AI step: the author's credits first, the company's allowed models, the text masked by Hide (the
  * model gets placeholders; the answer gets the real values back), usage recorded as "workflow".
+ * `blockedProviders`: providers kept away from memories this run has read ("Recherche dans
+ * Consciousness"): the model is chosen among the others (`resolveModelAvoiding`), or the step stops
+ * with "provider_restricted" and nothing is sent.
  */
-export async function runAI(actor: Actor, task: { system: string; user: string; model?: string | null }): Promise<string> {
+export async function runAI(actor: Actor, task: { system: string; user: string; model?: string | null; blockedProviders?: readonly string[] }): Promise<string> {
   const { ctx, admin } = actor;
   const { data: quotaRows } = await admin.rpc("workflow_quota_status", { p_company: ctx.active.companyId, p_user: ctx.user.id });
   const row = quotaRows?.[0];
@@ -60,8 +64,13 @@ export async function runAI(actor: Actor, task: { system: string; user: string; 
   if (state.state === "blocked") throw new RunStop("quota_exceeded");
 
   const models = await getCompanyModels(ctx.active.companyId, admin as unknown as UserClient);
-  const resolution = resolveModel(task.model || defaultChoice(models), models, { text: task.user.slice(0, 2000), imageCount: 0, attachmentChars: 0, historyTokens: Math.ceil(task.user.length / 3.5) });
-  if (!resolution.ok) throw new RunStop("no_model_available");
+  const resolution = resolveModelAvoiding(
+    task.model || defaultChoice(models),
+    models,
+    { text: task.user.slice(0, 2000), imageCount: 0, attachmentChars: 0, historyTokens: Math.ceil(task.user.length / 3.5) },
+    task.blockedProviders,
+  );
+  if (!resolution.ok) throw new RunStop(resolution.error === "provider_restricted" ? "provider_restricted" : "no_model_available");
   const model = resolution.model;
 
   const masker = createEphemeralMasker(await loadCompanyLists(ctx.active.companyId, new Set()));
@@ -105,12 +114,16 @@ export async function runAI(actor: Actor, task: { system: string; user: string; 
   return masker.restore(text);
 }
 
-/** "Recherche dans Consciousness": only the memories the author may read, as the chat would find them. */
-export async function searchMemory(actor: Actor, query: string, limit: number): Promise<{ title: string; content: string; date: string | null }[]> {
+/**
+ * "Recherche dans Consciousness": only the memories the author may read, as the chat would find them
+ * (current facts only: `match_memory` leaves replaced and expired ones out). `blockedProviders`: the
+ * providers the memories found are kept away from; the run's later AI steps avoid them.
+ */
+export async function searchMemory(actor: Actor, query: string, limit: number): Promise<{ passages: { title: string; content: string; date: string | null }[]; blockedProviders: string[] }> {
   const { ctx, admin } = actor;
   const { data: spaces } = await admin.rpc("workflow_member_spaces", { p_company: ctx.active.companyId, p_user: ctx.user.id, p_write: false });
   const ids = (spaces ?? []) as unknown as string[];
-  if (ids.length === 0 || !query.trim()) return [];
+  if (ids.length === 0 || !query.trim()) return { passages: [], blockedProviders: [] };
   let embedding: string | null = null;
   if (embeddingsAvailable()) {
     const started = Date.now();
@@ -138,7 +151,13 @@ export async function searchMemory(actor: Actor, query: string, limit: number): 
     }).catch(() => undefined);
   }
   const { data } = await admin.rpc("match_memory", { p_space_ids: ids, p_keywords: query.slice(0, 500), p_embedding: embedding ?? undefined, p_limit: limit, p_embedding_model: embedding ? embeddingModelName() : undefined });
-  return (data ?? []).map((r) => ({ title: r.title, content: r.content, date: r.source_date }));
+  const rows = (data ?? []).filter((r) => ids.includes(r.space_id));
+  const found = [...new Set(rows.map((r) => r.space_id))];
+  const { data: policies } = found.length ? await admin.from("memory_spaces").select("blocked_providers").in("id", found) : { data: [] };
+  return {
+    passages: rows.map((r) => ({ title: r.title, content: r.content, date: r.source_date })),
+    blockedProviders: blockedProvidersOf((policies ?? []).map((p) => ({ blockedProviders: p.blocked_providers ?? [] }))),
+  };
 }
 
 /** "Ajouter à la Conscience": only into a memory the author may write in; indexed like any entry. */

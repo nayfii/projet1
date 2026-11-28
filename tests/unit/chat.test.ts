@@ -4,6 +4,7 @@ import ExcelJS from "exceljs";
 import type { CatalogModel } from "@/modules/providers/catalog";
 import { modelDisplay } from "@/modules/providers/catalog";
 import { classifyTask, routeRequest } from "@/modules/providers/router";
+import { resolveModel, resolveModelAvoiding, type CompanyModels } from "@/modules/providers/server/models";
 import { normalizeProviderError } from "@/modules/providers/errors";
 import { buildChatContext, contextBudget, CHAT_CONTEXT_CAP } from "@/modules/conversations/context";
 import { buildSystemPrompt, CLARIFICATION_RULES } from "@/modules/conversations/system-prompt";
@@ -104,6 +105,49 @@ describe("Smart Router (Auto mode)", () => {
     const a = routeRequest(input("Analyse ce budget et propose un plan d'action"), CATALOGUE);
     const b = routeRequest(input("Analyse ce budget et propose un plan d'action"), CATALOGUE);
     expect(a).toEqual(b);
+  });
+});
+
+describe("provider policy of memories (resolveModelAvoiding, Mission 06 R1)", () => {
+  const company = (allowed = CATALOGUE, extra: Partial<CompanyModels> = {}): CompanyModels => ({
+    catalog: CATALOGUE,
+    allowed,
+    autoEnabled: true,
+    defaultModelId: null,
+    configured: new Set(["openai", "anthropic", "google"]),
+    ...extra,
+  });
+  const ask = input("Rédige une proposition commerciale pour un nouveau client");
+
+  it("nothing blocked: exactly the usual resolution", () => {
+    for (const choice of ["auto", "claude-sonnet-5-5", "gpt-6-luna", "unknown-model"]) expect(resolveModelAvoiding(choice, company(), ask, [])).toEqual(resolveModel(choice, company(), ask));
+  });
+
+  it("keeps an explicit choice whose provider may receive the content", () => {
+    expect(resolveModelAvoiding("gpt-6-luna", company(), ask, ["anthropic"])).toMatchObject({ ok: true, model: { id: "gpt-6-luna" }, routing: null });
+  });
+
+  it("replaces a blocked choice, explicit or Auto, by the best allowed model of another provider", () => {
+    for (const choice of ["claude-sonnet-5-5", "auto"]) {
+      const resolution = resolveModelAvoiding(choice, company(), ask, ["anthropic"]);
+      expect(resolution.ok && resolution.model.provider).not.toBe("anthropic");
+      expect(resolution.ok && resolution.routing).toBeTruthy();
+    }
+    // Only among the company's allowed and configured models.
+    const allowed = CATALOGUE.filter((m) => m.provider !== "openai");
+    expect(resolveModelAvoiding("claude-sonnet-5-5", company(allowed), ask, ["anthropic"])).toMatchObject({ ok: true, model: { provider: "google" } });
+    expect(resolveModelAvoiding("claude-sonnet-5-5", company(CATALOGUE, { configured: new Set(["anthropic", "openai"]) }), ask, ["anthropic"])).toMatchObject({ ok: true, model: { provider: "openai" } });
+  });
+
+  it("refuses when no allowed provider may receive it", () => {
+    const anthropicOnly = CATALOGUE.filter((m) => m.provider === "anthropic");
+    expect(resolveModelAvoiding("claude-sonnet-5-5", company(anthropicOnly), ask, ["anthropic"])).toEqual({ ok: false, error: "provider_restricted" });
+    expect(resolveModelAvoiding("auto", company(), ask, ["anthropic", "openai", "google"])).toEqual({ ok: false, error: "provider_restricted" });
+  });
+
+  it("a choice refused for another reason fails as before", () => {
+    expect(resolveModelAvoiding("unknown-model", company(), ask, ["anthropic"])).toEqual({ ok: false, error: "model_not_allowed" });
+    expect(resolveModelAvoiding("auto", company(CATALOGUE, { autoEnabled: false }), ask, ["anthropic"])).toEqual({ ok: false, error: "auto_disabled" });
   });
 });
 

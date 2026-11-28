@@ -24,6 +24,20 @@ export type MemorySpace = {
   blockedProviders: string[];
 };
 
+/**
+ * Current facts only: what retrieval and the client brief give a model (`match_memory` applies the same
+ * rule in SQL). A replaced fact (`superseded`) is history and an expired one is past: neither is sent to
+ * a model, whatever the feature (summary, handover, promotion, workflows).
+ */
+export function currentFacts<Q extends { eq(column: "status", value: "active"): Q; or(filters: string): Q }>(query: Q): Q {
+  return query.eq("status", "active").or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`);
+}
+
+/** The providers none of these memories may be sent to (the union of their company rules). */
+export function blockedProvidersOf(spaces: readonly { blockedProviders: readonly string[] }[]): string[] {
+  return [...new Set(spaces.flatMap((s) => s.blockedProviders))];
+}
+
 /** Memories the signed-in user can read (and write), checked in SQL with their session. */
 export async function myMemorySpaces(supabase: UserClient, companyId: string): Promise<MemorySpace[]> {
   const { data } = await supabase.rpc("my_memory_spaces", { p_company: companyId });

@@ -42,6 +42,8 @@ export async function checkConnectionAction(input: { connectionId: string }): Pr
   if (!id.success) return { ok: false, error: "validation" };
   const status = await checkConnection(ctx, id.data);
   if (status === "not_found") return { ok: false, error: "not_found" };
+  // The provider could not be reached in time: nothing is concluded, the connection keeps its status.
+  if (status === "unreachable") return { ok: false, error: "unknown" };
   revalidatePath("/integrations");
   return { ok: true, data: { status } };
 }

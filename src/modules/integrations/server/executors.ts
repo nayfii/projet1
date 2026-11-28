@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { extractDocument } from "@/modules/documents/server/extract";
+import { APP_TIMEOUT_MS, fetchWithTimeout } from "./http";
 
 /**
  * The capabilities of each connected app, against the providers' official APIs. Inputs are validated
@@ -16,14 +17,18 @@ export class ProviderCallError extends Error {
 
 type Call = (path: string, init?: RequestInit & { raw?: boolean }) => Promise<Response>;
 
-/** A fetch with the connection's token; HTTP errors become codes. */
+/** A fetch with the connection's token, bounded in time (`APP_TIMEOUT_MS`); HTTP errors become codes. */
 export function caller(base: string, accessToken: string, extraHeaders: Record<string, string> = {}): Call {
   return async (path, init = {}) => {
-    const res = await fetch(path.startsWith("http") ? path : `${base}${path}`, {
-      ...init,
-      headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json", ...extraHeaders, ...(init.headers as Record<string, string> | undefined) },
-      cache: "no-store",
-    });
+    const res = await fetchWithTimeout(
+      path.startsWith("http") ? path : `${base}${path}`,
+      {
+        ...init,
+        headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json", ...extraHeaders, ...(init.headers as Record<string, string> | undefined) },
+        cache: "no-store",
+      },
+      APP_TIMEOUT_MS,
+    );
     if (res.status === 401) throw new ProviderCallError("unauthorized");
     if (res.status === 403) throw new ProviderCallError("forbidden");
     if (res.status === 404) throw new ProviderCallError("not_found");

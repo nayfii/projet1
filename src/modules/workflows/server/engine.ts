@@ -159,7 +159,13 @@ export async function executeRun(runId: string): Promise<void> {
   }
   const follow: string[] = [];
   let count = 0;
-  const ctx = { admin, run, graph, actor, scope, previous, follow, started, workflowId: workflow.id };
+  // Providers kept away from the memories this run has read (and those of the run that started it):
+  // every later AI step avoids them. Rebuilt from the recorded steps when a run resumes.
+  const blockedProviders = new Set<string>(providerList((run.input as { __blocked_providers?: unknown }).__blocked_providers));
+  for (const s of previous.values()) {
+    if (graph.nodes.find((n) => n.id === s.node_id)?.type === "ai.memory") for (const p of providerList((s.output as { blocked_providers?: unknown } | null)?.blocked_providers)) blockedProviders.add(p);
+  }
+  const ctx = { admin, run, graph, actor, scope, previous, follow, started, workflowId: workflow.id, blockedProviders };
 
   try {
     const trigger = graph.nodes.find((n) => nodeDef(n.type)?.category === "trigger");
@@ -185,7 +191,12 @@ class NodeFailure extends Error {
   }
 }
 
-type Ctx = { admin: Admin; run: RunRow; graph: WfGraph; actor: Actor; scope: RunScope; previous: Map<string, StepRow>; follow: string[]; started: number; workflowId: string };
+type Ctx = { admin: Admin; run: RunRow; graph: WfGraph; actor: Actor; scope: RunScope; previous: Map<string, StepRow>; follow: string[]; started: number; workflowId: string; blockedProviders: Set<string> };
+
+/** A recorded list of provider ids (step output or chained run input); anything else reads as none. */
+function providerList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((p): p is string => typeof p === "string" && /^[a-z]{2,20}$/.test(p)) : [];
+}
 
 function successors(graph: WfGraph, nodeId: string, handle: string): WfNode[] {
   return graph.edges.filter((e) => e.source === nodeId && e.handle === handle).map((e) => graph.nodes.find((n) => n.id === e.target)).filter((n): n is WfNode => Boolean(n));
@@ -366,22 +377,24 @@ async function execute(ctx: Ctx, node: WfNode, scope: RunScope): Promise<unknown
   const c = node.config;
   const text = (key: string) => fillText(c[key], scope);
   const model = typeof c.model === "string" && c.model ? c.model : null;
+  // Every AI step: the chosen model, unless memories read by this run are kept away from its provider.
+  const ai = (system: string, user: string) => runAI(ctx.actor, { system, user, model, blockedProviders: [...ctx.blockedProviders] });
   switch (node.type) {
     case "ai.generate":
-      return { text: await runAI(ctx.actor, { system: AI_SYSTEM("generate", "Write only what is asked, ready to use, in the language of the request."), user: text("prompt"), model }) };
+      return { text: await ai(AI_SYSTEM("generate", "Write only what is asked, ready to use, in the language of the request."), text("prompt")) };
     case "ai.summarize": {
       const length = c.length === "long" ? "about 15 lines" : c.length === "medium" ? "about 6 lines" : "3 short bullet points";
-      return { text: await runAI(ctx.actor, { system: AI_SYSTEM("summarize", `Summarise the text in ${length}, in its language. Facts only.`), user: text("input"), model }) };
+      return { text: await ai(AI_SYSTEM("summarize", `Summarise the text in ${length}, in its language. Facts only.`), text("input")) };
     }
     case "ai.classify": {
       const labels = listOf(c.labels);
-      const answer = await runAI(ctx.actor, { system: AI_SYSTEM("classify", `Answer with exactly one of these labels and nothing else: ${labels.join(" | ")}`), user: text("input"), model });
+      const answer = await ai(AI_SYSTEM("classify", `Answer with exactly one of these labels and nothing else: ${labels.join(" | ")}`), text("input"));
       const label = labels.find((l) => answer.trim().toLowerCase() === l.toLowerCase()) ?? labels.find((l) => answer.toLowerCase().includes(l.toLowerCase())) ?? labels[0];
       return { label };
     }
     case "ai.extract": {
       const fields = listOf(c.fields);
-      const answer = await runAI(ctx.actor, { system: AI_SYSTEM("extract", `Return ONLY a JSON object with exactly these keys: ${fields.map((f) => JSON.stringify(f)).join(", ")}. Use null when the text does not say.`), user: text("input"), model });
+      const answer = await ai(AI_SYSTEM("extract", `Return ONLY a JSON object with exactly these keys: ${fields.map((f) => JSON.stringify(f)).join(", ")}. Use null when the text does not say.`), text("input"));
       let parsed: Record<string, unknown> = {};
       try {
         parsed = JSON.parse(/\{[\s\S]*\}/.exec(answer)?.[0] ?? "{}");
@@ -391,12 +404,14 @@ async function execute(ctx: Ctx, node: WfNode, scope: RunScope): Promise<unknown
       return Object.fromEntries(fields.map((f) => [f, parsed[f] ?? null]));
     }
     case "ai.decide": {
-      const answer = await runAI(ctx.actor, { system: AI_SYSTEM("decide", 'Answer the question about the text with "yes" or "no" on the first line, then one short sentence of reason.'), user: `Question: ${text("question")}\n\nText:\n${text("input")}`, model });
+      const answer = await ai(AI_SYSTEM("decide", 'Answer the question about the text with "yes" or "no" on the first line, then one short sentence of reason.'), `Question: ${text("question")}\n\nText:\n${text("input")}`);
       return { answer: /^\s*(yes|oui)\b/i.test(answer), reason: answer.split("\n").slice(1).join(" ").trim().slice(0, 300) };
     }
     case "ai.memory": {
-      const passages = await searchMemory(ctx.actor, text("query"), Math.min(Number(c.limit ?? 5), 10));
-      return { passages, text: passages.map((p) => `${p.title}: ${p.content}`).join("\n\n"), count: passages.length };
+      const { passages, blockedProviders } = await searchMemory(ctx.actor, text("query"), Math.min(Number(c.limit ?? 5), 10));
+      for (const p of blockedProviders) ctx.blockedProviders.add(p);
+      // The providers are kept with the step (ids only), so a resumed run still avoids them.
+      return { passages, text: passages.map((p) => `${p.title}: ${p.content}`).join("\n\n"), count: passages.length, ...(blockedProviders.length ? { blocked_providers: blockedProviders } : {}) };
     }
     case "app.search_email": {
       const items = (await callApp(ctx, node, { query: text("query"), limit: Number(c.limit ?? 10) })) as { subject?: string; from?: string; snippet?: string }[];
@@ -471,7 +486,8 @@ async function execute(ctx: Ctx, node: WfNode, scope: RunScope): Promise<unknown
         mode: "live",
         trigger: "workflow",
         triggeredBy: ctx.actor.ctx.user.id,
-        input: { data: text("input"), from_run: ctx.run.id, __depth: depth + 1 },
+        // The data may hold memory this run read: the started run keeps it away from the same providers.
+        input: { data: text("input"), from_run: ctx.run.id, __depth: depth + 1, ...(ctx.blockedProviders.size ? { __blocked_providers: [...ctx.blockedProviders] } : {}) },
         idempotencyKey: `from:${ctx.run.id}:${node.id}`,
         versionId: target.active_version_id,
       });

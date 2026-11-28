@@ -1,35 +1,46 @@
 import "server-only";
 import type { MemberContext } from "@/lib/auth/guards";
 import type { UserClient } from "@/lib/supabase/server";
-import { defaultChoice, getCompanyModels, resolveModel } from "@/modules/providers/server/models";
+import { defaultChoice, getCompanyModels, resolveModelAvoiding } from "@/modules/providers/server/models";
 import { getProvider } from "@/modules/providers/server/registry";
 import type { ChatUsage } from "@/modules/providers/types";
 import { computeCharge } from "@/modules/usage/credits";
 import { getMyQuota } from "@/modules/usage/server/quota";
 import { recordUsage } from "@/modules/usage/server/record";
 
-export type MemoryTaskError = "quota_exceeded" | "no_model_available" | "provider_error";
+/** `provider_restricted`: the content belongs to memories kept away from every model the company could use. */
+export type MemoryTaskError = "quota_exceeded" | "no_model_available" | "provider_error" | "provider_restricted";
 
 /**
  * One background AI request for memory features (suggestions, promotions). Same rules as chat:
  * company-allowed models, quota checked first, real token counts logged as usage ("memory").
+ *
+ * `blockedProviders`: the providers that must not receive this content — the union of
+ * `blocked_providers` of every memory whose content is in `user` (docs/CONSCIOUSNESS.md §6). The model
+ * is then chosen among the others (`resolveModelAvoiding`), or nothing is sent.
  */
 export async function runMemoryTask(
   supabase: UserClient,
   ctx: MemberContext,
-  task: { system: string; user: string; modelChoice?: string; feature?: "memory" | "handover" | "agent" | "client_summary" | "title" | "dictation" | "workflow" },
+  task: {
+    system: string;
+    user: string;
+    modelChoice?: string;
+    feature?: "memory" | "handover" | "agent" | "client_summary" | "title" | "dictation" | "workflow";
+    blockedProviders?: readonly string[];
+  },
 ): Promise<{ ok: true; text: string } | { ok: false; error: MemoryTaskError }> {
   const quota = await getMyQuota(ctx.active.companyId);
   if (!quota || quota.state.state === "blocked") return { ok: false, error: "quota_exceeded" };
 
   const models = await getCompanyModels(ctx.active.companyId);
-  const resolution = resolveModel(task.modelChoice ?? defaultChoice(models), models, {
-    text: task.user.slice(0, 2000),
-    imageCount: 0,
-    attachmentChars: 0,
-    historyTokens: Math.ceil(task.user.length / 3.5),
-  });
-  if (!resolution.ok) return { ok: false, error: "no_model_available" };
+  const resolution = resolveModelAvoiding(
+    task.modelChoice ?? defaultChoice(models),
+    models,
+    { text: task.user.slice(0, 2000), imageCount: 0, attachmentChars: 0, historyTokens: Math.ceil(task.user.length / 3.5) },
+    task.blockedProviders,
+  );
+  if (!resolution.ok) return { ok: false, error: resolution.error === "provider_restricted" ? "provider_restricted" : "no_model_available" };
   const model = resolution.model;
 
   const started = Date.now();

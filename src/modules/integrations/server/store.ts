@@ -84,6 +84,7 @@ export async function saveConnection(input: { companyId: string; ownerId: string
   return id;
 }
 
+/** Saves a connection's tokens; a refresh lease held on them ends here (the new tokens are out). */
 export async function saveTokens(connectionId: string, tokens: { accessToken: string; refreshToken: string | null; expiresAt: string | null }) {
   const { error } = await createAdminClient()
     .from("integration_tokens")
@@ -93,8 +94,21 @@ export async function saveTokens(connectionId: string, tokens: { accessToken: st
       refresh_token: tokens.refreshToken ? sealToken(tokens.refreshToken) : null,
       expires_at: tokens.expiresAt,
       updated_at: new Date().toISOString(),
+      refresh_lease_until: null,
     });
   if (error) throw error;
+}
+
+/** Takes the connection's refresh lease (one refresh at a time); false when someone else holds it. */
+export async function claimRefresh(connectionId: string, seconds: number): Promise<boolean> {
+  const { data, error } = await createAdminClient().rpc("integration_claim_refresh", { p_connection: connectionId, p_seconds: seconds });
+  if (error) throw error;
+  return data === true;
+}
+
+/** Gives the lease back after a refresh that did not save new tokens. */
+export async function releaseRefresh(connectionId: string) {
+  await createAdminClient().rpc("integration_release_refresh", { p_connection: connectionId });
 }
 
 export async function loadConnection(connectionId: string): Promise<ConnectionRow | null> {
@@ -112,8 +126,9 @@ export async function loadTokens(connectionId: string): Promise<{ accessToken: s
   return { accessToken: openToken(data.access_token), refreshToken: data.refresh_token ? openToken(data.refresh_token) : null, expiresAt: data.expires_at };
 }
 
+/** A revoked connection stays revoked (a call finishing after the revocation cannot bring it back). */
 export async function setStatus(connectionId: string, status: "active" | "expired" | "error", error: string | null = null) {
-  await createAdminClient().from("integration_connections").update({ status, last_error: error }).eq("id", connectionId);
+  await createAdminClient().from("integration_connections").update({ status, last_error: error }).eq("id", connectionId).neq("status", "revoked");
 }
 
 export async function markUsed(connectionId: string) {

@@ -15,17 +15,38 @@ vi.stubEnv("GOOGLE_OAUTH_CLIENT_SECRET", "test-secret");
 vi.stubEnv("INTEGRATIONS_ENCRYPTION_KEY", "integration-test-key-0123456789-abcdef");
 vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://app.test");
 
-const state = vi.hoisted(() => ({ member: null as null | Record<string, unknown>, client: null as unknown, tokenCalls: 0, refreshFails: false }));
+const state = vi.hoisted(() => ({
+  member: null as null | Record<string, unknown>,
+  client: null as unknown,
+  tokenCalls: 0,
+  refreshFails: false,
+  // A provider that rotates refresh tokens (each works once, like Microsoft, Notion, Canva) and answers slowly.
+  rotate: false,
+  refreshCalls: 0,
+  usedRefresh: new Set<string>(),
+  // The token endpoint does not answer in time (our limit fires).
+  refreshTimesOut: false,
+  gmailTokens: [] as string[],
+}));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => state.client }));
 vi.mock("@/lib/auth/guards", () => ({ memberOrNull: async () => state.member }));
 
 const realFetch = globalThis.fetch;
-const google = (url: string, init?: RequestInit): Response | null => {
+const google = (url: string, init?: RequestInit): Response | Promise<Response> | null => {
   const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+  if (url.startsWith("https://gmail.googleapis.com/")) state.gmailTokens.push(String((init?.headers as Record<string, string> | undefined)?.Authorization ?? ""));
   if (url.startsWith("https://oauth2.googleapis.com/token")) {
     state.tokenCalls++;
     const body = new URLSearchParams(String(init?.body));
+    if (body.get("grant_type") === "refresh_token" && state.refreshTimesOut) return Promise.reject(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
+    if (body.get("grant_type") === "refresh_token" && state.rotate) {
+      const n = ++state.refreshCalls;
+      const used = body.get("refresh_token") ?? "";
+      if (state.usedRefresh.has(used)) return new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 });
+      state.usedRefresh.add(used);
+      return new Promise((resolve) => setTimeout(() => resolve(ok({ access_token: `at-rotated-${n}`, refresh_token: `rt-rotated-${n}`, expires_in: 3600 })), 300));
+    }
     if (body.get("grant_type") === "refresh_token") return state.refreshFails ? new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 }) : ok({ access_token: "at-google-2", expires_in: 3600 });
     return ok({ access_token: "at-google-secret", refresh_token: "rt-google-secret", expires_in: 3600, scope: "openid email https://www.googleapis.com/auth/gmail.readonly" });
   }
@@ -39,7 +60,8 @@ const google = (url: string, init?: RequestInit): Response | null => {
 
 const { GET: connect } = await import("@/app/api/integrations/[provider]/connect/route");
 const { GET: callback } = await import("@/app/api/integrations/[provider]/callback/route");
-const { runCapability } = await import("@/modules/integrations/server/access");
+const { checkConnection, runCapability } = await import("@/modules/integrations/server/access");
+const { loadTokens } = await import("@/modules/integrations/server/store");
 const { revokeConnectionAction, setProviderEnabledAction } = await import("@/modules/integrations/server/actions");
 
 let owner: TestUser, alice: TestUser, bob: TestUser, eve: TestUser, pat: TestUser;
@@ -73,7 +95,7 @@ let companyConnection: string;
 beforeAll(async () => {
   vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    return google(url, init) ?? realFetch(input, init);
+    return (await google(url, init)) ?? realFetch(input, init);
   });
   [owner, alice, bob, eve, pat] = await Promise.all([createUser("in-owner", "Owner"), createUser("in-alice", "Alice"), createUser("in-bob", "Bob"), createUser("in-eve", "Eve"), createUser("in-pat", "Pat")]);
   company = await createCompany(owner, "Lumen");
@@ -173,6 +195,49 @@ describe("who sees and uses a connection", () => {
     state.refreshFails = false;
     const [row] = await sql<{ status: string }>("select status from public.integration_connections where id = $1", [companyConnection]);
     expect(row.status).toBe("expired");
+  });
+});
+
+describe("token refresh (Mission 06 R8)", () => {
+  const statusOf = async (id: string) => (await sql<{ status: string }>("select status from public.integration_connections where id = $1", [id]))[0].status;
+  const leaseOf = async (id: string) => (await sql<{ lease: string | null }>("select refresh_lease_until::text as lease from public.integration_tokens where connection_id = $1", [id]))[0].lease;
+
+  it("two simultaneous calls with a rotating refresh token: one refresh, both succeed, the connection stays active", async () => {
+    await sql("update public.integration_tokens set expires_at = now() - interval '1 minute' where connection_id = $1", [aliceConnection]);
+    state.rotate = true;
+    state.refreshCalls = 0;
+    state.gmailTokens = [];
+    try {
+      const [a, b] = await Promise.all([
+        runCapability(ctxOf(alice), aliceConnection, "gmail.search", { query: "devis" }),
+        runCapability(ctxOf(alice), aliceConnection, "gmail.search", { query: "devis" }),
+      ]);
+      expect(a).toMatchObject({ ok: true });
+      expect(b).toMatchObject({ ok: true });
+      expect(state.refreshCalls).toBe(1);
+      // Both used the renewed token; the rotated refresh token is the one kept.
+      expect(new Set(state.gmailTokens)).toEqual(new Set(["Bearer at-rotated-1"]));
+      expect(await loadTokens(aliceConnection)).toMatchObject({ accessToken: "at-rotated-1", refreshToken: "rt-rotated-1" });
+      expect(await statusOf(aliceConnection)).toBe("active");
+      expect(await leaseOf(aliceConnection)).toBeNull();
+    } finally {
+      state.rotate = false;
+    }
+  });
+
+  it("a token endpoint that does not answer in time is a passing failure, never 'expired'; the lease is given back", async () => {
+    await sql("update public.integration_tokens set expires_at = now() - interval '1 minute' where connection_id = $1", [aliceConnection]);
+    state.refreshTimesOut = true;
+    try {
+      expect(await runCapability(ctxOf(alice), aliceConnection, "gmail.search", {})).toEqual({ ok: false, error: "provider_error" });
+      expect(await checkConnection(ctxOf(alice), aliceConnection)).toBe("unreachable");
+    } finally {
+      state.refreshTimesOut = false;
+    }
+    expect(await statusOf(aliceConnection)).toBe("active");
+    expect(await leaseOf(aliceConnection)).toBeNull();
+    // Once the provider answers again, the next call refreshes and works.
+    expect(await runCapability(ctxOf(alice), aliceConnection, "gmail.search", {})).toMatchObject({ ok: true });
   });
 });
 

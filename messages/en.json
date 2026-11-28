@@ -238,7 +238,9 @@
     "managerTitle": "Make {name} a manager",
     "managerDescription": "A manager gives the members of their team access to the restricted clients they follow. They never read their conversations.",
     "managerTeamHint": "The team they lead. Type a new name to create a team.",
-    "makeManagerConfirm": "Make manager"
+    "makeManagerConfirm": "Make manager",
+    "deactivateTitle": "Deactivate {name}'s access?",
+    "deactivateBody": "This person can no longer sign in or use Cendr, starting now. Their conversations stay closed; nobody reads them. It can be undone: “Reactivate access” in this same menu gives everything back."
   },
   "clients": {
     "title": "Clients",
@@ -305,7 +307,8 @@
     "summaryError": {
       "empty": "Nothing to summarise yet: add a note, a document or start a conversation.",
       "quota_exceeded": "This month's credits are used up: the summary will come back when the limit is raised.",
-      "unavailable": "The summary could not be prepared. Try again later."
+      "unavailable": "The summary could not be prepared. Try again later.",
+      "provider_restricted": "This client's memory is kept away from the AI models your company can use (company rule): nothing was sent. An administrator can change the rule or allow another model."
     },
     "myConversations": "My conversations",
     "sharedWithMe": "Shared with me",
@@ -502,7 +505,18 @@
       "check_requested": "asked for a check of the live version",
       "fix_requested": "asked Claude Code for a change",
       "fix_accepted": "accepted a change prepared by Claude Code",
-      "fix_rejected": "refused a change prepared by Claude Code"
+      "fix_rejected": "refused a change prepared by Claude Code",
+      "platform_admin_joined": "joined the Cendr team (access to our console)",
+      "platform_admin_invited": "invited someone to the Cendr team",
+      "platform_admin_invite_cancelled": "cancelled an invitation to the Cendr team",
+      "platform_admin_removed": "removed someone from the Cendr team",
+      "app_saved": "saved an app offered to every company",
+      "app_deleted": "deleted an app offered to every company",
+      "settings_signup": "{open, select, yes {opened sign-up to everyone} other {restricted sign-up to invitations}}",
+      "settings_apps": "changed the apps offered to every company",
+      "settings_web_search_rate": "set the price of web search",
+      "settings_avatar_rate": "set the price of 3D avatars",
+      "settings_image_rate": "set the price of images"
     },
     "filterCategory": "Type",
     "filterPerson": "Person",
@@ -721,7 +735,8 @@
     "openSignupOff": "Off: only the companies we invite can join.",
     "openSignupOn": "On: anyone signed in can create their company.",
     "companiesShown": "{shown} of {total} companies",
-    "showMoreCompanies": "Show more"
+    "showMoreCompanies": "Show more",
+    "auditFormerMember": "Former team member"
   },
   "system": {
     "notFoundCode": "404",
@@ -730,7 +745,8 @@
     "home": "Back to home",
     "errorTitle": "Something went wrong",
     "errorBody": "Please try again. If the problem persists, contact us.",
-    "retry": "Try again"
+    "retry": "Try again",
+    "connectionLost": "Connection lost, please try again."
   },
   "chat": {
     "newConversation": "New conversation",
@@ -913,7 +929,9 @@
     "downloadImage": "Download",
     "renameTitle": "Rename the conversation",
     "renameHint": "Double-click to rename",
-    "earlierMessages": "{count, plural, one {Show the earlier message} other {Show earlier messages (#)}}"
+    "earlierMessages": "{count, plural, one {Show the earlier message} other {Show earlier messages (#)}}",
+    "renameNotSaved": "The new name was not saved: the previous one is back.",
+    "changeNotSaved": "The change was not saved."
   },
   "quota": {
     "warningUser": "You have used {percent}% of your AI credits this month.",
@@ -990,7 +1008,8 @@
     "videoCredits": "{credits} video credits used",
     "videoRenders": "{renders, plural, =0 {No video asked} one {# video asked} other {# videos asked}} · {failed, plural, =0 {no failure} one {# failure (credits released)} other {# failures (credits released)}}",
     "videoHint": "Videos use their own quota, separate from AI credits (Administration → Quotas).",
-    "tokensNote": "Tokens counted by the providers: {input} sent, {output} received."
+    "tokensNote": "Tokens counted by the providers: {input} sent, {output} received.",
+    "activeUsersHintFormer": "out of {members} in the team, plus {former, plural, one {# person who no longer has access} other {# people who no longer have access}}"
   },
   "quotas": {
     "title": "Quotas",
@@ -1159,7 +1178,8 @@
       "provider_error": "The AI could not answer. Try again in a moment.",
       "forbidden": "You don't have access to this action.",
       "not_found": "Item not found.",
-      "no_target": "You cannot write to any memory linked to this conversation."
+      "no_target": "You cannot write to any memory linked to this conversation.",
+      "provider_restricted": "This memory is kept away from the AI models your company can use (company rule): nothing was sent. An administrator can change the rule or allow another model."
     },
     "byOn": "by {author}, on {date}",
     "editedBy": "edited by {editor} on {date}",
@@ -1426,6 +1446,7 @@
     "transferPreparing": "The AI is preparing the handover file…",
     "transferDone": "Transferred to {name}. You continue in your copy.",
     "transferDoneNoAi": "Transferred to {name}. The AI could not prepare the handover file: {name} can write it. You continue in your copy.",
+    "transferDoneRestricted": "Transferred to {name}. This client's memory is kept away from the AI models your company can use (company rule), so the AI did not prepare the handover file: {name} can write it.",
     "transferClient": "Transfer this client",
     "noRecipients": "No colleague can receive this transfer.",
     "handoverTitle": "Handover file",
@@ -1482,7 +1503,10 @@
     "copyBannerUnknown": "Conversation transferred on {date}. This is your private copy: you can continue it on your side.",
     "mentionsYou": "mentions you",
     "mentionedYou": "{name} mentioned you",
-    "albertHint": "Meetings: preparation, minutes"
+    "albertHint": "Meetings: preparation, minutes",
+    "noColleaguesHint": "All your colleagues are already in it, or the company has no other member yet. The owner or an administrator can invite colleagues (Administration → Employees).",
+    "noColleaguesRestricted": "Nobody else has access to the client “{client}”: this conversation is linked to it and the client is restricted.",
+    "noColleaguesRestrictedHint": "The company's owner, or an administrator or manager who manages client access, can give access to this client from its page (Manage access). The person can then be added here."
   },
   "confronter": {
     "title": "Confront",
@@ -1907,11 +1931,15 @@
     "videosHint": "MP4, MOV or WebM; at most {max} videos, 200 MB each. They stay on our servers: the AI only gets their name, length and size.",
     "videoTooBig": "The video \"{name}\" is larger than 200 MB.",
     "uploadingFiles": "Sending files… {done}/{total}",
-    "moreOptions": "{count, plural, one {# more option} other {# more options}}"
+    "moreOptions": "{count, plural, one {# more option} other {# more options}}",
+    "missingFields": "Fill in to run: {fields}"
   },
   "exports": {
     "defaultTitle": "Document",
-    "sheet": "Table {number}"
+    "sheet": "Table {number}",
+    "noTable": "There is no table to export in this answer.",
+    "failed": "The file could not be prepared. Please try again in a moment.",
+    "notDownloaded": "The file was not downloaded."
   },
   "render": {
     "previewLabel": "Animation preview",
@@ -2284,7 +2312,8 @@
     "checkedVersion": "Version checked: {version}",
     "checkStatus": {
       "passed": "All good",
-      "failed": "Problem found"
+      "failed": "Problem found",
+      "unchecked": "Not checked"
     },
     "screensOk": "{ok} of {total} screens OK",
     "role": {
@@ -2342,7 +2371,8 @@
       "unavailable": "GitHub does not answer. Try again in a moment.",
       "validation": "Invalid request.",
       "unknown": "Unexpected error."
-    }
+    },
+    "noScreens": "No screen was checked"
   },
   "platformHome": {
     "hello": "Hello {name}",
@@ -2387,7 +2417,8 @@
       "hostinger": "Domain",
       "workspace": "E-mail accounts",
       "gmail": "Mailbox"
-    }
+    },
+    "checkNone": "Last check: no screen was checked"
   },
   "apps": {
     "title": "Apps",
@@ -2429,7 +2460,8 @@
       "slides": "Create a presentation about ",
       "sheet": "Create a spreadsheet: "
     },
-    "chatHint": "Also from a conversation: type “/” for an app or to create a document, a presentation, a spreadsheet; “@Albert” prepares a meeting or writes its minutes."
+    "chatHint": "Also from a conversation: type “/” for an app or to create a document, a presentation, a spreadsheet; “@Albert” prepares a meeting or writes its minutes.",
+    "favoriteNotSaved": "Quick access was not saved."
   },
   "platformApps": {
     "title": "Apps",
@@ -3927,6 +3959,7 @@
       "quota_exceeded": "Credits used up for the author or the company.",
       "no_model_available": "No AI model available.",
       "provider_error": "The service did not answer (after two retries).",
+      "provider_restricted": "A memory read by this workflow is kept away from the AI models your company can use (company rule): nothing was sent.",
       "rate_limited": "The service limits requests.",
       "timeout": "The step took over a minute.",
       "interrupted": "An action was interrupted: it is not repeated so nothing is sent twice. Check, then run again.",

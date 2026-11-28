@@ -6,14 +6,16 @@ import { capability, isProviderId, PROVIDERS, scopesFor, type ProviderDef, type 
 import { oauthClientFor, oauthClients } from "./clients";
 import { integrationsConfigured } from "./crypto";
 import { caller, EXECUTORS, ProviderCallError } from "./executors";
-import { OAuthError, refreshTokens } from "./oauth";
-import { loadConnection, loadTokens, logIntegration, markUsed, readDisabledProviders, saveTokens, setStatus, type ConnectionRow } from "./store";
+import { fetchWithTimeout, isTimeout, TOKEN_TIMEOUT_MS } from "./http";
+import { OAuthError, refreshTokens, type OAuthClient } from "./oauth";
+import { claimRefresh, loadConnection, loadTokens, logIntegration, markUsed, readDisabledProviders, releaseRefresh, saveTokens, setStatus, type ConnectionRow } from "./store";
 
 /**
  * Who may connect, see and use what, and the one door every use goes through (`runCapability`):
  * the connection belongs to the person's company, is theirs (personal) or the company's, is active,
  * its provider is allowed by the company, and the capability's app was granted. Tokens are refreshed
- * here; a refused refresh marks the connection "expired" (reconnect).
+ * here, one refresh at a time (`refreshOnce`); only a refusal by the provider marks the connection
+ * "expired" (reconnect) — a timeout or a refresh still running elsewhere never does.
  */
 
 /** Owner, or an Admin with the "models" scope (AI and tools settings): company connections and governance. */
@@ -71,10 +73,7 @@ export async function runCapability(ctx: MemberContext, connectionId: string, ca
   let tokens = await loadTokens(row.id);
   if (!tokens) return { ok: false, error: "expired" };
   const refresh = async () => {
-    if (!tokens?.refreshToken) throw new OAuthError("refresh_failed");
-    const next = await refreshTokens(provider, client, tokens.refreshToken, scopesFor(provider, row.apps));
-    await saveTokens(row.id, next);
-    tokens = { accessToken: next.accessToken, refreshToken: next.refreshToken, expiresAt: next.expiresAt };
+    tokens = await refreshOnce(row, provider, client, tokens!);
   };
   const started = performance.now();
   const done = (outcome: string) =>
@@ -106,8 +105,61 @@ export async function runCapability(ctx: MemberContext, connectionId: string, ca
       return { ok: false, error: error.code === "unauthorized" ? "expired" : error.code === "not_found" ? "not_found" : error.code };
     }
     if (error instanceof Error && error.name === "ZodError") return { ok: false, error: "validation" };
-    done("provider_error");
+    // Too slow (our limit) or a refresh still running elsewhere: a passing failure, the connection stays as is.
+    done(isTimeout(error) ? "timeout" : error instanceof RefreshBusy ? "refresh_busy" : "provider_error");
     return { ok: false, error: "provider_error" };
+  }
+}
+
+type Tokens = NonNullable<Awaited<ReturnType<typeof loadTokens>>>;
+
+/** A refresh held by another request did not finish in time (it may still succeed): try again later. */
+class RefreshBusy extends Error {
+  constructor() {
+    super("refresh_busy");
+  }
+}
+
+/** Longer than a token request may take (TOKEN_TIMEOUT_MS), so a lease is not lost mid-refresh. */
+const REFRESH_LEASE_SECONDS = 30;
+/** How long a request waits for someone else's refresh before giving up (a passing error, not "expired"). */
+const REFRESH_WAIT_MS = TOKEN_TIMEOUT_MS + 5_000;
+const REFRESH_POLL_MS = 150;
+
+/**
+ * Renews a connection's tokens once, however many requests need it at the same moment (risk R8).
+ * Providers that rotate refresh tokens (Microsoft, Notion, Canva) accept each one only once: two
+ * simultaneous refreshes made the second fail and wrongly marked a working connection "expired". The
+ * request holding the lease (`integration_claim_refresh`) asks the provider and saves the new tokens
+ * (which ends the lease); the others wait and reuse them. Tokens already renewed since `used` was read
+ * are reused without asking the provider at all.
+ */
+export async function refreshOnce(row: ConnectionRow, provider: ProviderDef, client: OAuthClient, used: Tokens): Promise<Tokens> {
+  const deadline = Date.now() + REFRESH_WAIT_MS;
+  for (;;) {
+    const current = await loadTokens(row.id);
+    if (!current) throw new OAuthError("refresh_failed");
+    if (current.accessToken !== used.accessToken) return current;
+    if (await claimRefresh(row.id, REFRESH_LEASE_SECONDS)) {
+      try {
+        // Read again under the lease: a refresh saved between the read above and the claim is reused.
+        const fresh = await loadTokens(row.id);
+        if (!fresh) throw new OAuthError("refresh_failed");
+        if (fresh.accessToken !== used.accessToken) {
+          await releaseRefresh(row.id);
+          return fresh;
+        }
+        if (!fresh.refreshToken) throw new OAuthError("refresh_failed");
+        const next = await refreshTokens(provider, client, fresh.refreshToken, scopesFor(provider, row.apps));
+        await saveTokens(row.id, next);
+        return { accessToken: next.accessToken, refreshToken: next.refreshToken, expiresAt: next.expiresAt };
+      } catch (error) {
+        await releaseRefresh(row.id).catch(() => undefined);
+        throw error;
+      }
+    }
+    if (Date.now() >= deadline) throw new RefreshBusy();
+    await new Promise((resolve) => setTimeout(resolve, REFRESH_POLL_MS));
   }
 }
 
@@ -119,8 +171,11 @@ const PING: Partial<Record<ProviderId, string>> = {
   canva: "https://api.canva.com/rest/v1/users/me",
 };
 
-/** "Vérifier": the token still works (refreshed if possible); otherwise the connection is marked expired. */
-export async function checkConnection(ctx: MemberContext, connectionId: string): Promise<"active" | "expired" | "not_found"> {
+/**
+ * "Vérifier": the token still works (refreshed if possible, one refresh at a time); a refusal marks the
+ * connection expired. A provider that cannot be reached in time ("unreachable") leaves it as it was.
+ */
+export async function checkConnection(ctx: MemberContext, connectionId: string): Promise<"active" | "expired" | "not_found" | "unreachable"> {
   const found = await usableConnection(ctx, connectionId);
   if (!found || found.row.status === "revoked") return "not_found";
   const { row, provider } = found;
@@ -128,21 +183,19 @@ export async function checkConnection(ctx: MemberContext, connectionId: string):
   const tokens = await loadTokens(row.id);
   if (!client || !tokens) return "not_found";
   try {
-    let access = tokens.accessToken;
-    if (tokens.refreshToken) {
-      const next = await refreshTokens(provider, client, tokens.refreshToken, scopesFor(provider, row.apps));
-      await saveTokens(row.id, next);
-      access = next.accessToken;
-    }
+    const access = tokens.refreshToken ? (await refreshOnce(row, provider, client, tokens)).accessToken : tokens.accessToken;
     const url = PING[provider.id];
     if (url) {
-      const res = await fetch(url, { headers: { Authorization: `Bearer ${access}`, ...(EXECUTORS[provider.id]?.headers ?? {}) }, cache: "no-store" });
+      const res = await fetchWithTimeout(url, { headers: { Authorization: `Bearer ${access}`, ...(EXECUTORS[provider.id]?.headers ?? {}) }, cache: "no-store" }, TOKEN_TIMEOUT_MS);
       const body = provider.id === "slack" ? ((await res.json().catch(() => ({}))) as { ok?: boolean }) : null;
       if (!res.ok || body?.ok === false) throw new OAuthError("refresh_failed");
     }
     await setStatus(row.id, "active");
     return "active";
-  } catch {
+  } catch (error) {
+    // Only the provider's refusal means "reconnect"; a timeout, a network failure or a refresh still
+    // running elsewhere leaves the connection as it was.
+    if (!(error instanceof OAuthError)) return "unreachable";
     await setStatus(row.id, "expired", "token_refused");
     return "expired";
   }

@@ -3,6 +3,7 @@ import { PROVIDERS, scopesFor } from "@/modules/integrations/providers";
 import { authorizeUrl, codeChallenge, exchangeCode, refreshTokens } from "@/modules/integrations/server/oauth";
 import { caller, EXECUTORS, ProviderCallError, rawEmail } from "@/modules/integrations/server/executors";
 import { openToken, sealToken } from "@/modules/integrations/server/crypto";
+import { APP_TIMEOUT_MS, fetchWithTimeout, isTimeout, TOKEN_TIMEOUT_MS } from "@/modules/integrations/server/http";
 
 const client = { clientId: "client-123", clientSecret: "secret-456" };
 type Captured = { url: string; init: RequestInit };
@@ -152,5 +153,36 @@ describe("actions against the official APIs", () => {
     const page = await EXECUTORS.notion.run["notion.read"](caller(EXECUTORS.notion.base, "nt", EXECUTORS.notion.headers), { id: "p1" });
     expect(page).toEqual({ name: "Process qualité", text: "## Relecture\nDeux personnes relisent." });
     expect((calls[0].init.headers as Record<string, string>)["Notion-Version"]).toBe("2022-06-28");
+  });
+});
+
+describe("outbound calls are bounded in time (Mission 06 R8)", () => {
+  /** A provider that never answers: the request ends only when its signal aborts. */
+  function hangingFetch() {
+    const calls: Captured[] = [];
+    vi.stubGlobal("fetch", (url: string | URL, init: RequestInit = {}) => {
+      calls.push({ url: String(url), init });
+      return new Promise<Response>((_, reject) => init.signal?.addEventListener("abort", () => reject(init.signal!.reason)));
+    });
+    return calls;
+  }
+
+  it("gives up after the limit with a recognisable timeout, and keeps the caller's own signal", async () => {
+    hangingFetch();
+    const error = await fetchWithTimeout("https://api.example.test/slow", {}, 30).catch((e: unknown) => e);
+    expect(isTimeout(error)).toBe(true);
+    const own = new AbortController();
+    const cancelled = fetchWithTimeout("https://api.example.test/slow", { signal: own.signal }, 60_000).catch((e: unknown) => e);
+    own.abort();
+    expect(isTimeout(await cancelled)).toBe(false);
+  });
+
+  it("the token endpoint and every app call carry a time limit", async () => {
+    const calls = mockFetch(() => ({ access_token: "at-2", expires_in: 3600, messages: [] }));
+    await refreshTokens(PROVIDERS.google, client, "rt-1", []);
+    await caller("https://gmail.googleapis.com", "at-2")("/gmail/v1/users/me/messages");
+    expect(calls).toHaveLength(2);
+    for (const c of calls) expect(c.init.signal).toBeInstanceOf(AbortSignal);
+    expect(TOKEN_TIMEOUT_MS).toBeLessThan(APP_TIMEOUT_MS);
   });
 });

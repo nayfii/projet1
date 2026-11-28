@@ -8,7 +8,7 @@ import { toErrorCode, type ActionResult } from "@/lib/errors";
 import { parseModelJson } from "../json";
 import { PROMOTE_SYSTEM, runMemoryTask, SUGGEST_ENTRIES_SYSTEM, type MemoryTaskError } from "./ai-tasks";
 import { indexEntry } from "./indexer";
-import { myMemorySpaces } from "./retrieval";
+import { currentFacts, myMemorySpaces } from "./retrieval";
 import { PLACEHOLDER_PATTERN } from "@/modules/hide/categories";
 import { autoSpans, restorePlaceholders } from "@/modules/hide/mask";
 import { hideConfigured } from "@/modules/hide/server/crypto";
@@ -223,7 +223,8 @@ export async function proposePromotionAction(input: { entryId: string }): Promis
   const parsed = z.object({ entryId: z.uuid() }).safeParse(input);
   if (!parsed.success) return { ok: false, error: "not_found" };
   const supabase = await createClient();
-  const { data: entry } = await supabase.from("memory_entries").select("id, title, content, space_id").eq("id", parsed.data.entryId).maybeSingle();
+  // A replaced or expired fact is history: it is not generalised (nor sent to a model).
+  const { data: entry } = await currentFacts(supabase.from("memory_entries").select("id, title, content, space_id").eq("id", parsed.data.entryId)).maybeSingle();
   if (!entry) return { ok: false, error: "not_found" };
   const spaces = await myMemorySpaces(supabase, ctx.active.companyId);
   const source = spaces.find((s) => s.spaceId === entry.space_id);
@@ -238,7 +239,8 @@ export async function proposePromotionAction(input: { entryId: string }): Promis
     const masker = createEphemeralMasker(await loadDetectionLists(supabase, ctx));
     [{ masked: user }] = await masker.mask([{ text: note, spans: autoSpans(masker.detect(note), new Set(settings.autoCategories)) }]);
   }
-  const result = await runMemoryTask(supabase, ctx, { system: PROMOTE_SYSTEM, user });
+  // The note goes only to a provider the company allows for this client's memory.
+  const result = await runMemoryTask(supabase, ctx, { system: PROMOTE_SYSTEM, user, blockedProviders: source.blockedProviders });
   if (!result.ok) return { ok: false, error: result.error };
   const json = parseModelJson(result.text) as { general?: unknown; title?: unknown; content?: unknown } | null;
   const proposal = entrySchema.safeParse({ title: String(json?.title ?? "").slice(0, 200), content: String(json?.content ?? "") });

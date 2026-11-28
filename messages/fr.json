@@ -238,7 +238,9 @@
     "managerTitle": "Nommer {name} manager",
     "managerDescription": "Un manager donne aux membres de son équipe l'accès aux clients restreints qu'il suit. Il ne lit jamais leurs conversations.",
     "managerTeamHint": "L'équipe qu'il ou elle dirige. Tapez un nouveau nom pour créer une équipe.",
-    "makeManagerConfirm": "Nommer manager"
+    "makeManagerConfirm": "Nommer manager",
+    "deactivateTitle": "Désactiver l'accès de {name} ?",
+    "deactivateBody": "Cette personne ne pourra plus se connecter ni utiliser Cendr, dès maintenant. Ses conversations restent fermées, personne ne les lit. C'est réversible : « Réactiver l'accès » dans ce même menu lui rend tout."
   },
   "clients": {
     "title": "Clients",
@@ -305,7 +307,8 @@
     "summaryError": {
       "empty": "Rien à résumer pour l'instant : ajoutez une note, un document ou commencez une conversation.",
       "quota_exceeded": "Les crédits du mois sont épuisés : le résumé reviendra quand la limite sera relevée.",
-      "unavailable": "Le résumé n'a pas pu être préparé. Réessayez plus tard."
+      "unavailable": "Le résumé n'a pas pu être préparé. Réessayez plus tard.",
+      "provider_restricted": "La mémoire de ce client est tenue à l'écart des modèles d'IA de votre entreprise (règle de l'entreprise) : rien n'a été envoyé. Un administrateur peut changer la règle ou autoriser un autre modèle."
     },
     "myConversations": "Mes conversations",
     "sharedWithMe": "Partagées avec moi",
@@ -502,7 +505,18 @@
       "check_requested": "a demandé une vérification de la version en ligne",
       "fix_requested": "a demandé une modification à Claude Code",
       "fix_accepted": "a accepté une modification préparée par Claude Code",
-      "fix_rejected": "a refusé une modification préparée par Claude Code"
+      "fix_rejected": "a refusé une modification préparée par Claude Code",
+      "platform_admin_joined": "a rejoint l'équipe Cendr (accès à notre console)",
+      "platform_admin_invited": "a invité une personne dans l'équipe Cendr",
+      "platform_admin_invite_cancelled": "a annulé une invitation dans l'équipe Cendr",
+      "platform_admin_removed": "a retiré une personne de l'équipe Cendr",
+      "app_saved": "a enregistré une appli proposée à toutes les entreprises",
+      "app_deleted": "a supprimé une appli proposée à toutes les entreprises",
+      "settings_signup": "{open, select, yes {a ouvert l'inscription libre} other {a réservé l'inscription aux invitations}}",
+      "settings_apps": "a changé les applis proposées à toutes les entreprises",
+      "settings_web_search_rate": "a réglé le tarif de la recherche sur internet",
+      "settings_avatar_rate": "a réglé le tarif des avatars 3D",
+      "settings_image_rate": "a réglé le tarif des images"
     },
     "filterCategory": "Type",
     "filterPerson": "Personne",
@@ -721,7 +735,8 @@
     "openSignupOff": "Coupée : seules les entreprises que nous invitons peuvent entrer.",
     "openSignupOn": "Ouverte : toute personne connectée peut créer son entreprise.",
     "companiesShown": "{shown} sur {total} entreprises",
-    "showMoreCompanies": "Afficher plus"
+    "showMoreCompanies": "Afficher plus",
+    "auditFormerMember": "Ancien membre de l'équipe"
   },
   "system": {
     "notFoundCode": "404",
@@ -730,7 +745,8 @@
     "home": "Retour à l'accueil",
     "errorTitle": "Un problème est survenu",
     "errorBody": "Réessayez. Si le problème persiste, contactez-nous.",
-    "retry": "Réessayer"
+    "retry": "Réessayer",
+    "connectionLost": "Connexion perdue, réessayez."
   },
   "chat": {
     "newConversation": "Nouvelle conversation",
@@ -913,7 +929,9 @@
     "downloadImage": "Télécharger",
     "renameTitle": "Renommer la conversation",
     "renameHint": "Double-cliquez pour renommer",
-    "earlierMessages": "{count, plural, one {Afficher le message précédent} other {Afficher les messages précédents (#)}}"
+    "earlierMessages": "{count, plural, one {Afficher le message précédent} other {Afficher les messages précédents (#)}}",
+    "renameNotSaved": "Le nouveau nom n'a pas été enregistré : l'ancien est revenu.",
+    "changeNotSaved": "Le changement n'a pas été enregistré."
   },
   "quota": {
     "warningUser": "Vous avez utilisé {percent} % de vos crédits IA ce mois-ci.",
@@ -990,7 +1008,8 @@
     "videoCredits": "{credits} crédits vidéo utilisés",
     "videoRenders": "{renders, plural, =0 {Aucune vidéo demandée} one {# vidéo demandée} other {# vidéos demandées}} · {failed, plural, =0 {aucun échec} one {# échec (crédits rendus)} other {# échecs (crédits rendus)}}",
     "videoHint": "Les vidéos utilisent leur propre quota, séparé des crédits IA (Administration → Quotas).",
-    "tokensNote": "Jetons comptés par les fournisseurs : {input} envoyés, {output} reçus."
+    "tokensNote": "Jetons comptés par les fournisseurs : {input} envoyés, {output} reçus.",
+    "activeUsersHintFormer": "sur {members} dans l'équipe, plus {former, plural, one {# personne qui n'a plus accès} other {# personnes qui n'ont plus accès}}"
   },
   "quotas": {
     "title": "Quotas",
@@ -1159,7 +1178,8 @@
       "provider_error": "L'IA n'a pas pu répondre. Réessayez dans un instant.",
       "forbidden": "Vous n'avez pas accès à cette action.",
       "not_found": "Élément introuvable.",
-      "no_target": "Vous ne pouvez écrire dans aucune mémoire liée à cette conversation."
+      "no_target": "Vous ne pouvez écrire dans aucune mémoire liée à cette conversation.",
+      "provider_restricted": "Cette mémoire est tenue à l'écart des modèles d'IA de votre entreprise (règle de l'entreprise) : rien n'a été envoyé. Un administrateur peut changer la règle ou autoriser un autre modèle."
     },
     "byOn": "par {author}, le {date}",
     "editedBy": "modifié par {editor} le {date}",
@@ -1426,6 +1446,7 @@
     "transferPreparing": "L'IA prépare le dossier de passation…",
     "transferDone": "Transféré à {name}. Vous continuez dans votre copie.",
     "transferDoneNoAi": "Transféré à {name}. L'IA n'a pas pu préparer le dossier : {name} pourra le rédiger. Vous continuez dans votre copie.",
+    "transferDoneRestricted": "Transféré à {name}. La mémoire de ce client est tenue à l'écart des modèles d'IA de votre entreprise (règle de l'entreprise) : l'IA n'a pas préparé le dossier, {name} pourra le rédiger.",
     "transferClient": "Transférer ce client",
     "noRecipients": "Aucun collègue ne peut recevoir ce transfert.",
     "handoverTitle": "Dossier de passation",
@@ -1482,7 +1503,10 @@
     "copyBannerUnknown": "Conversation transférée le {date}. Ceci est votre copie, privée : vous pouvez la continuer de votre côté.",
     "mentionsYou": "vous mentionne",
     "mentionedYou": "{name} vous a mentionné(e)",
-    "albertHint": "Réunions : préparation, comptes rendus"
+    "albertHint": "Réunions : préparation, comptes rendus",
+    "noColleaguesHint": "Tous vos collègues y sont déjà, ou l'entreprise n'a pas encore d'autre membre. Le propriétaire ou un administrateur peut inviter des collègues (Administration → Employés).",
+    "noColleaguesRestricted": "Personne d'autre n'a accès au client « {client} » : cette conversation lui est rattachée et ce client est restreint.",
+    "noColleaguesRestrictedHint": "Le propriétaire de l'entreprise, ou un administrateur ou manager qui gère les accès aux clients, peut donner accès à ce client depuis sa page (Gérer les accès). La personne pourra ensuite être ajoutée ici."
   },
   "confronter": {
     "title": "Confronter",
@@ -1907,11 +1931,15 @@
     "videosHint": "MP4, MOV ou WebM ; {max} vidéos au plus, 200 Mo chacune. Elles restent sur nos serveurs : l'IA ne reçoit que leur nom, leur durée et leur taille.",
     "videoTooBig": "La vidéo « {name} » dépasse 200 Mo.",
     "uploadingFiles": "Envoi des fichiers… {done}/{total}",
-    "moreOptions": "{count, plural, one {# option de plus} other {# options de plus}}"
+    "moreOptions": "{count, plural, one {# option de plus} other {# options de plus}}",
+    "missingFields": "À remplir pour lancer : {fields}"
   },
   "exports": {
     "defaultTitle": "Document",
-    "sheet": "Tableau {number}"
+    "sheet": "Tableau {number}",
+    "noTable": "Aucun tableau à exporter dans cette réponse.",
+    "failed": "Le fichier n'a pas pu être préparé. Réessayez dans un instant.",
+    "notDownloaded": "Le fichier n'a pas été téléchargé."
   },
   "render": {
     "previewLabel": "Aperçu de l'animation",
@@ -2284,7 +2312,8 @@
     "checkedVersion": "Version vérifiée : {version}",
     "checkStatus": {
       "passed": "Tout est bon",
-      "failed": "Problème détecté"
+      "failed": "Problème détecté",
+      "unchecked": "Non vérifié"
     },
     "screensOk": "{ok} sur {total} écrans OK",
     "role": {
@@ -2342,7 +2371,8 @@
       "unavailable": "GitHub ne répond pas. Réessayez dans un instant.",
       "validation": "Demande invalide.",
       "unknown": "Erreur inattendue."
-    }
+    },
+    "noScreens": "Aucun écran n'a été vérifié"
   },
   "platformHome": {
     "hello": "Bonjour {name}",
@@ -2387,7 +2417,8 @@
       "hostinger": "Domaine",
       "workspace": "Comptes e-mail",
       "gmail": "Boîte mail"
-    }
+    },
+    "checkNone": "Dernière vérification : aucun écran vérifié"
   },
   "apps": {
     "title": "Applis",
@@ -2429,7 +2460,8 @@
       "slides": "Crée une présentation sur ",
       "sheet": "Crée un tableau : "
     },
-    "chatHint": "Aussi depuis une conversation : tapez « / » pour une appli ou pour créer un document, une présentation, un tableau ; « @Albert » prépare un rendez-vous ou rédige un compte rendu."
+    "chatHint": "Aussi depuis une conversation : tapez « / » pour une appli ou pour créer un document, une présentation, un tableau ; « @Albert » prépare un rendez-vous ou rédige un compte rendu.",
+    "favoriteNotSaved": "L'accès rapide n'a pas été enregistré."
   },
   "platformApps": {
     "title": "Applis",
@@ -3927,6 +3959,7 @@
       "quota_exceeded": "Crédits épuisés pour l'auteur ou l'entreprise.",
       "no_model_available": "Aucun modèle d'IA disponible.",
       "provider_error": "Le service n'a pas répondu (après deux nouvelles tentatives).",
+      "provider_restricted": "Une mémoire lue par ce workflow est tenue à l'écart des modèles d'IA de votre entreprise (règle de l'entreprise) : rien n'a été envoyé.",
       "rate_limited": "Le service limite les demandes.",
       "timeout": "L'étape a dépassé une minute.",
       "interrupted": "Une action a été interrompue : elle n'est pas relancée pour ne rien envoyer deux fois. Vérifiez puis relancez.",

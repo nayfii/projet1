@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import type { ProviderDef, ProviderId } from "../providers";
+import { fetchWithTimeout, TOKEN_TIMEOUT_MS } from "./http";
 
 /**
  * OAuth 2.0 with each provider's official endpoints: the authorize address (with PKCE where the
@@ -79,7 +80,7 @@ function tokenRequestInit(provider: ProviderDef, client: OAuthClient, params: Re
 
 async function tokenRequest(provider: ProviderDef, client: OAuthClient, params: Record<string, string>): Promise<Record<string, unknown>> {
   const { url, init } = tokenRequestInit(provider, client, params);
-  const res = await fetch(url, init);
+  const res = await fetchWithTimeout(url, init, TOKEN_TIMEOUT_MS);
   const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   // Slack answers 200 with ok:false; the others use HTTP errors.
   if (!res.ok || json.ok === false || typeof json.access_token !== "string") {
@@ -105,7 +106,7 @@ function readTokens(provider: ProviderDef, json: Record<string, unknown>, previo
 /** The connected account, to show which mailbox or workspace a connection is. */
 async function accountOf(provider: ProviderId, accessToken: string, json: Record<string, unknown>): Promise<TokenSet["account"]> {
   const get = async (url: string) => {
-    const res = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }, cache: "no-store" });
+    const res = await fetchWithTimeout(url, { headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }, cache: "no-store" }, TOKEN_TIMEOUT_MS);
     if (!res.ok) throw new OAuthError("account_failed");
     return (await res.json()) as Record<string, unknown>;
   };
@@ -162,24 +163,32 @@ export async function revokeTokens(provider: ProviderDef, client: OAuthClient, t
     let res: Response;
     switch (provider.id) {
       case "google":
-        res = await fetch(`${url}?token=${encodeURIComponent(token)}`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" } });
+        res = await fetchWithTimeout(`${url}?token=${encodeURIComponent(token)}`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" } }, TOKEN_TIMEOUT_MS);
         break;
       case "slack":
-        res = await fetch(url, { method: "POST", headers: { Authorization: `Bearer ${tokens.accessToken}` } });
+        res = await fetchWithTimeout(url, { method: "POST", headers: { Authorization: `Bearer ${tokens.accessToken}` } }, TOKEN_TIMEOUT_MS);
         break;
       case "notion":
-        res = await fetch(url, {
-          method: "POST",
-          headers: { Authorization: `Basic ${Buffer.from(`${client.clientId}:${client.clientSecret}`).toString("base64")}`, "Content-Type": "application/json", "Notion-Version": "2022-06-28" },
-          body: JSON.stringify({ token: tokens.accessToken }),
-        });
+        res = await fetchWithTimeout(
+          url,
+          {
+            method: "POST",
+            headers: { Authorization: `Basic ${Buffer.from(`${client.clientId}:${client.clientSecret}`).toString("base64")}`, "Content-Type": "application/json", "Notion-Version": "2022-06-28" },
+            body: JSON.stringify({ token: tokens.accessToken }),
+          },
+          TOKEN_TIMEOUT_MS,
+        );
         break;
       case "canva":
-        res = await fetch(url, {
-          method: "POST",
-          headers: { Authorization: `Basic ${Buffer.from(`${client.clientId}:${client.clientSecret}`).toString("base64")}`, "Content-Type": "application/x-www-form-urlencoded" },
-          body: new URLSearchParams({ token }).toString(),
-        });
+        res = await fetchWithTimeout(
+          url,
+          {
+            method: "POST",
+            headers: { Authorization: `Basic ${Buffer.from(`${client.clientId}:${client.clientSecret}`).toString("base64")}`, "Content-Type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({ token }).toString(),
+          },
+          TOKEN_TIMEOUT_MS,
+        );
         break;
       default:
         return false;
@@ -221,7 +230,7 @@ export async function probeClient(provider: ProviderDef, client: OAuthClient, re
   if (provider.oauth.pkce) params.code_verifier = newCodeVerifier();
   const { url, init } = tokenRequestInit(provider, client, params);
   try {
-    const res = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+    const res = await fetchWithTimeout(url, init, timeoutMs);
     return classifyProbe(res.status, await res.json().catch(() => null));
   } catch {
     return "unreachable";
