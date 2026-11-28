@@ -1,0 +1,138 @@
+# Master plan — the 30 missions (master protocol V2)
+
+Started 2026-11-28. The founder's programme to take Cendr from "looks finished" to "really works, tested, fast,
+secure". Permanent rules: CLAUDE.md §15. Inputs: docs/ARCHITECTURE.md (map, engines that exist, risks R1–R13),
+docs/FEATURE_MATRIX.md (352 requirements and their real state), docs/FUNCTIONAL_AUDIT.md (browser), 
+docs/PERFORMANCE_BASELINE.md (budgets), docs/DEPENDENCIES_AND_BLOCKERS.md (what the founder must provide).
+Mission numbers below are the founder's; docs/FEATURE_MATRIX.md used a provisional numbering, mapped at the end.
+
+**Every mission follows** inspect → understand → check existing (ARCHITECTURE §A3) → deduplicate → plan → risks →
+baseline → implement → review → test → fix → retest → performance → document → commit → update this file.
+**Common acceptance for all missions**: CLAUDE.md §15 definition of done; unit + integration green in CI; the
+affected e2e specs green locally; no regression beyond the budgets of docs/PERFORMANCE_BASELINE.md; FR/EN; no secret.
+**Common rollback**: each mission lands as small commits on the preview branch (Vercel preview, revert by commit);
+database changes are additive migrations only (`migrations-safety.test.ts`); production moves only by "Lancer".
+
+## Status board
+
+| # | Mission | Depends on | Status | Main inputs |
+|---|---|---|---|---|
+| 01 | Repository discovery | — | **Done 2026-11-28** | docs/ARCHITECTURE.md Part A |
+| 02 | Previous roadmap recovery | 01 | **Done 2026-11-28** | docs/FEATURE_MATRIX.md (352 rows) |
+| 03 | Functional reality audit | 01 | In progress | docs/FUNCTIONAL_AUDIT.md |
+| 04 | Architecture & performance review | 01 | Architecture done; performance in progress | ARCHITECTURE §A6, PERFORMANCE_BASELINE |
+| 05 | Development safety net | 01 | **Done 2026-11-28** (CI runs integration; e2e in CI planned in 29) | TEST_STRATEGY, HANDOFF, DEPENDENCIES |
+| 06 | Security foundations | 03–05 | Next | R1, R5, R8, SECURITY.md §4 |
+| 07 | Data architecture & lifecycle | 06 | Planned | R2, R3, matrix (retention, deletion, export) |
+| 08 | Cendr Intelligence Engine | 07 | Planned | R4, R10, A2.1 |
+| 09 | Model gateway | 08 | Planned | A3 Model Gateway |
+| 10 | Intelligent routing & token optimisation | 09 | Planned | R6, R7 |
+| 11 | Consciousness data model | 07 | Planned | CONSCIOUSNESS.md |
+| 12 | Consciousness write & maintenance | 11, 08 | Planned | matrix CON rows |
+| 13 | Consciousness retrieval & controls | 11, 12 | Planned | R1 |
+| 14 | Universal chat architecture | 08, 09 | Planned | R2, R10 |
+| 15 | Interactive response engine | 14 | Planned | matrix CHAT rows |
+| 16 | Artifacts & right panel | 14 | Planned | `artifacts/*` |
+| 17 | Multimodal & research | 14, 09 | Planned | DEPENDENCIES (search, sandbox) |
+| 18 | Universal integration framework | 06 | Planned | R8, `integrations/*` |
+| 19 | Priority integrations (P0) | 18 + OAuth apps | Blocked by OAuth apps | DEPENDENCIES #6 |
+| 20 | Integration marketplace | 18 | Partly done (Plugins page, our console setup) | INTEGRATIONS.md |
+| 21 | Workflow execution engine | 07, 18 | Planned | R3, R5 |
+| 22 | Workflow builder & copilot | 21 | Partly done (editor redone 2026-11-28) | WORKFLOWS.md |
+| 23 | Agent engine | 08, 18, 21 | Planned | matrix AGT rows |
+| 24 | Cendr Meeting capture | 07, 06 | Planned | dictation pipeline to reuse |
+| 25 | Cendr Meeting intelligence | 24, 12 | Planned | Meeting Minutes app to reuse |
+| 26 | Daily intelligence & home | 12, 18, 21 | Planned | home page, Studio overview patterns |
+| 27 | Design system & light mode | — | **Pulled forward** (no dependency, founder complaint) | CLAUDE.md §14, MOTION.md |
+| 28 | Performance, fluidity & cost | 04 | Continuous (gate in every mission) + dedicated pass | PERFORMANCE_BASELINE |
+| 29 | End-to-end & enterprise readiness | most | Planned | scenarios A–O |
+| 30 | Final reconciliation & release | all | Planned | founder's "Lancer" |
+
+**Order changes (documented)**: Mission 27 (light mode) is pulled forward — independent, small, explicitly
+requested. Mission 06 absorbs the high-severity security findings of the audit (R1, R5, R8) before any new
+feature. Mission 07 absorbs R2 (1,000-message truncation: a correctness bug) and R3 (no durable runner).
+
+## Missions
+
+### 06 — Security foundations
+- **Objective**: no leak between companies, clients, memories or providers by any route; secrets and tokens safe.
+- **Current state**: RLS everywhere, 74 `private.*` helpers, isolation tests in CI. Gaps: R1 provider exclusion (`blocked_providers`) enforced only in chat (client "En bref", handover, promotion, workflow memory search send memory to any model, incl. superseded facts); R5 workflows run with the service role with rights re-checked in TypeScript; R8 token refresh without a lock, outbound calls without timeouts; no per-user rate limit; CSP allows inline scripts; prompt-injection defences on fetched content; repository public.
+- **Plan**: (a) one shared "memory for a model" filter used by every path that sends memory to a model (provider policy + superseded facts) with tests per path; (b) workflow runtime: scoped client per run (or RPCs that take the actor) and a test that a missing company filter cannot leak; (c) refresh lock (row lock or advisory lock) + timeouts on outbound calls; (d) per-user rate limits on AI routes; (e) nonce-based CSP; (f) fetched content always wrapped as data in prompts.
+- **Acceptance**: integration tests proving each path refuses a blocked provider; workflow isolation test; concurrent-refresh test; rate-limit test; CSP without `unsafe-inline` on pages (styles excepted if needed). **Performance**: no added round trip on the chat's hot path beyond 1 query. **Rollback**: per commit.
+
+### 07 — Data architecture & lifecycle
+- **Objective**: data correct at any size, deferred work reliable, retention/deletion/export real.
+- **Current state**: R2 each turn reads the whole conversation (API cap 1,000 rows, oldest first → newest lost); R3 no durable runner (GitHub cron only from `main`, Vercel daily), documents stuck "processing", lazy retention; deletion of a memory entry leaves Source Proof copies; no account export/deletion; 19 legacy Studio tables unread.
+- **Plan**: bounded context read (latest N + summary, see 10) and pagination everywhere a list can exceed 1,000; one job runner (Vercel cron every minute on Pro, or Supabase `pg_cron` + `pg_net` calling our cron route) shared by workflows, memory jobs, retention, stuck-document recovery; deletion propagation (Source Proof, index, caches) with a test; data export and account deletion for a person and a company.
+- **Acceptance**: a 1,500-message conversation answers with its latest messages; a stuck document recovers; a deleted fact can no longer be retrieved or shown (scenario J). **Depends on founder**: Vercel Pro or pg_cron choice (DEPENDENCIES).
+
+### 08 — Cendr Intelligence Engine
+- **Objective**: one orchestration layer used by chat, agents, workflows, meetings — not a new LLM.
+- **Current state**: `prepareChatTurn` (~560 lines) + `runTurn`; the AI-call sequence copied 4× (chat, `runMemoryTask`, workflow `runAI`, Confronter); transcription, images and avatars outside the registry; timeouts differ.
+- **Plan**: extract (not rewrite) a single `callModel` (registry, Hide, usage, timeout, abort, errors) and make the 4 copies use it; split `prepareChatTurn` into named stages (auth/scope → intent → context → tools → model → execution → verification → usage → memory update) with timings logged (no content); deterministic rules first, light model only where needed.
+- **Acceptance**: same answers and tests as before; each stage's duration visible in the operations panel; agents and workflows call the same engine. **Performance**: time to first token not worse than baseline.
+
+### 09 — Model gateway
+- **Current state**: provider adapters, `ai_models` catalogue, prices; no observed latency, no failover, some calls bypass it.
+- **Plan**: capabilities and prices editable in our console (exists partly), observed latency and error rate per model from usage events, failover on provider outage (respecting the company's allowed models), every AI call through it.
+- **Acceptance**: a provider outage switches Auto to another allowed model with a visible note (scenario I).
+
+### 10 — Intelligent routing & token optimisation
+- **Current state**: rule-based router; no prompt caching (R7: per-turn passages in the system prompt break prefix caches); waits up to 2.5 s and 25–35 DB round trips before the first token (R6).
+- **Plan**: stable system prefix + per-turn context moved after the history; Anthropic cache breakpoints / OpenAI automatic caching; conversation summarisation beyond a window; parallel DB reads; tiered routing with escalation; token budgets per agent/workflow.
+- **Acceptance**: measured before/after on a fixed set: tokens in/out, cache hit rate, time to first token, cost per turn; quality unchanged on the eval set.
+
+### 11–13 — Consciousness (data model; write & maintenance; retrieval & controls)
+- **Current state**: personal/team/client/project/company scopes exist with RLS and tests; automatic learning feeds client memory only; no maintenance engine (re-embedding, consolidation, obsolescence), no rerank, deletion not propagated, measured only with a simulated index.
+- **Plan**: confidence, freshness, category and history on entries (additive columns); write engine extended to decisions/tasks/deadlines with contradiction flags (never silent overwrite); maintenance jobs on the runner of 07 (re-embed on model change, dedupe, retention); hybrid retrieval (lexical + vector) with a cheap rerank; "why was this used" in Source Proof; Control Center on the existing Conscience page.
+- **Acceptance**: benchmark with/without on real models once credit exists (blocked: OpenAI credit); non-leak tests per scope; scenario B and J.
+
+### 14 — Universal chat architecture
+- **Plan**: canonical message format independent of providers (exists in part: `conversations/context.ts`), bounded context (07), model switch keeps artifacts, tool results and attachments (scenario A); split `chat-view.tsx` into components without changing behaviour.
+### 15 — Interactive response engine
+- **Plan**: a registry of native components (quiz/QCM, flashcards, form, calculator/simulator, chart, timeline, comparison table) rendered from schema-validated structured output; sandboxed iframe for custom code only; loaded on demand.
+- **Acceptance**: scenario C (QCM from a PDF with answers recorded and a score).
+### 16 — Artifacts & right panel
+- **Current state**: artifacts open on the right, versions, edit by hand, new version by the AI.
+- **Plan**: edit-by-chat targets the open artifact; selection edit; undo/redo; diff between versions; export (exists for some types); link to client/project. **Acceptance**: scenario D.
+### 17 — Multimodal & research
+- **Plan**: provider web search (exists) → deep research mode; code execution in a hosted sandbox (dependency); text-to-speech; audio files for Meeting Minutes. Each limited by what keys exist.
+
+### 18 — Universal integration framework
+- **Current state**: one framework (`runCapability`), OAuth + PKCE, sealed tokens, our console setup; chat cannot use connections; three separate tool lists.
+- **Plan**: one tool registry (apps, integrations, workflow nodes share capability descriptors) with dynamic selection (only relevant tools sent to a model); chat tools for read/search capabilities with confirmation for writes; refresh lock (06).
+### 19 — Priority integrations (P0)
+- **Blocked** until the founder registers the OAuth apps (Google, Microsoft, Slack, Notion, Canva); then one real test per provider. Meet/Zoom follow Meeting (24).
+### 20 — Integration marketplace
+- **Current state**: Plugins page with statuses "Bientôt disponible"/connected/reconnect, our console setup. **Plan**: categories, permissions shown, last sync, admin approval state; catalogue entries beyond P0 shown "Bientôt" only.
+
+### 21 — Workflow execution engine
+- **Current state**: real engine (queue, lease, steps recorded, retries, timeouts, idempotency); clock not running in production (R3); service role (R5).
+- **Plan**: runner of 07; approval step (human-in-the-loop); parallel branches; budgets; per-step test with I/O (exists in test mode).
+### 22 — Workflow builder & copilot
+- **Current state**: editor redone 2026-11-28 (one panel, copilot docked, 9 bugs fixed). **Plan**: Guided mode (sentence → proposed workflow → missing connections → test → activate), cost estimate per run. **Acceptance**: scenario E.
+### 23 — Agent engine
+- **Plan**: agents = apps + tools + memory scope + budget + autonomy level (Observe/Recommend/Draft/Execute with approval/Execute) on the engine of 08 and the registry of 18; approval inbox. **Acceptance**: scenario H and L (loop stopped by budget).
+
+### 24–25 — Cendr Meeting
+- **Plan**: new top-level section reusing dictation's capture and transcription; in-person recording (start/pause/resume/end, visible indicator, recovery), import of audio/video/transcripts; then summary/decisions/tasks (reuse Meeting Minutes), meeting workspace with its chat linked to transcript passages, link to client/project, follow-up email draft; diarization via a provider (dependency), manual speaker correction; consent and retention rules. **Acceptance**: scenario F, then O.
+
+### 26 — Daily intelligence & home
+- **Plan**: keep the home's checklist and tiles; add Today (manual tasks + tasks from meetings/workflows/agents with their source), Attention Center (approvals, blocked workflows, expired connections), Continue Working; briefing from real sources only (calendar/mail once connected); snapshots computed in the background, never LLM calls on open. **Acceptance**: scenario G (needs integrations).
+
+### 27 — Design system & light mode (pulled forward)
+- **Objective**: in Clair, a light-grey background and whiter foreground surfaces, each nested level distinct (founder, master protocol Part XII), without touching Sombre.
+- **Plan**: redefine the Clair levels in `appearance.css` only (tokens), check every page in light and dark at desktop and phone widths, contrast AA; then axe checks and visual snapshots on key pages (TEST_STRATEGY gaps).
+- **Acceptance**: screenshots before/after; contrast measured; e2e green. **Performance**: CSS only.
+
+### 28 — Performance, fluidity & cost
+- Continuous gate in each mission + a dedicated pass on the top hotspots of PERFORMANCE_BASELINE (JS on the chat page, i18n payload R12, Stop-flag polling R11, time to first token R6), error tracking and correlation ids (dependency: an EU error tracker).
+
+### 29 — End-to-end & enterprise readiness
+- Scenarios A–O as e2e specs (with the fake provider) plus real-AI runs when keys exist; e2e in CI on demand/nightly; security review; compliance gaps documented (never claimed).
+### 30 — Final reconciliation & release
+- Compare FEATURE_MATRIX, this plan and the founder's protocol; no false status; release notes; founder presses "Lancer" (needs DEPENDENCIES items 1–7).
+
+## Provisional numbering in FEATURE_MATRIX.md → this plan
+Matrix 06→06, 07→07, 08→14, 09→09, 10→08, 11→10, 12→11/12, 13→13, 14→12/13, 15→13, 16→15, 17→17, 18→16,
+19→18/19, 20→20, 21→22, 22→21, 23→23, 24→24, 25→25, 26→26, 27→27, 28→28, 29→29, 30→30.
