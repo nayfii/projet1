@@ -1,0 +1,37 @@
+# External dependencies and blockers
+
+Last verified 2026-11-28. The one register of what Cendr needs from outside (services, accounts, keys,
+decisions), what it unlocks and what the founder has to do. Secrets go only in Vercel, GitHub secrets, Supabase
+settings or our console's Plugins page — never in the chat or the repository. Settings are documented in
+`.env.example` (checked by `tests/unit/env-example.test.ts`).
+
+## Needed now (blocks testing or launching what is already built)
+
+| # | Service / decision | Unlocks | Status | What the founder does | Settings |
+|---|---|---|---|---|---|
+| 1 | **OpenAI credit** | real chat answers with ChatGPT models, dictation (`gpt-4o-transcribe`), images, embeddings (default provider), avatar | key present, **no credit** ("quota exceeded") | add credit on platform.openai.com (billing) | `OPENAI_API_KEY` |
+| 2 | **Anthropic key** | Claude models for real | absent | create a key on console.anthropic.com, put it in Vercel | `ANTHROPIC_API_KEY` |
+| 3 | **Google AI (Gemini) key** | Gemini models for real | absent | create a key on aistudio.google.com, put it in Vercel | `GOOGLE_GENERATIVE_AI_API_KEY` |
+| 4 | **Database update of the production base** | Plugins setup (`integration_provider_apps`) and anything added since 2026-11-20 | migration ready, not applied | say "yes" to run the database workflow (additive only) | — |
+| 5 | **Settings in Vercel** | workflows' clock (`CRON_SECRET` + GitHub variable `APP_URL`), plugins (`INTEGRATIONS_ENCRYPTION_KEY`, our console generates it), exact site address | missing | paste them in Vercel → Settings → Environment variables | `CRON_SECRET`, `NEXT_PUBLIC_APP_URL`, `INTEGRATIONS_ENCRYPTION_KEY` |
+| 6 | **OAuth apps** for Google, Microsoft, Slack, Notion, Canva | Plugins for real (chat, workflows, imports) | none registered | follow our console → Plugins, provider by provider; Google and Canva review apps before public use | entered in our console (or the env fallbacks) |
+| 7 | **Supabase Pro (backups)** | daily backups and point-in-time restore | free plan: no backups | upgrade the project (paid) | — |
+| 8 | **E-mail sending (SMTP)** | invitations, support-access requests, alerts to customers | not configured | choose a sender (e.g. Resend, Postmark, Brevo) and give its SMTP settings | `SMTP_*` |
+| 9 | **Render worker hosting (EU)** | Motion Design and Video Editor for customers (shown "Bientôt" until then) | runs locally only | choose an EU container host (paid) | worker env (`SUPABASE_URL`, `SUPABASE_SECRET_KEY`) |
+| 10 | **Repository private** | protects the code (no secret found in history) | public | GitHub → Settings → Change visibility | — |
+| 11 | **Launch V1.1** (and refresh `main`) | production gets everything built since 2026-11-13 | production serves pre-V1.1 code | press "Lancer" in our console once 1–5 are done | `GITHUB_RELEASE_TOKEN` (exists?) |
+
+## Needed later (by mission, asked only when the mission starts)
+
+| Mission | Need | Options to compare when we get there |
+|---|---|---|
+| 17 Research | web search provider beyond the models' own tools | provider tools first (OpenAI/Anthropic/Gemini web search), then a search API |
+| 17 Code execution | an isolated sandbox for running generated code | hosted sandboxes (e.g. E2B, Vercel Sandbox) vs our worker; never in the main app |
+| 19 Integrations at scale | a managed integration layer for P1–P3 apps | keep our framework for P0; evaluate Nango / Composio / Pipedream / MCP servers for the long tail (cost, EU data, security) |
+| 24 Meetings online | joining Meet / Teams / Zoom calls | official APIs (transcripts after the call) first; a meeting-bot service (e.g. Recall.ai) only if needed, with consent rules |
+| 25 Speaker separation | diarization | a transcription model with diarization or a specialised service (EU processing to check) |
+| 28/61 Error tracking | front and back errors with correlation | Sentry (EU region) or equivalent — paid beyond the free tier |
+
+## Rules
+- Never simulate a missing service in production: the feature says "Bientôt" or explains what is missing.
+- Each new dependency: licence checked (MIT/Apache/BSD/ISC), version pinned and at least two weeks old, purpose written here.

@@ -1,0 +1,36 @@
+# Test strategy
+
+Last verified 2026-11-28 (Mission 05 of the master protocol V2). The one place that says which tests exist,
+where they run, what they prove and what is still missing. Rules: CLAUDE.md §9 (end-of-step routine), §14
+(motion definition of done), §15 (development protocol).
+
+## Layers in place
+
+| Layer | Where | Count (2026-11-28) | What it proves | Runs |
+|---|---|---|---|---|
+| Types | `pnpm typecheck` (Next typegen + tsc, worker tsc) | whole repo | API shapes, i18n keys used exist (next-intl typed keys) | CI on every push |
+| Lint | `pnpm lint` (ESLint 9, incl. a rule list of files allowed to use the service role) | whole repo | code rules, no service role outside allowed files | CI on every push |
+| Unit | `tests/unit` (Vitest, `pnpm test`) | 33 files, 441 tests | pure logic: Hide detection and masking, routing, dictation cleanup and segments, workflows editor/ops/history, integrations setup, motion helpers, env documented (`env-example.test.ts`), migrations destroy no data (`migrations-safety.test.ts`), logs carry no content (`log.test.ts`) | CI on every push |
+| Integration | `tests/integration` (Vitest against the local Supabase stack, `pnpm test:integration`) | 24 files, 319 tests | the database's rules for real: isolation between companies and clients, permission intersection in group conversations, our team's lack of content access, memory scopes, workflows rights and engine, integrations (OAuth simulated, sealed tokens, provider apps), operations, dictation route | **CI on every push since 2026-11-28** (job `database`); locally before each push |
+| End to end | `e2e/` (Playwright, Chromium, `AI_FAKE_PROVIDER=true`, local stack, production build, local render worker) | 31 spec files, 190 tests (180 run, 10 on demand) | real journeys in a browser, incl. the launch scenario's 15 steps (`launch.spec.ts`) and a real MP4 | locally before each release (not in CI: needs a build, the stack and the worker; ~11 min) |
+| On demand | `PERF_BASELINE=1`, `DESIGN_SHOTS=…`, `dictation-speed.spec.ts`, `consciousness-real.spec.ts`, `tests/smoke` (real provider calls) | — | measurements, captures, real-AI checks | by hand |
+| Dependencies | `pnpm audit --prod --audit-level high` | — | no high/critical advisory in production dependencies | CI on every push |
+
+## How to run everything locally
+See docs/HANDOFF.md ("Restore the local environment"). Then: `pnpm typecheck && pnpm lint && pnpm test && pnpm test:integration && pnpm build`, start the build with `AI_FAKE_PROVIDER=true CRON_SECRET=e2e-cron-secret PORT=3000 pnpm start`, start the render worker, and `PLAYWRIGHT_CHROMIUM_PATH=/opt/pw-browsers/chromium npx playwright test --trace off`.
+
+## Known test behaviours (do not "fix" by weakening a test)
+- React 19.2 may keep a hidden streamed copy of a page (`S:0`) for a moment: look inside `getByRole("main")`.
+- Magic links point to `NEXT_PUBLIC_APP_URL` (localhost:3000): a spec run against another port must reroute after sign-in (see `e2e/workflows.spec.ts`).
+- Faster pages expose races in tests (a note still on screen, a reload before a save finished): wait for the state, never add sleeps.
+
+## Gaps (planned in docs/MASTER_PLAN.md)
+| Gap | Why it matters | Plan |
+|---|---|---|
+| End to end in CI | regressions in journeys are caught only before a release | Mission 05/29: a nightly or on-demand workflow (build + stack + Playwright, worker optional) |
+| Performance regression gate | fluidity is non-negotiable (master protocol rule 3) | Mission 04/28: budgets in docs/PERFORMANCE_BASELINE.md, an on-demand spec comparing against them before each release |
+| Visual regression | design consistency light/dark | Mission 27: Playwright screenshots of key pages with a tolerance, on demand |
+| Accessibility | WCAG AA, keyboard, reduced motion | Mission 27: axe checks on key pages (needs a dev dependency, MIT) |
+| AI evaluations with real models | the fake provider proves plumbing, not quality | Missions 10–15: evaluation sets (Consciousness with/without already exists simulated in `consciousness-eval.test.ts`) once provider credit exists |
+| API contract tests | server actions and routes are typed but not contract-tested | add where an external caller exists (webhooks, cron, integrations callbacks) |
+| Real integrations | OAuth flows are simulated | Mission 19: one real test per provider once its app is registered |
