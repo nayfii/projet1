@@ -1858,7 +1858,7 @@
       },
       "meeting_minutes": {
         "name": "Meeting Minutes",
-        "description": "Notes, transcript or audio → minutes with decisions and action items.",
+        "description": "Notes or transcript → minutes with decisions and action items.",
         "fields": {
           "files": "Notes or transcript (file)",
           "notes": "Or paste your notes",

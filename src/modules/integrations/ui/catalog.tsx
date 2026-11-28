@@ -308,7 +308,7 @@ function DetailsDialog({
                   </Badge>
                   <span>
                     {t(`capability.${c.id.replace(".", "_")}` as "capability.gmail_search")}
-                    <span className="text-muted-foreground"> · {c.uses.map((u) => t(`use.${u}`)).join(", ")}</span>
+                    <span className="text-muted-foreground"> · {c.uses.filter((u) => u !== "chat").map((u) => t(`use.${u}`)).join(", ")}</span>
                   </span>
                 </li>
               ))}

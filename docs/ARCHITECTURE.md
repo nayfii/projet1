@@ -1,7 +1,359 @@
 # Architecture
 
-Status: **Steps 1–2 implemented** (identity, companies, roles, invitations, clients, audit, the three spaces; multi-model chat, Smart Router, usage, credits and quotas). Later sections describe the plan for Steps 3–10. Updated at the end of every step; §12–13 record what was actually built.
-Source of truth for product decisions: `CLAUDE.md`. Open questions live in `docs/STATUS.md`.
+**Last verified 2026-11-28** by reading the code of branch `preview/audit-securite-perf-visuel` (commit `fb03aca`): Mission 01 (repository discovery) and the architecture half of Mission 04 (architecture review).
+
+- **Part A (§A1–§A6)** is the system as it is today: map, request lifecycles, the shared engines that already exist (**§A3 is the anti-duplication reference**: extend what it lists, never build a second one), dependencies, environments, review.
+- **Part B (§1–§25)** is the design reference and the step-by-step implementation notes, kept for their detail and corrected where they had gone stale (marked *Corrected 2026-11-28*). Section numbers are unchanged because code and other documents cite them (e.g. `eslint.config.mjs` cites §5).
+- Product decisions: `CLAUDE.md` (§11–§15 win). Feature state: `docs/STATUS.md`. Tests: `docs/TEST_STRATEGY.md`. External services and blockers: `docs/DEPENDENCIES_AND_BLOCKERS.md`. Domain detail: `docs/CONSCIOUSNESS.md`, `WORKFLOWS.md`, `INTEGRATIONS.md`, `DICTATION.md`, `SECURITY.md`, `OBSERVABILITY.md`, `DEPLOY.md`, `DESIGN.md`, `MOTION.md`.
+
+---
+
+# Part A — The system as it is (2026-11-28)
+
+## A1. Map
+
+### A1.1 Top-level layout
+
+| Path | What it holds |
+|---|---|
+| `src/app/` | Next.js 16 App Router (React 19.3): 57 pages, 26 API route handlers, 5 area `loading.tsx` (§A1.3). Cache Components off; `experimental.staleTimes.dynamic = 30` |
+| `src/modules/` | 24 domain modules, ≈45,000 lines (§A1.2) |
+| `src/lib/`, `src/components/` | cross-cutting helpers, design system and shell (§A1.4) |
+| `src/proxy.ts` | Next 16 "middleware": refreshes the Supabase session (`getClaims`), sends signed-out visitors to `/login` (401 JSON on `/api/*`), real 404 for a conversation or client the person cannot open. Public prefixes: `/login`, `/forgot-password`, `/auth/`, `/invite/`, `/api/version`, `/api/health`, `/api/cron/`, `/api/workflows/hooks/`. **Not** the authorisation layer |
+| `src/i18n/`, `messages/` | next-intl without locale in the URL; `fr.json` / `en.json` (≈200 KB each, identical keys checked by a unit test) |
+| `supabase/` | 43 migrations (§A1.6), `config.toml` (local stack; `max_rows = 1000`, TOTP on, e-mail confirmation on), `seed.sql` (DEMO), `templates/` (bilingual auth e-mails). There is **no** `supabase/tests/` (pgTAP) folder: database rules are tested by Vitest integration tests |
+| `worker/` | render worker, its own `package.json`, `Dockerfile`, esbuild bundle (§A1.5) |
+| `tests/` | Vitest projects: `unit` (33 files), `integration` (24, against the local Supabase), `smoke` (2, real providers) |
+| `e2e/` | Playwright (35 files: launch scenario, every area, `perf.spec.ts`, `long-pages.spec.ts`, `dictation-speed.spec.ts`) |
+| `scripts/` | `copy-vendor.mjs` (GSAP, HyperFrames runtime, Inter → `.vendor/` before dev/build), `release/{bump,version}.mjs`, `verify/check.mjs` (live check with demo accounts), `supabase-production-config.mjs` |
+| `.github/workflows/` | 8 workflows (§A1.7) |
+| `.claude/skills/` | motion skills (licences in `docs/SKILLS.md`) |
+| `next.config.ts` | CSP (inline scripts still allowed) + HSTS, `serverExternalPackages: ["pdfkit"]`, `/scale/*` → `/studio/*` redirects, vendor files traced for `/api/render/vendor/[name]` |
+| `vercel.json` | region `fra1`; cron `GET /api/cron/workflows` daily at 06:00 UTC |
+| `release.json`, `CHANGELOG.md` | running version (v1.0, 2026-11-02), written only by the launch workflow |
+
+### A1.2 Modules (`src/modules/*`)
+
+There is **no `index.ts`** in any module: other modules and pages import files directly (566 cross-module imports). The real rule, followed everywhere: pure files (types, rules, parsers) and `ui/*` are importable from anywhere; `server/*` files are `server-only` and imported by server code only; service-role access only from the 15 lint-allowlisted files (§5).
+
+| Module | Responsibility | Main entry points | Tables owned | Called by |
+|---|---|---|---|---|
+| `identity` | Sign-in (password, e-mail link; Google hidden), two-step (TOTP), profile, locale, our team's bootstrap at sign-in | `server/actions.ts`, `password-actions.ts`, `two-step.ts`, `after-sign-in.ts` (service role); `/auth/*`, `(auth)/*` | `profiles` | auth pages, shell, organizations |
+| `organizations` | Companies, memberships, roles (Owner / Admin / Manager / Member), 10 admin scopes, teams, invitations, onboarding | `server/actions.ts`, `queries.ts`, `invitation-email.ts` (service role), `scopes.ts` | `companies`, `company_members`, `teams`, `invitations` | admin, onboarding, `lib/auth`, platform |
+| `clients` | Clients, open / restricted, assignments, archive and delete, client space "En bref", client mention detection | `server/actions.ts`, `queries.ts` (`getClientById`, cached), `summary.ts` (1 AI call), `purge-files.ts` (service role), `detect.ts` | `clients`, `client_assignments`, `client_summaries`, `client_access_requests` | member pages, admin, conversations, agents |
+| `conversations` | **Chat orchestration** (`prepareChatTurn` → `runTurn`), context builder, system prompt, NDJSON stream, answer persistence, automatic titles, search, the chat UI; also hosts shared AI-rendering UI (Markdown, charts, model picker, provider marks) used by 8 modules | `POST /api/chat`, `/api/chat/stop`, `/api/conversations/[id]/attachments`, `/api/attachments/[id]`, `/api/messages/[id]/export`; `server/chat-service.ts`, `assistant-writer.ts` (service role), `actions.ts`, `title-actions.ts`, `queries.ts`, `page-data.ts`; `context.ts`, `system-prompt.ts`, `ui/chat-view.tsx` (2,061 lines) | `conversations`, `conversation_participants`, `messages`, `conversation_attachments`, `message_sources` (written only by `assistant-writer.ts`) | member pages, API; agents, confronter, collaboration, render, exports, artifacts, clients, platform (UI reuse) |
+| `collaboration` | Group conversations, mentions, participant rights, history sharing, transfer = fork, Smart Handover, Who Can Help, real-time hooks | `server/actions.ts`, `handover.ts` (1 AI call), `fork.ts` (service role), `mentions.ts`, `rights.ts`, `ui/use-conversation-realtime.ts` | `handovers` | conversations, member pages |
+| `confronter` | Up to 3 models answer, critique each other, one synthesis | enters through `prepareChatTurn({ confront })`; `server/plan.ts`, `run.ts` (its own provider loop) | `messages.confrontation` (column) | conversations |
+| `memory` | Five memory levels (company, client, team, project, personal), permission categories, document ingestion and passages, retrieval, **Context Gateway**, **learning** (Cendr Consciousness), suggestions and promotion, Source Proof, Consciousness hub; also `runMemoryTask`, the generic one-shot AI task runner | `/api/memory/[spaceId]/documents`, `/api/documents/[id]/file`; `server/gateway.ts` (`buildMemoryContext`), `retrieval.ts`, `learning.ts`, `indexer.ts`, `ai-tasks.ts`, `actions.ts`, `consciousness-actions.ts`, `personal-actions.ts`, `project-actions.ts`, `permissions.ts`, `knowledge.ts`; rules in `learning.ts`, `chunking.ts`, `citations.ts` | `memory_spaces`, `memory_entries`, `memory_suggestions`, `memory_space_grants`, `permission_categories`, `permission_category_members`, `documents`, `document_chunks`, `personal_memory`, `memory_jobs`, `projects` | conversations (11 imports), workflows, knowledge-import, collaboration, confronter, clients, pages |
+| `documents` | File types, magic bytes, text extraction (PDF `unpdf`, DOCX `mammoth`, XLSX `exceljs`, text encodings) | `file-types.ts`, `server/extract.ts` | – | memory, conversations, integrations, knowledge-import, agents |
+| `knowledge-import` | Import from ChatGPT, Claude, Gemini, Perplexity exports and loose files with a privacy filter | `/api/knowledge-import/extract`; `server/actions.ts`; browser-side `archive.ts`, `adapters.ts`; `privacy.ts`, `analysis.ts` | `knowledge_imports`, `knowledge_import_items` | member pages |
+| `hide` | Sensitive-data detection on our server, placeholders, encrypted mapping vault, streaming restore | `/api/hide/detect`; `server/turn.ts` (`maskTurn`, `maskPassages`), `masker.ts` (conversation and ephemeral maskers, `conversationValues`), `store.ts` (service role), `crypto.ts`; pure `detect.ts`, `mask.ts` (`StreamRestorer`, `neutralizePlaceholders`), `detectors/*` | `company_hide_settings`, `hide_mappings`, `sensitive_terms` (+ `messages.masked_content`, `hide_*` columns) | conversations (8), memory, knowledge-import, collaboration, agents, clients, workflows, admin |
+| `providers` | Provider interface and adapters, model catalogue, company model rules, Smart Router, embeddings | `types.ts`, `server/registry.ts`, `ai-sdk-adapter.ts`, `adapters/{openai,anthropic,google,fake}.ts`, `server/models.ts` (`getCompanyModels`, `resolveModel`), `router.ts`, `server/catalog-store.ts` (service role), `server/embeddings.ts`, `errors.ts`, `tokens.ts` | `ai_models`, `company_ai_settings`, `company_allowed_models` | conversations, confronter, memory, workflows, platform, agents, usage, collaboration, avatars, images |
+| `usage` | Credits, quotas (80 % / 100 %), usage records, dashboards | `credits.ts` (`computeCharge`), `quota.ts`, `server/quota.ts` (`getMyQuota`), `server/record.ts` (`recordUsage`, `logBlockedRequest`, rates; service role) | `usage_events`, `member_quotas`, `credit_grants` | conversations, confronter, memory, workflows, render, platform, admin, API |
+| `agents` | Applis: 16 built-in agents (14 text, 2 video), team tools, "Turn into a tool", company adaptations, favourites, "@Albert" | `server/actions.ts` (`startRunAction`…), `queries.ts` (`resolveRunAgent`), `builtin-sync.ts` (service role), `builtins.ts`, `definitions.ts`, `named-assistants.ts` | `agents`, `company_agent_settings`, `app_favorites` | conversations, member pages, admin, platform |
+| `artifacts` | Documents, sheets, slides and code written by any model as fenced `artifact-<kind>` blocks, versions by id, workspace on the right, downloads | `parse.ts`, `ui/artifact-{workspace,panel,card}.tsx`, `/api/messages/[id]/artifacts/[index]` (reuses `exports`) | – (inside `messages`) | conversations |
+| `exports` | Markdown → blocks → Word, PDF, Excel, CSV | `blocks.ts`, `server/render.ts` | – | export, artifact and Studio routes |
+| `render` | Motion Design compositions, Video Editor plans, render requests, preview, rates | `server/actions.ts` (`enqueue_render_job`), `admin-actions.ts`, `composition.ts`, `edit-plan.ts`, `formats.ts`; `/api/render-jobs`, `/api/render-jobs/[id]/video`, `/api/conversations/[id]/videos`, `/api/render/vendor/[name]` | `render_jobs`, `render_rates` | conversations, agents, platform; the worker bundles its pure files |
+| `dictation` | Voice dictation: parts at pauses, transcription, cleanup | `/api/dictation`, `/api/dictation/clean`; `server/transcribe.ts` (AI SDK directly), `segments.ts`, `cleanup.ts`, `ui/dictation-button.tsx` | – (`company_ai_settings.dictation_enabled`, rates in `platform_settings`) | conversations, agents, platform |
+| `images` | Image requests in the chat (intent, ChatGPT image model) | `intent.ts`, `server/generate.ts` (AI SDK directly) | – | conversations |
+| `avatars` | Personal 3D avatars, assistants' marks | `/api/avatars/generate`, `/api/avatars/[userId]`; `server/generate.ts` (AI SDK directly), `store.ts` (service role) | `profiles.avatar_*` columns, bucket `avatars` | organizations, memory, conversations, onboarding |
+| `integrations` | Plugins: catalogue, OAuth 2.0 + PKCE, sealed tokens, the single door for actions, provider apps set up from our console | `/api/integrations/[provider]/connect`, `…/callback`; `server/access.ts` (`runCapability`), `oauth.ts`, `store.ts` (service role), `crypto.ts`, `executors.ts`, `provider-apps.ts`, `provider-app-actions.ts`; `providers.ts`, `setup.ts` | `integration_connections`, `integration_tokens`, `integration_oauth_states`, `integration_provider_apps`, `company_integration_settings` | workflows, member pages, platform, memory (file picker) |
+| `workflows` | AI workflows: graph, node catalogue, copilot, Play / Pause / versions, execution engine | `/api/cron/workflows`, `/api/workflows/hooks/[id]`; `server/engine.ts`, `runtime.ts`, `control.ts` (all service role), `actions.ts`, `copilot.ts`; `graph.ts`, `nodes.ts`, `ops.ts`, `templates.ts`, `ui/editor.tsx` | `workflows`, `workflow_versions`, `workflow_runs`, `workflow_run_steps` | member pages, API |
+| `audit` | Activity log categories, descriptions, queries | `categories.ts`, `describe.ts`, `server/queries.ts` | `audit_log` (written by triggers and RPCs) | admin, platform |
+| `platform` | Our console (Workspace): companies, plans, models and prices, health, operations, versions / preview / Debug (GitHub), team, apps, plugins, motion page | `server/actions.ts`, `app-actions.ts`, `release-actions.ts`, `github.ts`, `model-check.ts`, `operations.ts` (service role); `health.ts`, `margin.ts`, `releases.ts` | `plans`, `platform_settings`, `platform_admins`, `platform_admin_invites`, `platform_check_runs`, `platform_fix_requests`, `platform_heartbeats` | platform pages, `/api/health` |
+| `studio` | Our team's Studio: Overview, Tasks, Roadmap, Knowledge | `server/actions.ts`, `queries.ts`, `logic/*`, `ui/store.tsx`; `/api/studio/*` | `scale_categories`, `scale_tasks`, `scale_milestones`, `scale_documents`, `scale_task_documents`, `scale_milestone_documents`, `scale_document_visits` (+19 legacy `scale_*` tables no code reads, §A4.2) | studio pages |
+
+### A1.3 Route groups and guards
+
+| Group | Pages | Layout guard | Inside |
+|---|---|---|---|
+| `(auth)/` login, forgot-password, reset-password | 3 | none (public) | – |
+| `auth/` callback, confirm, signout, two-step | 1 page + handlers | public prefix | two-step needs a session |
+| `invite/[token]` | 1 | public; `getAppContext()` | acceptance RPC checks the signed-in e-mail |
+| `onboarding/` | 2 | none | `requireUser()` / `requireMember()` per page |
+| `(member)/` home, chat, clients, memory (+ import, documents), apps, integrations (Plugins), workflows, profile | 15 | `requireMember()` | server actions `memberOrNull()`; RLS on every read |
+| `admin/` | 11 | `requireCompanyAdmin()` | every page `requireScope(<scope>)` |
+| `platform/` (Workspace) | 17 | `requirePlatformAdmin()` (two-step passed: `aal2`) | actions `platformAdminOrNull()` |
+| `studio/` | 6 | `requirePlatformAdmin()` | actions `platformAdminOrNull()` |
+| `suspended/` | 1 | – | – |
+| `api/` | 26 handlers | proxy: 401 without a session, except `/api/version`, `/api/health`, `/api/cron/` (`CRON_SECRET`), `/api/workflows/hooks/` (per-workflow secret) | every handler `memberOrNull()` or `platformAdminOrNull()` first |
+
+`src/lib/auth/context.ts` `getAppContext` (React `cache`): claims, then profile + `my_memberships` + `platform_admins` in parallel; a person with a verified second factor and an `aal1` session gets `mfa_required` from the database (`private.check_request`, run before every PostgREST request) and is sent to `/auth/two-step`.
+
+### A1.4 `src/lib` and `src/components`
+
+| Path | Role |
+|---|---|
+| `lib/auth/{context,guards}.ts` | request context and the guards above |
+| `lib/supabase/server.ts`, `client.ts`, `admin.ts`, `database.types.ts` | user-JWT server client (default), browser client, service-role client (lint allowlist), generated types (`pnpm db:types`) |
+| `lib/env.ts`, `public-env.ts` | lazy zod-checked server settings and getters (keys, models, secrets); browser-safe values |
+| `lib/log.ts` | `logEvent`: one JSON line, keys that carry content dropped, strings cut at 120 characters |
+| `lib/errors.ts`, `safe-redirect.ts`, `version.ts`, `search.ts`, `utils.ts` | action results and DB error codes; same-origin redirects; `APP_VERSION`; accent-free matching for pickers; `cn()` |
+| `lib/motion.ts`, `lib/theme.ts`, `lib/ambient/` | motion tokens for motion/react; themes; Atmosphère background renderer and palettes |
+| `components/ui/` | 24 primitives on `radix-ui` (shadcn-style, hand-written): button, dialog, dropdown, select, sheet, tooltip, switch, checkbox, skeleton, page header and skeleton, empty state, coming-soon, meter, liquid glass (`glisse`)… |
+| `components/shell/` | `AppShell` (floating menu, account menu, `spaceSwitch` slot), hover pill, ambient background |
+| `components/motion/` | `AnimatedNumber` (NumberFlow), `Swap`, `Glide`, `MotionProvider` |
+| `components/appearance/`, `ambient/`, `brand/` | theme provider and settings, performance guard; the two Waylume WebGL scenes; logo |
+| `src/app/appearance.css`, `globals.css` | design and motion tokens (surfaces by level, CLAUDE.md §14), Tailwind 4 base |
+
+### A1.5 Render worker (`worker/`)
+
+Node 22 process, own dependencies (`@hyperframes/producer` 0.8.134 pinned with overrides, `@supabase/supabase-js` 2.118.0, GSAP, zod), bundled with esbuild together with `src/modules/render/{composition,edit-plan,formats}.ts`. `src/index.ts` polls `render_claim_job` every `RENDER_POLL_MS` (2 s), runs `render-child.ts` in a separate process group with no keys and an unprivileged user, validates and uploads outputs, reports progress / success / failure through RPCs. Details §10. **Not hosted anywhere yet** (videos stay "Bientôt" for customers).
+
+### A1.6 Database (`supabase/migrations`)
+
+43 migrations (2026-10-18 → 2026-11-28, ≈7,400 lines): 85 tables (26 `scale_*`), RLS enabled on every table (Studio's in a loop), 127 policies, ≈100 public RPCs and 74 `private.*` helpers, 7 private buckets (`chat-attachments`, `memory-documents`, `render-media`, `render-outputs`, `avatars`, `platform-checks`, `scale-files`).
+
+| Migrations | Cover |
+|---|---|
+| `20261018`–`20261028` | foundation (identity, companies, roles, invitations, clients, audit), chat and usage, memory and pgvector, Hide, collaboration, Confronter and tools, render queue, Claude catalogue, admin consoles, security review |
+| `20261030`–`20261104` | avatars; manager role, clients and participant rights, client summaries, AI feature switches, dictation; releases and checks; platform dashboard, credits only, Applis, invite-only, automatic titles, web search; passwords; platform team |
+| `20261106`–`20261112` | Consciousness (versioned facts, `memory_jobs`, provider policy), chat UX, images; Scale then Studio; security audit (dollar prices hidden) |
+| `20261113`–`20261128` (V1.1) | MFA, memory kinds, team and project memory, history sources kinds, knowledge import, integrations, workflows, operations, integration provider apps |
+
+**Pattern** (keep it for every new table):
+1. Every tenant table carries `company_id`; client content carries `client_id` or a `space_id` that resolves to it.
+2. Policies call `private.*` helpers: `SECURITY DEFINER`, `STABLE`, `search_path = ''`, executable by `authenticated` only — `is_company_member`, `member_role`, `is_company_owner`, `has_admin_scope`, `is_manager`, `manages_member`, `has_client_access` / `user_has_client_access`, `user_has_project_access`, `can_read_space` / `can_write_space` / `user_space_right`, `can_access_conversation`, `can_post_in_conversation`, `can_manage_participants`, `visible_from_seq`, `can_see_agent`, `can_use_agent`, `can_see_workflow`, `can_edit_workflow`, `is_platform_admin` (needs `aal2`), `mfa_satisfied`, `check_request`.
+3. Checked writes go through `SECURITY DEFINER` RPCs that check the caller first and raise stable codes (`private.fail('seat_limit_reached')`, translated in `messages/*.json → errors`); direct table writes are revoked or limited by column grants (users insert only `messages(conversation_id, content)`).
+4. Server-only tables have RLS on and no policy (`hide_mappings`, `integration_tokens`, `integration_oauth_states`, `integration_provider_apps`, `platform_heartbeats`); only the service-role modules touch them.
+5. Two-step: `pgrst.db_pre_request = private.check_request` for the API, restrictive policies for Realtime and Storage.
+6. Our team reads metadata through `platform_*` functions only; no content policy mentions the platform admin.
+7. Audit by triggers (clients, assignments, plans, memory, documents, sensitive terms, models) and inside RPCs.
+
+Tests: `tests/integration/isolation.test.ts` (RLS on every table, cross-company), `security-review.test.ts`, one file per domain; in CI since 2026-11-28 (job `database`).
+
+### A1.7 GitHub workflows
+
+| Workflow | Trigger | Does |
+|---|---|---|
+| `ci.yml` | push (not `production`), pull request | job `checks`: type check (app + worker), lint, unit tests (with FFmpeg), `pnpm audit --prod --audit-level high`; job `database`: Supabase CLI 2.121.0 stack, every migration from scratch, integration tests. **Not run in CI: `pnpm build`, e2e** |
+| `deploy-database.yml` | push to `claude/amazing-davinci-5th459` touching `supabase/**`; manual; called by `release.yml` | `supabase db push` to the production project, then `supabase config push` when `APP_URL` is set; stands down once a `production` branch exists |
+| `release.yml` | manual (console "Lancer") | prepare (bump `release.json` + `CHANGELOG.md` on the source branch) → database → publish (move `production`) → verify |
+| `verify.yml` | manual / called | waits for `/api/version`, then `scripts/verify/check.mjs` (Playwright as the demo boss and employee), captures to `platform-checks` |
+| `claude-fix.yml` | manual (console Debug) | `anthropics/claude-code-action@v1` on its own branch, type check + lint + unit tests, pull request (draft when failing) |
+| `uptime.yml` | every 10 min | `/api/health` three tries; needs variable `APP_URL` |
+| `workflows-tick.yml` | every 5 min | `GET /api/cron/workflows` with `CRON_SECRET`; needs `APP_URL` |
+| `worker-image.yml` | push to the development branch touching `worker/**` or `src/modules/render/**` | builds the worker image and checks its tools (not published) |
+
+Scheduled workflows run only from the repository's default branch, `main`, which is still at Step 1 (2026-10-18) and has no workflow files: **uptime and the workflows' clock do not run today**.
+
+### A1.8 `package.json` scripts
+
+| Script | Does |
+|---|---|
+| `dev`, `build`, `start` | `copy-vendor.mjs` then `next dev` / `next build`; `next start` |
+| `typecheck` | `next typegen && tsc --noEmit && tsc -p worker` |
+| `lint` | ESLint 9 (no literal strings in JSX, service-role import allowlist) |
+| `test`, `test:integration`, `test:all`, `test:smoke` | Vitest projects unit / integration / both / smoke (real providers) |
+| `db:start`, `db:stop`, `db:reset`, `db:types` | local Supabase (without studio, imgproxy, edge-runtime, logflare, vector, supavisor, postgres-meta), reset with migrations + seed, generate `database.types.ts` |
+| `check` | typecheck, lint, unit + integration, build (the end-of-step routine) |
+
+## A2. Request lifecycles (as the code runs them)
+
+### A2.1 A chat message — `POST /api/chat` (`src/app/api/chat/route.ts`)
+
+| # | Step | Code | When |
+|---|---|---|---|
+| 0 | While typing: detection for Manual highlights and counts | `POST /api/hide/detect` | sync, 0 AI |
+| 1 | Session and company context | `proxy.ts` → `memberOrNull()` → `getAppContext()` (claims + 3 reads; MFA pre-request check on every API call) | sync |
+| 2 | Conversation (user JWT, RLS: participant + client access), agent run (`resolveRunAgent`) or "@Albert" (`assistantMention`), participants, **every message with its attachments' text** (no range), pending attachments, mention (`parseMention`), image intent | `chat-service.ts:114-213` | sync |
+| 3 | Model: catalogue (service role, cached per request) + allowed + settings → `resolveModel`; Auto → `routeRequest` (rules, no AI); Confronter → `planConfrontation` (estimate) | `providers/server/models.ts`, `router.ts` | sync |
+| 4 | Quota (`my_quota_status`); blocked → 402 + `logBlockedRequest` | `usage/server/quota.ts` | sync |
+| 5 | Company, client, locale, Hide settings, AI switches (parallel); Who Can Help reads (members, authors, company-memory authorship) | `chat-service.ts:283-330` | sync |
+| 6 | Hide: conversation masker (lists + decrypted mappings), `maskTurn` (message, files, prompt facts), placeholders numbered by `hide_assign_placeholders` | `hide/server/{masker,turn,store}.ts` | sync |
+| 7 | Save the person's message (user JWT), link files, store masked copy and counts (service role), audit `hide.masked`; group without mention → event `posted`, **end** | `chat-service.ts:385-449` | sync |
+| 8 | Group rule: history from `max(visible_from_seq)`, memories = `conversation_shared_spaces` (intersection); tool memory scope | `chat-service.ts:451-482` | sync |
+| 9 | Consciousness read: readable spaces → scope → provider policy (`blocked_providers`) → wait for a running learning in this client's memory (**up to 2.5 s**) ∥ question embedding (masked) → client brief → `match_memory` (vector + full text, RRF) → conflicts → own recent messages → trace. Then placeholders neutralised, passages masked, personal notes (solo only) | `memory/server/gateway.ts` `buildMemoryContext`, `retrieval.ts` | sync |
+| 10 | System prompt and context (budget = smallest allowed window, cap 60,000 estimated tokens, oldest dropped, images of the last 6 messages) | `system-prompt.ts`, `context.ts` | sync |
+| 11 | Answer row created (service role), `meta` event, provider stream through the registry adapter (AI SDK `streamText`; provider web search tool), deltas through `StreamRestorer`; Stop flag read every second | `runTurn` `chat-service.ts:632-822`, `assistant-writer.ts` | streamed |
+| 12 | Source Proof (`citedPositions` → `saveMessageSources`), answer saved, `recordUsage` (real token counts; web searches charged), Regenerate's old answer superseded, learning job queued (`enqueue_memory_job`), quota re-read, `done` event | `chat-service.ts:745-818` (Source Proof at :764) | end of stream |
+| 13 | Learning: `runPendingLearning` → `runLearningJob` (claim, the exchange to the answer's model, rules, insert or supersede facts, embed each fact, suggestions for claims), then up to 2 of the person's stale jobs | `memory/server/learning.ts` | **deferred** (`after()`, same function, `maxDuration = 300`) |
+| 14 | Browser after `done`: title (`refreshTitleAction`: 1st question, then every 3rd), learning status polling (`memory-line.tsx`), Realtime reload for other participants | `title-actions.ts`, `collaboration/ui/use-conversation-realtime.ts` | deferred (browser) |
+
+AI calls: ordinary answer **1 embedding + 1 chat** (+ up to 3 provider web searches), then deferred **1 learning call + 1 embedding per fact learned** (client-linked conversations with write right and learning on) and **1 title call** on the 1st and every 3rd question. Group message without mention: 0. Confronter: up to 3 answers + 3 critiques + 1 synthesis = **7** (+1 embedding). Image turn: 1 image call, no chat model, no memory. Same entry for Regenerate, agent runs, "@Albert", images and silent posts (artifact edits).
+
+### A2.2 A workflow run
+
+| # | Step | Code | When |
+|---|---|---|---|
+| 1 | Triggers: manual / test (`workflows/server/actions.ts` → `enqueueRun` + `after(executeRun)`); webhook (`/api/workflows/hooks/[id]`, secret checked by SHA-256, idempotency key); schedule and new e-mail found by `tick()` from `GET /api/cron/workflows` (`CRON_SECRET`; GitHub every 5 min, Vercel daily); "start another workflow" (follow list) | `engine.ts:47-80, 492-564` | deferred |
+| 2 | Queue row `workflow_runs` (`queued`, unique idempotency key) | `enqueueRun` | – |
+| 3 | Lease: optimistic update on `attempt`, 5 min lease, `resume_at` for waits | `claim()` `engine.ts:83` | – |
+| 4 | Actor: the tester (test) or whoever turned it on (live), active member of an active company, else paused | `runtime.ts` `actorFor` | – |
+| 5 | Graph: frozen `workflow_versions` (live) or the run's draft (test), zod-checked | `executeRun` | – |
+| 6 | Steps: each recorded **before** acting (`workflow_run_steps`); done steps reused on resume; an action found "running" fails as interrupted; reads and AI retried twice; 240 s budget then `waiting` | `walk`, `runNode`, `record` | – |
+| 7 | AI nodes → `runAI` (quota via `workflow_quota_status`, model rules, ephemeral Hide masker, usage "workflow"); memory search → `searchMemory` (`workflow_member_spaces` + `match_memory`); app reads / actions → `runCapability`; memory writes → `addMemoryEntry`; test mode simulates actions | `engine.ts` `execute`, `runtime.ts` | – |
+| 8 | Finish: status, `workflow.run_finished` log; clock heartbeat in `platform_heartbeats` | `finish()`, `cron/workflows/route.ts` | – |
+
+All deferred, all with the service role (rights re-checked in TS and in the two `workflow_*` RPCs). AI calls: 1 per AI node (+ retries), 1 embedding per memory search; the editor's copilot is 1 call per request (`copilot.ts` → `runMemoryTask`).
+
+### A2.3 An integration call
+
+| # | Step | Code |
+|---|---|---|
+| 1 | Connect: availability (built, app set up in our console or the environment, company switch) → one-time state + PKCE verifier sealed in `integration_oauth_states` → provider consent | `GET /api/integrations/[provider]/connect`, `access.ts` `providerAvailability`, `provider-apps.ts`, `store.ts` |
+| 2 | Callback: state taken once (≤ 10 min, bound to person and company) → code exchanged on our server → account → tokens sealed (AES-256-GCM, key `INTEGRATIONS_ENCRYPTION_KEY`, purpose "tokens") → `integration.connected` in the activity log | `…/callback/route.ts`, `oauth.ts` `exchangeCode`, `store.ts` `saveConnection` |
+| 3 | Use: `runCapability` = the only door: connection usable by this person, capability's app granted, executor; refresh when < 60 s left or on 401; official API call; `markUsed`; write actions logged (ids only); `integration.call` log line | `access.ts:59-120`, `executors.ts` |
+| 4 | Revoke: provider revocation where offered, tokens deleted, connection row kept as history | `actions.ts`, `oauth.ts` `revokeTokens` |
+
+Synchronous inside the caller (file picker in a memory, workflow step, e-mail trigger poll). 0 AI calls. Chat "consult" (the AI reading an app during an answer) is not built.
+
+### A2.4 Dictation
+
+Browser `dictation/ui/dictation-button.tsx` records with `MediaRecorder`; `segments.ts` cuts parts at pauses; parts are sent one after another (a promise chain). Each part → `POST /api/dictation`: member, company switch, size and duration, magic bytes and quota (checked in parallel) → `transcribeSpeech` (AI SDK `transcribe`, OpenAI `DICTATION_MODEL`, 90 s timeout, **audio only** since 2026-11-28) → text returned; usage written in `after()`; `Server-Timing` header. On Stop the text lands at once (`tidyDictation`, our rules), then `POST /api/dictation/clean` (≥ 4 words) → `runMemoryTask` with a fast OpenAI model; the polished text replaces the box only if it arrives within 3 s and the box is untouched. AI calls: **1 per part + at most 1 cleanup**. Nothing stored but usage.
+
+### A2.5 Knowledge import
+
+Browser: `archive.ts` reads the export (streamed ZIP with `fflate`, limits, nested archives skipped) and `adapters.ts` keeps only the person's own words; PDF / Word items go through `POST /api/knowledge-import/extract` (read in memory, not stored). Server actions (`knowledge-import/server/actions.ts`): `startImportAction` (hashes, resume) → per batch of 5 `analyzeImportBatchAction`: privacy filter without AI (`privacy.ts`) → ephemeral Hide masker → `runMemoryTask` → `analysis.ts` → second check (`checkProposal`) → duplicates → pending items → review → `applyImportAction` (memory entries `source_type = 'import'` + `indexEntry`, or personal notes) → `finishAnalysisAction`. Synchronous actions driven by the browser, no queue. AI calls: **1 per batch + 1 embedding per saved entry**.
+
+### A2.6 Render job
+
+The answer holds a ` ```hyperframes ` composition or an ` ```editplan `; `RenderPanel` shows the sandboxed preview (`render/ui/motion-preview.tsx`, vendor files from `/api/render/vendor/[name]`). "Render" → `render/server/actions.ts` → `enqueue_render_job` (person's session: access, agent usable, files of the same conversation, formats, video credits reserved under a lock) → worker `render_claim_job` (`FOR UPDATE SKIP LOCKED`, stale after 3 min, 3 attempts) → child render → `render_job_progress` (heartbeat, cancel) → outputs checked by the parent → `render-outputs` → `render_job_succeeded` (credits ≤ reservation, usage in the video pool) or `render_job_failed`. The browser polls `/api/render-jobs` every 2 s. Deferred (worker). AI calls: **0** (the composition was written by the chat answer).
+
+### A2.7 Memory document ingestion
+
+`POST /api/memory/[spaceId]/documents`: rights, quota, extension, size, magic bytes → file stored with the user's JWT → row `processing` → response; then `after(processDocument)`: extract (≤ 400,000 characters) → `chunkText` → `embedTexts` in batches of 96 → passages inserted with the user's JWT; without embeddings the document is still ready (`words_only:<code>`). AI calls: ⌈passages / 96⌉ embedding calls.
+
+## A3. Shared engines that already exist (anti-duplication reference)
+
+Map of the master protocol's concepts to the code. **Extend the "Base" column; never start a parallel implementation.**
+
+| Concept | Exists? | Base (files) | Missing today |
+|---|---|---|---|
+| **Cendr Intelligence Engine** (orchestration) | partial | Chat: `conversations/server/chat-service.ts` (`prepareChatTurn` → `runTurn`; agents, "@Albert", images, Confronter, groups all enter here). One-shot tasks: `memory/server/ai-tasks.ts` `runMemoryTask` (used by 10 features: titles, learning, summaries, handovers, suggestions, promotion, import, dictation cleanup, tool drafts, workflow copilot) | one shared AI-call pipeline: the quota → model → mask → stream → charge → usage sequence is written 4 times (§A6 R4) |
+| **Model Gateway / provider registry** | yes (chat + embeddings) | `providers/types.ts` (`ChatProvider`), `server/registry.ts`, `server/ai-sdk-adapter.ts`, `server/adapters/*`, catalogue `ai_models` (tier, context window, max output, images, strengths, USD and credit prices) via `server/catalog-store.ts`, company rules `server/models.ts`, errors `errors.ts`, embeddings `server/embeddings.ts` | latency and health in the catalogue (measured only in `usage_events.latency_ms` and `platform/health.ts`); transcription and image models bypass the registry (`dictation/server/transcribe.ts`, `images/server/generate.ts`, `avatars/server/generate.ts`); no failover |
+| **Smart Router** | yes (rules) | `providers/router.ts` (`classifyTask` → tier, strength, relative cost; reason codes in `messages.routing`) | latency, live provider health, cost targets per company |
+| **Token optimisation** | partial | `conversations/context.ts` (budget, oldest dropped, images of the last 6 messages, documents shortened), passage caps (6 × 1,600 chars; brief 8 × 400), `gateway.ts` `needsSearch`, cached tokens recorded (`usage_events.cached_input_tokens`) | explicit prompt caching (Anthropic `cacheControl`), cache-friendly prompt order (per-turn passages sit in the system prompt), summary of dropped history |
+| **Consciousness** | yes | write: `memory/server/learning.ts` + rules `memory/learning.ts` + queue `memory_jobs` (`enqueue_memory_job`, `claim_memory_job`, `finish_memory_job`) + `indexer.ts`; manual and suggestions `memory/server/actions.ts`; import `knowledge-import`. Retrieve: `memory/server/gateway.ts` + `retrieval.ts` (`my_memory_spaces`, `match_memory`). Maintain: `supersede_memory_entry`, conflicts flagged at read, `expires_at`, forget / undo (`consciousness-actions.ts`), provider policy `memory_spaces.blocked_providers`, hub `knowledge.ts`. Detail `docs/CONSCIOUSNESS.md` | scheduled maintenance (re-embedding after a model change, retention, consolidation); provider policy outside chat (§A6 R1) |
+| **Tool registry** | three registries, by purpose | apps: `agents` table + `agents/builtins.ts`, `definitions.ts`, `builtin-sync.ts`; app capabilities: `integrations/providers.ts` + `server/executors.ts`; workflow steps: `workflows/nodes.ts` | tools the chat model can call (only the providers' own web search exists, in the adapters) |
+| **Artifact engine** | yes | `artifacts/parse.ts` (fenced `artifact-<kind>` blocks, versions by id), `ui/artifact-workspace.tsx`, `artifact-panel.tsx`, downloads `/api/messages/[id]/artifacts/[index]` → `exports`; charts `conversations/chart-spec.ts` + `ui/chart.tsx`; compositions and edit plans in `render` | – |
+| **Execution engine** | yes (workflows) + 2 specialised queues | `workflows/server/engine.ts` (queue, lease, record-before-act, retries, tick), `runtime.ts`, `control.ts`, `graph.ts`; render worker; learning jobs | one durable job runner for all deferred work (§A6 R3) |
+| **Integration framework** | yes | `integrations/*`: catalogue `providers.ts`, OAuth `oauth.ts`, sealed store `store.ts` + `crypto.ts`, single door `access.ts` `runCapability`, executors, apps from our console `provider-apps.ts`, `setup.ts`. Detail `docs/INTEGRATIONS.md` | refresh lock, timeouts (§A6 R8) |
+| **Permission engine** | yes (database-centred) | RLS + `private.*` helpers (§A1.6), RPCs with `private.fail`, guards `lib/auth/guards.ts`, scopes `organizations/scopes.ts`, group intersection `conversation_shared_spaces`, sessionless re-checks `workflow_member_spaces` / `workflow_quota_status`, integrations rules `integrations/server/access.ts` | – (extend the helpers; never re-implement rights in TS when a helper exists) |
+| **Event system / queues** | partial | Postgres tables as queues (`render_jobs`, `workflow_runs`, `memory_jobs`), `after()` for deferred work, Supabase Realtime (Postgres Changes + Presence, `collaboration/ui/use-*-realtime.ts`), audit triggers, `platform_heartbeats` | a shared job table and claim function; a reliable clock (§A6 R3) |
+| **Observability** | yes (no error tracking) | `lib/log.ts`, `/api/health`, `uptime.yml`, `platform/server/operations.ts` + `platform_operations_health` (Opérations panel), `platform/health.ts`, `usage_events.latency_ms`, `Server-Timing` (dictation), `audit_log`. Detail `docs/OBSERVABILITY.md` | request correlation id, time to first token, chat-turn phase timings, error tracking (paid, founder's decision) |
+| **Design system** | yes | tokens `src/app/appearance.css` + `globals.css`, `components/ui/*`, `components/shell/*`, `components/appearance/*`, `lib/theme.ts`, `docs/DESIGN.md`; shared AI rendering in `conversations/ui/{markdown,chart,model-picker,provider-mark}.tsx` | those four AI-rendering files still live in a feature module (§A6 R10) |
+| **Motion system** | yes | CSS `--dur-* --ease-* --stagger --rise` in `appearance.css`, `src/lib/motion.ts`, `src/components/motion/*`, utilities `.motion-*`, `docs/MOTION.md`, console page `/platform/motion` | – |
+| **Performance infrastructure** | partial | area `loading.tsx`, `staleTimes`, React `cache()` (`getAppContext`, `getConversation`, `getClientById`, `readCatalog`), windowed message list, Realtime reading only new messages, `e2e/perf.spec.ts`, `long-pages.spec.ts`, `dictation-speed.spec.ts`, `components/appearance/performance-guard.ts`, `components/ambient/frame-cap.ts` | budgets in CI, real-user measurements, chat-turn timings |
+| Masking (Hide) — also shared | yes | `hide/server/turn.ts`, `masker.ts` (`createConversationMasker`, `createEphemeralMasker`, `conversationValues`), `hide/mask.ts` | – (every new AI path must use it) |
+| Usage, credits, quotas — also shared | yes | `usage/credits.ts` `computeCharge`, `usage/server/quota.ts` `getMyQuota`, `usage/server/record.ts` `recordUsage` | – |
+
+## A4. Dependencies
+
+### A4.1 Runtime dependencies (`package.json`; usage counted by import)
+
+| Package | Version | Purpose | Used in |
+|---|---|---|---|
+| `next`, `react`, `react-dom` | 16.4.5, 19.3.0 | framework | everywhere |
+| `ai` | 7.0.143 | Vercel AI SDK core (`streamText`, `embedMany`, `transcribe`, `generateImage`) | 11 files |
+| `@ai-sdk/openai`, `@ai-sdk/anthropic`, `@ai-sdk/google` | 4.0.96, 4.0.82, 4.0.99 | provider adapters, embeddings, transcription, images | adapters, embeddings, dictation, images, avatars |
+| `@supabase/supabase-js`, `@supabase/ssr` | ^2.118, ^0.12.7 | database, auth, storage, realtime clients | `lib/supabase`, realtime hooks |
+| `zod` | ^4.6.7 | validation | 46 files |
+| `next-intl` | ^4.14.9 | i18n | ≈200 files |
+| `radix-ui`, `class-variance-authority`, `clsx`, `tailwind-merge` | – | UI primitives, variants, class merging | `components/ui`, `lib/utils.ts` |
+| `lucide-react` | ^1.59 | icons | 124 files |
+| `motion` | ^14.3 | motion/react | 22 files |
+| `@number-flow/react` | 0.6.2 | `AnimatedNumber` | `components/motion` |
+| `sonner` | ^2.0.8 | toasts | 59 files |
+| `glisse` | 0.5.0 | Liquid Glass (Atmosphère) | `components/ui/liquid-glass.tsx` |
+| `@fontsource-variable/inter`, `geist` | 5.3.0, ^1.8 | Inter (app, motion preview), Geist Mono | `app/layout.tsx`, vendor copy |
+| `react-markdown`, `remark-gfm` | 10.1.0, 4.0.1 | answers' Markdown | `conversations/ui/markdown.tsx` |
+| `unified`, `remark-parse` | 11 | Markdown → export blocks | `exports/blocks.ts` |
+| `docx`, `pdfkit`, `exceljs` | 9.8.1, 0.20.2, 4.4.0 | Word, PDF, Excel exports; XLSX reading | `exports`, `documents` |
+| `unpdf`, `mammoth` | 1.9.0, 1.13.0 | PDF and DOCX text extraction | `documents/server/extract.ts` |
+| `fflate` | 0.8.3 | ZIP reading in the browser | `knowledge-import/archive.ts` |
+| `compromise`, `libphonenumber-js` | 14.19.0, 1.13.15 | person names (English), phone numbers (Hide) | `hide/detectors` |
+| `@xyflow/react` | 12.12.0 | workflow editor canvas | `workflows/ui` |
+| `@hyperframes/core`, `@hyperframes/player`, `gsap` | 0.8.134, 3.15.0 | Motion Design runtime (vendored), preview player, animation (licence: open question 13) | `render`, `scripts/copy-vendor.mjs` |
+| `server-only` | – | server boundary | 73 files |
+
+Every runtime dependency is used. Dev: TypeScript 5, ESLint 9 + `eslint-config-next`, Tailwind 4 (`@tailwindcss/turbopack`, `tw-animate-css`), Vitest 5, Playwright 1.64, `pg` + `dotenv` (tests). Ranges (`^`) are pinned by `pnpm-lock.yaml` (installs must use `--frozen-lockfile`, as CI does). Worker: `@hyperframes/producer` 0.8.134, `@supabase/supabase-js` 2.118.0, esbuild 0.25.12. The dependency register with licences lives in `docs/DEPENDENCIES_AND_BLOCKERS.md`.
+
+### A4.2 Duplicated and dead code found
+
+| Finding | Evidence | Recommendation |
+|---|---|---|
+| The "one AI call" pipeline written 4 times | `chat-service.ts` `runTurn`, `memory/server/ai-tasks.ts:17-70`, `workflows/server/runtime.ts:54-106`, `confronter/server/run.ts:88-133` (`call`) | one function in `providers/server` (§A6 R4) |
+| Two image generators | `images/server/generate.ts`, `avatars/server/generate.ts` (same AI SDK call, different options) | one `providers/server/images.ts` when either is touched |
+| Two AES-256-GCM sealing modules (same HKDF + GCM + base64url format, different keys) | `hide/server/crypto.ts`, `integrations/server/crypto.ts` | one `lib/crypto` primitive with per-purpose keys; keep both key variables |
+| Three readers of a client's facts with different filters | `clients/server/summary.ts:27` (no `status = 'active'`: superseded facts reach "En bref"), `collaboration/server/handover.ts:76` (same), `memory/server/knowledge.ts`, `memory/server/gateway.ts` `clientBrief` (active, not expired) | one "current facts of a space" query in `memory/server/retrieval.ts` |
+| Two logging styles | `lib/log.ts` `logEvent` (7 files) vs raw `console.warn/error(JSON…)` (19 lines: `identity/server/*`, `assistant-writer.ts`, `builtin-sync.ts`…) | migrate to `logEvent` |
+| Accent folding re-implemented | `normalize("NFD"/"NFKD")` in 19 files besides `lib/search.ts` `searchKey` and `hide/normalize.ts` | use `searchKey` for new code |
+| Two Waylume WebGL scenes, 974 generated lines each (44 lines differ), plus a third ambient renderer | `components/ambient/Waylume{,Night}Background.tsx`, `lib/ambient/renderer.ts` + `shell/ambient-canvas.tsx` | founder's verbatim exports: keep; one engine with two palettes when next touched |
+| Unused files and exports | `components/ui/separator.tsx`; `memory/server/consciousness-actions.ts` `setMessageLearningAction` (server action, no caller); `hide/spans.ts` `countByCategory`; `workflows/graph.ts` `variablesIn`; `studio/logic/dates.ts` `inWeek`, `minDate`, `maxDate`, `monthGrid`, `monthOf`, `weekDays`; `studio/ui/primitives.tsx` `SectionTitle`; `lib/motion.ts` `staggerDelay`; `artifacts/parse.ts` `isArtifactKind`; `render/types.ts` `ACTIVE_STATUSES`; `render/formats.ts` `MAX_VIDEOS_PER_RUN` | delete when the file is next touched (no behaviour change) |
+| Dead schema | 19 legacy `scale_*` tables (projects, objectives, tests, decisions, weekly reviews, weeks, metrics, measurements, observations, simulations, saved views, settings, comments, activity, company links, attachments, dependencies) read by no code, kept on purpose by `20261111000001_studio.sql` | keep until the founder agrees to archive them (irreversible decision) |
+| Legitimately separate (not duplicates) | `lib/search.ts` vs `studio/logic/search.ts` (typo tolerance); `providers/ui/provider-logo.tsx` → `conversations/ui/provider-mark.tsx` → `avatars/ui/assistant-avatar.tsx` (layers); `integrations/ui/provider-logo.tsx` (app logos) | do not add a third |
+
+### A4.3 External services and settings
+
+| Service | Used for | Settings (`.env.example`, GitHub, Supabase) |
+|---|---|---|
+| Supabase (Frankfurt) | Postgres + pgvector, Auth (links, passwords, TOTP; Google hidden), Storage, Realtime | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, `DATABASE_URL` (tests); GitHub secrets `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF`, `SUPABASE_DB_PASSWORD` |
+| OpenAI | chat (Responses API, `store: false`), embeddings (default), transcription, dictation cleanup, chat images, avatars, web search | `OPENAI_API_KEY`, `EMBEDDINGS_PROVIDER`, `EMBEDDINGS_MODEL`, `DICTATION_MODEL`, `CHAT_IMAGE_MODEL`, `AVATAR_IMAGE_MODEL` |
+| Anthropic | Claude chat and web search; Claude Code in `claude-fix.yml` | `ANTHROPIC_API_KEY` (Vercel); GitHub `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` |
+| Google AI | Gemini chat, Google Search grounding, optional embeddings | `GOOGLE_GENERATIVE_AI_API_KEY` |
+| Google Workspace, Microsoft 365 (Graph), Slack, Notion, Canva | Plugins (OAuth) | `INTEGRATIONS_ENCRYPTION_KEY`; apps in our console (`integration_provider_apps`) or `*_OAUTH_CLIENT_ID` / `_SECRET` fallbacks |
+| Vercel (`fra1`) | hosting, daily cron | every app setting; `CRON_SECRET`; reads `VERCEL_GIT_COMMIT_SHA` / `_REF` for `/api/version` |
+| GitHub | CI, launches, live check, Debug, uptime, workflows' clock; API from our console | `GITHUB_RELEASE_TOKEN`, `GITHUB_REPOSITORY`, `RELEASE_SOURCE_BRANCH`, `RELEASE_BRANCH` (Vercel); secrets `RELEASE_TOKEN`, `CRON_SECRET`, `APP_URL`; variable `APP_URL` |
+| SMTP (not chosen) | Supabase Auth e-mails (links, invitations) | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_SENDER` |
+| Google sign-in (hidden) | Supabase Auth provider | `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED`, `SUPABASE_AUTH_GOOGLE_CLIENT_ID`, `SUPABASE_AUTH_GOOGLE_SECRET` |
+| Container host (not chosen) | render worker | `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `RENDER_POLL_MS`, `RENDER_JOB_TIMEOUT_MS`, `FFMPEG_PATH`, `FFPROBE_PATH`, `CAPTION_FONT_FILE`, `RENDER_CHILD_UID` / `GID` / `HOME` |
+| App secrets and switches | Hide vault, our team's bootstrap, URLs, tests | `HIDE_ENCRYPTION_KEY`, `PLATFORM_ADMIN_EMAILS`, `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_DEFAULT_LOCALE`, `IMPORT_TUTORIAL_VIDEO_URL`; tests only `AI_FAKE_PROVIDER`, `DICTATION_FAKE_LATENCY_MS` |
+
+`tests/unit/env-example.test.ts` checks that every setting the code reads is documented. What is missing or unpaid: `docs/DEPENDENCIES_AND_BLOCKERS.md`.
+
+## A5. Environments
+
+| Environment | App | Database | Code | AI | Verified from |
+|---|---|---|---|---|---|
+| Local | `pnpm dev`, or `pnpm build` + `AI_FAKE_PROVIDER=true CRON_SECRET=… pnpm start` | Supabase CLI 2.121.0 in Docker (`pnpm db:start`), Mailpit inbox, `pnpm db:reset` applies the 43 migrations + DEMO seed | any branch | simulated (`AI_FAKE_PROVIDER`) or real keys in `.env.local` | `package.json`, `docs/HANDOFF.md` |
+| CI | GitHub runner | local stack inside the runner (job `database`) | every push except `production` | simulated | `ci.yml` |
+| Preview | Vercel preview of `preview/audit-securite-perf-visuel` | **the production Supabase project** (features needing a missing migration say "Bientôt disponible") | V1.1 | Vercel's settings for previews — unknown from the repository | `docs/DEPLOY.md` part 6 |
+| Production | Vercel `fra1` (free Hobby plan per `DEPLOY.md`; only a daily cron) | Supabase Frankfurt, free plan (no backups); migrations up to `20261118000001_operations` applied (from the preview, 2026-11-20); `20261128000001_integration_provider_apps` not applied | branch `claude/amazing-davinci-5th459` at `ed74360` (2026-11-11, pre-V1.1, 33 migrations); no `production` branch yet (no launch done) | OpenAI key without credit; Anthropic and Google keys absent | `git`, `docs/HANDOFF.md`, `docs/DEPENDENCIES_AND_BLOCKERS.md` |
+| Render worker | not hosted | – | – | – | `docs/DEPLOY.md` |
+
+Unknown from the repository: the Vercel settings per environment (which keys previews get), custom domain, whether Realtime is enabled on the hosted project, SMTP. `main` is the default branch and stale (Step 1), so scheduled workflows do not run (§A1.7). The repository is public (`docs/DEPENDENCIES_AND_BLOCKERS.md` #10).
+
+## A6. Architecture review
+
+### A6.1 Strengths to preserve
+
+| Strength | Where | Why it matters |
+|---|---|---|
+| Authorisation in the database, two barriers | RLS on all 85 tables, `private.*` helpers, checked RPCs, user-JWT client by default, service role in 15 allowlisted files | tenant isolation holds even for direct API calls with the public key; tested in CI |
+| The platform owns the context; providers are stateless readers | one context builder and system prompt (`context.ts`, `system-prompt.ts`), adapters with fixed base URLs, `store: false`, error logging off | "Continue with Claude", Auto and Confronter are cheap; a new provider = one adapter + catalogue rows |
+| Permission filtering before retrieval, in one gateway | `memory/server/gateway.ts` (scope, group intersection, provider policy, trace) | CLAUDE.md §4.2's hard rule has one home for chat |
+| Hide as a server pipeline | `hide/server/turn.ts`, `hide/mask.ts` (`neutralizePlaceholders`, `StreamRestorer`, restore only placeholders shown) | closed the leak classes found in the security reviews (#2, #17) |
+| Answers and usage cannot be forged | `assistant-writer.ts`, `usage/server/record.ts`, column grants | billing and Source Proof integrity |
+| Work survives the browser; learning never delays the answer | `after()` in `api/chat/route.ts`, Stop flag, `afterwards` | fluidity and no lost answers |
+| Workflow safety | record-before-act, idempotency keys, no retry of actions, versions frozen at Play (`engine.ts`) | no e-mail sent twice |
+| One door for external actions | `integrations/server/access.ts` `runCapability`, sealed tokens, one-time bound OAuth states | every app call is checked and logged in one place |
+| Pure logic apart from I/O | `router.ts`, `hide/mask.ts`, `memory/learning.ts`, `workflows/graph.ts`, `studio/logic/*` | 441 fast unit tests |
+| Observability without content | `lib/log.ts` key filter, metadata-only audit | logs cannot leak prompts |
+
+### A6.2 Risks and weaknesses (ranked)
+
+| # | Severity · area | Finding | Evidence | Incremental improvement |
+|---|---|---|---|---|
+| R1 | **High** · security (Consciousness) | The per-memory provider policy (`blocked_providers`, "keep this memory away from provider X") is enforced only in the chat gateway and partly in learning. Client "En bref", client handover, promotion and the workflow memory search send memory content to whatever model they resolve | enforced: `gateway.ts:73`, `learning.ts:106`; not checked: `clients/server/summary.ts:27→74`, `collaboration/server/handover.ts:76→122`, `memory/server/actions.ts:241`, `workflows/server/runtime.ts:109-141` (→ `runAI`) | give `runMemoryTask` / `runAI` the spaces whose content they send and let them choose a model whose provider no space blocks (or refuse); filter `status = 'active'` there too; add the cases to `tests/integration/consciousness.test.ts` |
+| R2 | **High** · correctness, scalability | Every turn reads the whole conversation with every attachment's extracted text, without a range; the API caps responses at 1,000 rows (oldest first), so beyond 1,000 messages the model loses the **most recent** history and Regenerate cannot find the last answer | `chat-service.ts:145-152`, `supabase/config.toml:18`; same read in `title-actions.ts:27-32` | read the latest messages (`seq desc`) up to the token budget, fetch file text only for those; test with 1,100 messages |
+| R3 | **High** · reliability, scalability | No durable runner for deferred work. The workflows' clock depends on GitHub's cron (which runs only from `main`, without the file) or Vercel's daily cron; a tick runs ≤ 10 runs one after another (≤ 50 due workflows). Document ingestion in `after()` has no recovery (stays "processing" if the function dies). Learning retries only on the same person's next turn. Retention is lazy (import proposals purged only when their owner opens the page; workflow runs never) | `workflows-tick.yml`, `vercel.json`, `engine.ts:503, 519-531`; `api/memory/[spaceId]/documents/route.ts:57`; `learning.ts:217-235`; `knowledge-import/server/queries.ts:41-42` | generalise `render_claim_job`'s `FOR UPDATE SKIP LOCKED` pattern into one job table drained by the existing `/api/cron/workflows`; add stale-document, learning-retry and retention sweeps to `tick()`; a minute clock (Vercel Pro cron or `pg_cron` + `pg_net`) |
+| R4 | Medium-high · coupling, cost | The AI-call pipeline is copied 4 times; transcription, chat images and avatars call the AI SDK outside the registry (embeddings have their own path in `providers/server/embeddings.ts`); timeouts differ (none in `runMemoryTask` and `runAI`; the engine's `withTimeout` only races, the stream keeps running and spending) | §A4.2; `ai-tasks.ts:41`, `runtime.ts:76`, `engine.ts:335` | one `callModel` in `providers/server` (quota, model, provider policy, timeout, usage) that the 4 copies call; this is the base of the "Cendr Intelligence Engine", not a new engine |
+| R5 | Medium · multi-tenancy | Workflows run entirely with the service role; rights are re-implemented in TS + two RPCs; service-role clients are cast into code written for RLS-bound clients | `engine.ts`, `runtime.ts:62` (`getCompanyModels(…, admin as unknown as UserClient)`), `runtime.ts:163` (`indexEntry(admin as unknown as UserClient, …)`) | route actor reads through `SECURITY DEFINER` functions taking `p_user` (like `workflow_member_spaces`), forbid the cast by lint, add a second-company test per node type |
+| R6 | Medium · fluidity | Before the first token of a client-linked answer: up to 2.5 s waiting for another conversation's learning, and ≈25–35 sequential database round trips (`my_memory_spaces` up to 3×, own recent messages n+1). No time-to-first-token metric exists (`latency_ms` is the total) | `gateway.ts:30, 117-126, 219-250`; `chat-service.ts:475, 480` + `gateway.ts:70` | measure first (phase timings via `logEvent`, TTFT in `usage_events`), `cache()` on `myMemorySpaces`, wait only when the person's own earlier message is still being learned |
+| R7 | Medium · cost | No prompt caching: no Anthropic cache breakpoints; per-turn passages and colleagues are in the system prompt, which changes every turn and breaks providers' prefix caches for the whole history | `system-prompt.ts:136-161`; no `cacheControl` in `providers/` | move per-turn context after the history, keep the system prompt stable, add Anthropic breakpoints; watch `cached_input_tokens` |
+| R8 | Medium · reliability | Token refresh without a lock: two simultaneous calls with a rotating refresh token (e.g. Microsoft) → the loser marks the connection "expired". Outbound app and token calls have no timeout | `integrations/server/access.ts:73-78, 101-104`; `executors.ts:22`, `oauth.ts:82` | refresh inside an advisory lock (store RPC) and re-read tokens; `AbortSignal.timeout` on every fetch |
+| R9 | Medium · environments, security | Previews run against the production database; V1.1 migrations reached production from a preview branch; a push to the development branch touching `supabase/**` migrates production; no backups; public repository | `docs/DEPLOY.md` part 6, `deploy-database.yml` (on.push), `docs/DEPENDENCIES_AND_BLOCKERS.md` #7, #10 | a separate Supabase project (or branch) for previews; a protected GitHub "production" environment on the database workflow (SECURITY.md risk 24); backups before launch |
+| R10 | Medium · coupling, maintainability | `prepareChatTurn` is one ≈560-line function (agents, "@Albert", images, Confronter, Hide, Who Can Help, groups, memory, personal notes); `chat-view.tsx` is 2,061 lines; shared AI-rendering UI lives in `conversations/ui` and is imported by 8 modules; the documented `index.ts` rule never existed | `chat-service.ts:114-630`, `conversations/ui/chat-view.tsx`; §A1.2 | split into named phases inside the same file, behaviour unchanged, under the existing tests; move `markdown`, `chart`, `provider-mark`, `model-picker` to `src/components/ai/` with re-exports |
+| R11 | Low-medium · scalability | One service-role query per second per streaming answer (Stop flag); Realtime uses Postgres Changes with RLS (evaluated per subscriber, Supabase's known scaling limit) | `chat-service.ts:694-700`, `assistant-writer.ts:102`; `collaboration/ui/use-conversation-realtime.ts` | Stop via a Realtime broadcast or a slower check; Broadcast for new-message signals when groups grow |
+| R12 | Low · payload | The root `NextIntlClientProvider` gets every message (next-intl v4 passes them all by default): ≈200 KB of JSON in each full page load | `src/app/layout.tsx:101`, `messages/*.json` | pass only the namespaces client components use (measure first: `docs/PERFORMANCE_BASELINE.md`) |
+| R13 | Low · data hygiene | Duplicates and dead code | §A4.2 | as listed there, only when the files are touched |
+
+Already documented elsewhere and not repeated here: quota race between simultaneous requests, no per-user rate limit, CSP with inline scripts, prompt injection, memory sent unmasked to the embeddings provider (`docs/SECURITY.md` §4).
+
+---
+
+# Part B — Design reference and implementation notes (Steps 1–13, V1.1)
 
 ---
 
@@ -37,61 +389,15 @@ The company's and clients' knowledge lives **outside every LLM**, in our databas
 
 ## 2. Repository layout
 
-```
-/
-├─ CLAUDE.md                     product spec (source of truth)
-├─ docs/                         ARCHITECTURE, STATUS, SECURITY, ROADMAP, BUILD_STEPS
-├─ messages/                     i18n strings: fr.json, en.json
-├─ src/
-│  ├─ app/                       Next.js App Router
-│  │  ├─ (auth)/                 sign-in, magic link, OAuth callback, invitation acceptance
-│  │  ├─ onboarding/             name, company, avatar; then setup screens from the home checklist
-│  │  ├─ (app)/                  member app: chat, clients, memory, apps (Applis), settings
-│  │  ├─ admin/                  company admin console (Owner / Admin)
-│  │  ├─ platform/               platform admin console (our team)
-│  │  └─ api/                    route handlers: chat stream, uploads, hide/detect, jobs
-│  ├─ components/ui/             design system (tokens, typography, shadcn/ui-based primitives)
-│  ├─ lib/                       shared helpers: supabase clients, auth guards, i18n, errors
-│  └─ modules/                   one folder per domain module (see §3)
-│     └─ <module>/
-│        ├─ server/              services and data access ("server-only")
-│        ├─ ui/                  module-specific components
-│        ├─ schema.ts            zod schemas and types
-│        └─ index.ts             public API of the module (other modules import only this)
-├─ supabase/
-│  ├─ migrations/                SQL migrations (tables, RLS, functions)
-│  ├─ seed.sql                   local dev seed (clearly marked DEMO)
-│  └─ tests/                     pgTAP tests for RLS
-├─ worker/                       render worker (own Dockerfile, own package.json)
-├─ tests/                        Vitest unit + integration (against local Supabase)
-└─ e2e/                          Playwright end-to-end (launch scenario)
-```
+*Corrected 2026-11-28:* see **§A1.1**. The original plan differed from what was built: the member area is `src/app/(member)/` (not `(app)/`), modules have no `index.ts` and no `schema.ts`, and there is no `supabase/tests/` pgTAP folder (database rules are tested by `tests/integration/*`).
 
 ---
 
 ## 3. Modules
 
-| Module | Responsibility |
-|---|---|
-| `identity` | Auth (email + magic link, Google), sessions, profiles, locale, platform-admin flag |
-| `organizations` | Companies, memberships, roles (Owner / Admin / Member), admin delegation scopes, teams, invitations, onboarding |
-| `clients` | Clients, Open / Restricted visibility, assignments, client transfer |
-| `conversations` | Conversations, participants, messages, group chat, history sharing, mentions, conversation transfer |
-| `documents` | Upload, parsing (PDF, DOCX, TXT, MD, CSV, XLSX), chunking, embeddings, retrieval |
-| `memory` | Memory spaces (company / team / client / project; V1.1 adds team and project, with `projects` and `server/project-actions.ts`), versioned facts, permission categories, suggestions, promotion, Source Proof; **Cendr Consciousness**: learning after each answer (`server/learning.ts` + rules in `learning.ts`), the Context Gateway that builds what any model receives (`server/gateway.ts`), client living brief and hub (`server/knowledge.ts`). See `docs/CONSCIOUSNESS.md` |
-| `knowledge-import` | Knowledge import (V1.1): export readers per tool (`adapters.ts`), streamed archive reading in the browser (`archive.ts`), privacy filter without AI (`privacy.ts`), the analysis prompt and its reader (`analysis.ts`), destinations, server actions (filter → Hide masking → company model → second check → proposals → review → memory or personal notes), the page `/memory/import`. Tables `knowledge_imports`, `knowledge_import_items` (author only) |
-| `integrations` | Integrations (V1.1): provider catalogue (`providers.ts`), OAuth 2.0 + PKCE (`server/oauth.ts`, routes `/api/integrations/[provider]/connect|callback`), sealed tokens and states (`server/store.ts`, service role), rights and the single door for actions (`server/access.ts` → `runCapability`), official-API actions (`server/executors.ts`), page `/integrations`, file picker. Tables `integration_connections`, `integration_tokens`, `integration_oauth_states`, `company_integration_settings`. See `docs/INTEGRATIONS.md` |
-| `workflows` | AI workflows (V1.1): node catalogue (`nodes.ts`), graph checks and variables (`graph.ts`), copilot changes (`ops.ts`), templates, engine with queue and leases (`server/engine.ts`), the author's rights for runs without a session (`server/runtime.ts`, service role, re-checked each run), Play/Pause/versions/webhook secret (`server/control.ts`), copilot (`server/copilot.ts`), editor (`ui/`, React Flow), routes `/api/cron/workflows` and `/api/workflows/hooks/[id]`. Tables `workflows`, `workflow_versions`, `workflow_runs`, `workflow_run_steps`. See `docs/WORKFLOWS.md` |
-| `providers` | Provider interface, OpenAI / Anthropic / Google adapters, model catalogue, Smart Router, embeddings provider |
-| `hide` | Sensitive data detection, pseudonymisation, mapping vault, restore, masking events |
-| `agents` | Shared agent/tool framework, built-in agents, "Turn into a tool", Applis (catalogue, favourites, picker in the chat), apps our team adds |
-| `exports` | Word, PDF, Excel and CSV downloads of an AI answer (built from its Markdown on our server) |
-| `collaboration` | Smart Handover, Who Can Help |
-| `usage` | Usage events, credits, quotas (80 % warning / 100 % stop), pricing tables, estimates |
-| `render` | Video agents' compositions and edit plans (checks, FFmpeg arguments), render requests and status, preview, downloads; the worker itself lives in `/worker` and shares the pure files of this module |
-| `audit` | Activity log (company) and platform audit log |
+*Corrected 2026-11-28:* the module table (24 modules, entry points, tables, callers) is **§A1.2**; it replaces the table that was here, which listed 17 modules. Detail per module stays in the implementation notes below (§13–§25) and in the domain documents (`docs/CONSCIOUSNESS.md`, `WORKFLOWS.md`, `INTEGRATIONS.md`, `DICTATION.md`, `APPS.md`).
 
-Rule: a module imports another module only through its `index.ts`. Cross-module data access goes through the owning module's services.
+Rule as practised (the planned "import only through `index.ts`" was never implemented): pure files and `ui/*` may be imported by any module; `server/*` files are `server-only` and imported by server code; data a module owns is written through that module's server files or its SQL functions; the service role only from the files allowlisted in `eslint.config.mjs` (§5).
 
 ---
 
@@ -145,7 +451,7 @@ Embeddings: one fixed dimension per deployment (planned **1536**: OpenAI `text-e
 | `messages` | `seq` (per conversation, set by trigger), `author_type` (user / assistant), `author_id`, `content` (as typed, real values), `model_content` (masked version, Step 4), `provider`, `model_id`, `api_model_id`, `model_label` (snapshot), `routing` (Auto reason as codes), `status` (streaming / complete / error / stopped), `error_code`, `superseded_at` (Regenerate), `stop_requested_at` (Stop button), `context_meta`, token counts. *Planned for Step 5: `mentions`, `context_limited`. `client_id` is read from the conversation, not copied.* | ✓ | – |
 | `message_sources` | `message_id`, `source_type` (document_chunk / memory_entry), `source_id`, `excerpt`, `source_date` — Source Proof | ✓ | ✓ |
 | `conversation_attachments` | `conversation_id`, `message_id` (null until sent), `uploaded_by`, `filename`, `mime_type`, `size_bytes`, `storage_path`, `kind` (image / document), `extracted_text`, `text_truncated` — *built in Step 2 instead of `message_attachments` → `documents`: chat files are not memory documents; Step 3 can copy one into memory* | ✓ | – |
-| `transfers` | `subject_type` (conversation / client), `subject_id`, `from_user`, `to_user`, `handover_id` | ✓ | ✓ |
+| ~~`transfers`~~ | *Corrected 2026-11-28: never created.* A transfer is `conversations.forked_from` / `transferred_to` / `transferred_at` / `received_from` (§23) plus `audit_log` entries; a client transfer moves `client_assignments` | – | – |
 | `handovers` | `subject_type`, `subject_id`, `content` (editable Markdown), `status` (draft / final), `edited_by` | ✓ | ✓ |
 
 ### 4.4 Hide
@@ -188,17 +494,21 @@ A run is a conversation: its first message is the filled form, so Hide, memory p
 | `platform_settings` | single row: `usd_to_eur` (exchange rate typed by our team), written only through `platform_set_exchange_rate` (logged) | – |
 | `render_jobs` | `kind` (motion / video_edit), `status` (queued / running / succeeded / failed / cancelled), `progress`, `input` (composition or edit plan), `output_paths`, `error`, `attempts`, `locked_by`, `heartbeat_at`, `credits_reserved`, `credits_charged` | ✓ |
 
+### 4.7 Tables added since Step 9
+
+*Added 2026-11-28.* The 85 tables and the module that owns each are listed in **§A1.2** (column detail: the migrations and `src/lib/supabase/database.types.ts`). Since the tables above: `client_summaries`, `client_access_requests`, `personal_memory`, `memory_jobs`, `projects`, `app_favorites`, `render_rates`, `knowledge_imports`, `knowledge_import_items`, the five `integration_*` / `company_integration_settings` tables, the four `workflow*` tables, `platform_admin_invites`, `platform_check_runs`, `platform_fix_requests`, `platform_heartbeats`, and Studio's `scale_*` tables.
+
 ---
 
 ## 5. RLS strategy
 
-1. **RLS is enabled on every table** in `public`. A CI check fails if a table has RLS disabled.
-2. Policies call a small set of `SECURITY DEFINER`, `STABLE` helper functions (fixed `search_path`):
-   - `is_company_member(company_id)`, `has_company_role(company_id, roles[])`, `has_admin_scope(company_id, scope)`
-   - `has_client_access(client_id)` — Owner, or Open client, or assigned on a Restricted client
-   - `can_read_space(space_id)`, `can_write_space(space_id)` — see §7
-   - `is_conversation_participant(conversation_id)` and `visible_from_seq(conversation_id)`
-   - `is_platform_admin()`
+1. **RLS is enabled on every table** in `public`. *Corrected 2026-11-28:* the check is the integration test `tests/integration/isolation.test.ts`, run in CI (job `database`) since 2026-11-28.
+2. Policies call a small set of `SECURITY DEFINER`, `STABLE` helper functions in the `private` schema (fixed `search_path = ''`). *Corrected 2026-11-28 to the names that exist* (full list §A1.6):
+   - `private.is_company_member(company_id)`, `private.member_role(…)`, `private.is_company_owner(…)`, `private.has_admin_scope(company_id, scope)`, `private.is_manager(…)`, `private.manages_member(…)`
+   - `private.has_client_access(client_id)` — Owner, or Open client, or assigned on a Restricted client (assignments may expire)
+   - `private.can_read_space(space_id)`, `private.can_write_space(space_id)` (through `private.user_space_right`) — see §7
+   - `private.can_access_conversation(conversation_id)`, `private.can_post_in_conversation(…)`, `private.can_manage_participants(…)` and `private.visible_from_seq(conversation_id)`
+   - `private.is_platform_admin()` — true only in a session that passed two-step sign-in (`aal2`)
 3. Typical policies:
    - Company metadata (`companies`, `company_members`, `teams`): members read, Owner / scoped Admin write.
    - `clients`: read if `has_client_access`, write if Owner / Admin with `clients` scope.
@@ -206,16 +516,16 @@ A run is a conversation: its first message is the filled form, so Hide, memory p
    - `messages`: participant **and** `seq >= visible_from_seq` for that participant.
    - `hide_mappings`: no policy → invisible to every user role.
    - `usage_events`, `audit_log`: company admins with the right scope; members see their own usage.
-4. **Platform admin isolation:** platform admins are not members of any company, and **no content-table policy mentions `is_platform_admin()`**. The platform console reads only plan, company, seat, usage-aggregate and audit data, through dedicated views / `SECURITY DEFINER` functions that return non-content columns only. pgTAP tests assert that a platform admin reads zero rows from every content table (`clients`, `conversations`, `messages`, `documents`, `document_chunks`, `memory_entries`, `memory_suggestions`, `handovers`, `agent_runs`, `confronter_runs`, `tools` content).
+4. **Platform admin isolation:** platform admins are not members of any company, and **no content-table policy mentions `is_platform_admin()`**. The platform console reads only plan, company, seat, usage-aggregate and audit data, through dedicated views / `SECURITY DEFINER` functions that return non-content columns only. Integration tests (*corrected 2026-11-28: not pgTAP*) assert that a platform admin reads zero rows from every content table (`clients`, `conversations`, `messages`, `documents`, `document_chunks`, `memory_entries`, `memory_suggestions`, `handovers`, `agent_runs`, `confronter_runs`, `tools` content).
    Honest limit: anyone with direct database credentials (service role, our infrastructure) can technically read data. The guarantee is enforced in application code and policies, not cryptographically. This will be stated in `docs/SECURITY.md`.
-5. **Service role** (bypasses RLS) is used only in a few audited server modules: Hide vault, usage logging (`usage/server/record.ts`, built), AI answers (`conversations/server/assistant-writer.ts`, built), audit writes, invitation emails, platform aggregates, the render worker, personal avatars (`avatars/server/store.ts`, Step 11), the files of a forked conversation (`collaboration/server/fork.ts`, Step 12) the document files of a client the Owner deleted for good (`clients/server/purge-files.ts`, Step 12) and the model catalogue with our dollar prices (`providers/server/catalog-store.ts`, security audit of 2026-11-11: customers may read every column of `ai_models` except the three `*_usd_per_mtok` prices; the server reads the full rows for the model picker, credit charging of embeddings and our console's Models page). It is wrapped in one helper marked `server-only`; a lint rule forbids importing it elsewhere.
+5. **Service role** (bypasses RLS) is used only in a few audited server modules: Hide vault, usage logging (`usage/server/record.ts`, built), AI answers (`conversations/server/assistant-writer.ts`, built), audit writes, invitation emails, platform aggregates, the render worker, personal avatars (`avatars/server/store.ts`, Step 11), the files of a forked conversation (`collaboration/server/fork.ts`, Step 12) the document files of a client the Owner deleted for good (`clients/server/purge-files.ts`, Step 12) and the model catalogue with our dollar prices (`providers/server/catalog-store.ts`, security audit of 2026-11-11: customers may read every column of `ai_models` except the three `*_usd_per_mtok` prices; the server reads the full rows for the model picker, credit charging of embeddings and our console's Models page). It is wrapped in one helper marked `server-only`; a lint rule forbids importing it elsewhere. *Updated 2026-11-28:* the allowlist in `eslint.config.mjs` now holds 15 files: besides those above, `identity/server/after-sign-in.ts`, `organizations/server/invitation-email.ts`, `hide/server/store.ts`, `agents/server/builtin-sync.ts`, `integrations/server/store.ts` (OAuth states, sealed tokens, provider apps), `workflows/server/{engine,runtime,control}.ts` (sessionless runs, §A6 R5) and `platform/server/operations.ts` (health, heartbeats).
 6. Server code uses the **user's JWT** client by default, so RLS applies even to server reads.
 
 ---
 
 ## 6. Provider interface
 
-As built in Step 2 (`src/modules/providers/types.ts`; `complete()` and embeddings come when a feature needs them):
+*Corrected 2026-11-28* to the interface in `src/modules/providers/types.ts` (there is no `complete()`: one-shot tasks stream and collect, `memory/server/ai-tasks.ts`; embeddings are functions in `providers/server/embeddings.ts`, not an interface):
 
 ```ts
 type ProviderId = 'openai' | 'anthropic' | 'google'
@@ -226,18 +536,20 @@ interface ChatProvider {
   stream(req: ChatRequest, signal: AbortSignal): AsyncIterable<ChatEvent>   // never throws
 }
 
-interface ChatRequest {
-  model: string
+type ChatRequest = {
+  apiModelId: string                             // ai_models.api_model_id
   system: string
-  messages: { role: 'user' | 'assistant'; content: ContentPart[] }[]   // already masked + permission-filtered
-  maxOutputTokens?: number
-  temperature?: number
+  messages: { role: 'user' | 'assistant'; content: ({ type: 'text'; text: string } | { type: 'image'; data: Uint8Array; mediaType: string })[] }[]
+  maxOutputTokens: number
+  webSearch?: boolean                            // the provider's own web search tool
 }
 
 type ChatEvent =
   | { type: 'text'; delta: string }
-  | { type: 'usage'; inputTokens: number; outputTokens: number; cachedTokens?: number }  // real provider counts
+  | { type: 'usage'; usage: { inputTokens: number; outputTokens: number; cachedInputTokens: number } }  // real provider counts
   | { type: 'done'; finishReason: string }
+  | { type: 'web_search' }                       // counted in credits
+  | { type: 'web_source'; url: string; title: string | null }
   | { type: 'error'; error: ProviderError }
 
 type ProviderError = {
@@ -246,12 +558,9 @@ type ProviderError = {
   retryable: boolean
   status?: number        // HTTP status only: provider error bodies can contain the prompt and are never kept
 }
-
-interface EmbeddingProvider {
-  model: string; dimensions: number
-  embed(texts: string[]): Promise<{ vectors: number[][]; usage: { tokens: number } }>
-}
 ```
+
+Outside this interface (to bring under it, §A6 R4): transcription (`dictation/server/transcribe.ts`), chat images (`images/server/generate.ts`) and avatars (`avatars/server/generate.ts`) call `@ai-sdk/openai` directly.
 
 - Adapters wrap the **Vercel AI SDK** (`@ai-sdk/openai`, `@ai-sdk/anthropic`, `@ai-sdk/google`). Adding a provider = one adapter file + catalogue rows.
 - The **conversation is rebuilt by the platform on every request** (system prompt + authorised history + retrieved context + masked user message). This is what makes "Continue with Claude" trivial: the new model receives the same platform-built context.
@@ -299,7 +608,8 @@ typed message / attachments / retrieved excerpts
     • patterns + checksums: IBAN (mod-97), card numbers (Luhn), emails, phone numbers (libphonenumber),
       amounts (FR and EN formats), optionally SIREN/SIRET (Luhn)
     • company lists: client names, employee names, custom sensitive terms (accent- and case-insensitive)
-    • local NER model for person names (ONNX model run in-process, French + English)
+    • person names: compromise (English) + French rules (titles, ~600 first names, surnames) + employees' names
+      (corrected 2026-11-28: no ONNX NER model was added, §15)
         │
         ▼
  2. Merge overlapping spans, apply the active modes (Automatic / Documents / Manual choices)
@@ -316,7 +626,7 @@ typed message / attachments / retrieved excerpts
     stored message keeps placeholders; history re-sent to models in masked form
         │
         ▼
- 6. hide_events: counts per category only
+ 6. audit_log "hide.masked": counts per category only (corrected 2026-11-28: there is no hide_events table)
 ```
 
 - **Manual mode:** the input calls `POST /api/hide/detect` (our server) to get spans; the UI underlines them in red; the user clicks to blur / unblur and can select any passage to blur. The final choice is sent with the message.
@@ -356,10 +666,10 @@ typed message / attachments / retrieved excerpts
 ## 11. Cross-cutting
 
 - **i18n:** `next-intl`, `messages/fr.json` + `messages/en.json`, no hardcoded UI strings (lint check). Locale: user preference → cookie → browser `Accept-Language`. AI answers in the user's language.
-- **Design system:** CSS variables for tokens (neutral palette + one accent), typography scale, spacing, radius, motion; shadcn/ui primitives restyled; Motion for subtle animation; polished empty / loading / error states.
+- **Design system:** CSS variables for tokens (neutral palette + one accent), typography scale, spacing, radius, motion; shadcn/ui primitives restyled; Motion for subtle animation; polished empty / loading / error states. *Updated 2026-11-28:* tokens in `src/app/appearance.css` (surfaces by level, CLAUDE.md §14) and `globals.css`; motion tokens and components per `docs/MOTION.md`; inventory in §A1.4 and §A3.
 - **Errors:** typed domain errors mapped to friendly translated messages; provider errors normalised (§6).
-- **Testing:** Vitest (unit: Hide detectors, router, permissions logic), integration tests against local Supabase with several real users' JWTs, pgTAP for RLS, Playwright for the launch scenario. A clearly-labelled **fake provider** exists for automated tests only; real-key smoke tests run when keys are configured.
-- **Hosting:** EU regions only (app, database, storage, worker). Exact hosts chosen at Step 10.
+- **Testing:** Vitest (unit: Hide detectors, router, permissions logic), integration tests against local Supabase with several real users' JWTs (*corrected 2026-11-28:* they also cover RLS; there are no pgTAP tests), Playwright for the launch scenario and every area. A clearly-labelled **fake provider** exists for automated tests only; real-key smoke tests run when keys are configured. Where each suite runs: `docs/TEST_STRATEGY.md`.
+- **Hosting:** EU regions only (app, database, storage, worker). *Updated 2026-11-28:* Vercel `fra1` and Supabase Frankfurt; the worker is not hosted yet (§A5).
 
 ---
 
@@ -466,7 +776,7 @@ typed message / attachments / retrieved excerpts
 
 ## 22. Implementation notes (Step 11 — art direction and avatars)
 
-- **Theme.** `globals.css` tokens: near-black by default, a light theme behind `<html data-theme="light">` (or `"system"`), chosen per device in the account menu (cookie `theme`, read by the root layout, so there is no flash). Inter with optical sizes (`@fontsource-variable/inter`, self-hosted). Details and rules in `docs/DESIGN.md`.
+- **Theme.** `globals.css` tokens: near-black by default, a light theme behind `<html data-theme="light">` (or `"system"`), chosen per device in the account menu (cookie `theme`, read by the root layout, so there is no flash). Inter with optical sizes (`@fontsource-variable/inter`, self-hosted). Details and rules in `docs/DESIGN.md`. *Corrected 2026-11-28:* the default now follows the computer (CLAUDE.md §13); Clair, Sombre and Atmosphère stay available per device; Clair / Sombre are flat neutral surfaces by level, with their tokens in `src/app/appearance.css` (CLAUDE.md §14); glass belongs to Atmosphère only.
 - **Models' marks** (`modules/avatars/ui/assistant-avatar.tsx`, `modules/providers/ui/provider-logo.tsx`): the providers' own logos on a neutral disc (since 2026-11-07, replacing the 3D robots).
 - **Chat.** `MessageItem` derives the state of a live answer (thinking before the first words, writing while they stream): the model's mark shows a thin breathing ring meanwhile. No column beside the thread (removed 2026-11-07).
 - **Personal avatars.** `POST /api/avatars/generate` (member of an active company): file checks by magic bytes, 6 per person per 24 h, quota check, OpenAI image edit with the fixed prompt (`prompt.ts`, versioned) through the AI SDK, then the result is stored as *pending* by the audited `avatars/server/store.ts`. Server actions keep it (`avatar_url` = `/api/avatars/<user>?v=<file>`), discard it, or go back to initials. `GET /api/avatars/<user>` checks visibility through the `profiles` policy, then streams the file (cacheable: the URL changes with the file). Usage feature `avatar`; credits and estimated cost per creation in `platform_settings` (Platform → Modèles et tarifs).
@@ -480,9 +790,9 @@ typed message / attachments / retrieved excerpts
 - **Participant rights.** `conversation_participants.role` ∈ owner / manager (manages participants) / participant / reader. `private.can_post_in_conversation` gates `messages` and attachment inserts; `private.can_manage_participants` gates `add_conversation_participants(…, p_role)`, `share_conversation_history`, `set_participant_role`, `remove_conversation_participant`.
 - **Transfer = fork.** `transfer_conversation` creates the sender's copy (`forked_from`, `transferred_to`, `transferred_at`), copies the visible messages and their sources (returns the id map), hands the original to the recipient (`received_from`) and returns `{handover, copy, messages}`; `collaboration/server/fork.ts` (audited) then copies the stored files and re-keys the Hide values for the copy. The UI moves the sender to the copy (`CopyBanner`).
 - **Personal memory.** `personal_memory` (own rows only, 50 per person), managed on the profile page; `chat-service.ts` adds it to the system prompt ("About the person you help") only outside groups, masked with Hide.
-- **Automatic client memory.** After the `done` event of an answer in a linked conversation, the browser calls `autoClientMemoryAction` (company switch `company_ai_settings.auto_client_memory`, conversation switch `conversations.feed_memory`, write right on the client memory, once per answer via `source_ref.message_id`); entries are `source_type = 'auto'`; `undoAutoMemoryAction` removes them.
+- **Automatic client memory.** After the `done` event of an answer in a linked conversation, the browser calls `autoClientMemoryAction` (company switch `company_ai_settings.auto_client_memory`, conversation switch `conversations.feed_memory`, write right on the client memory, once per answer via `source_ref.message_id`); entries are `source_type = 'auto'`; `undoAutoMemoryAction` removes them. *Corrected 2026-11-28:* replaced by Cendr Consciousness learning (2026-11-06): `autoClientMemoryAction` no longer exists; the server queues a `memory_jobs` row at the end of the answer (`enqueue_memory_job`, same switches and write right) and runs it in `after()` with the person's session (`memory/server/learning.ts`, §A2.1 step 13, `docs/CONSCIOUSNESS.md` §3); undo and forget are in `memory/server/consciousness-actions.ts`.
 - **Dictation.** `POST /api/dictation` (member, company switch `dictation_enabled`, ≤ 12 MB, ≤ 5 min, magic bytes: WebM, Ogg, MP4, WAV, MP3; quota check) → `dictation/server/transcribe.ts` (AI SDK `transcribe`, `DICTATION_MODEL`, default `gpt-4o-transcribe`; fixed text in test mode) → text returned, nothing stored; usage feature `dictation`, credits per minute from `platform_settings` (read by the audited `usage/server/record.ts`). UI `dictation/ui/dictation-button.tsx` (MediaRecorder, timer, cancel, stop).
-- **Dictation, Wispr-like (2026-11-10).** The microphone samples the voice level every 60 ms (`dictation/segments.ts`: a part ends at a pause of 450 ms once it is 2.5 s long, at a 150 ms pause after 15 s, always at 22 s; silent parts are not sent) and rotates `MediaRecorder`s on the same stream. Parts are transcribed one after another with `context` = the last 600 characters already transcribed; `transcribe.ts` passes `prompt` = product vocabulary + that context (`dictation/cleanup.ts → transcriptionPrompt`). The text so far is shown under the field (`onLive`, `LiveDictation`). At the end `POST /api/dictation/clean` (member, company switch, ≤ 12,000 characters) runs `tidyDictation` (hesitations, words said twice except "nous nous", "vous vous"…, capitals) and, with ≥ 4 words and ≤ 8,000 characters, a fast OpenAI model the company allows through `runMemoryTask(feature: "dictation")` with `cleanupSystem`; `acceptCleanup` keeps its version only between 0.45× and 1.3× the length. The client falls back to `tidyDictation` after 25 s. "Voir l'original" swaps the text back (`onReplace`). Known transcription artefacts on silence (subtitle credits) are dropped (`isPhantomTranscript`). Push-to-talk in the chat composer: hold Ctrl + Shift + Space (window listener, `useEffectEvent`); a press shorter than 400 ms leaves the microphone on until the next press; Échap cancels.
+- **Dictation, Wispr-like (2026-11-10).** The microphone samples the voice level every 60 ms (`dictation/segments.ts`: a part ends at a pause of 450 ms once it is 2.5 s long, at a 150 ms pause after 15 s, always at 22 s; silent parts are not sent) and rotates `MediaRecorder`s on the same stream. Parts are transcribed one after another with `context` = the last 600 characters already transcribed; `transcribe.ts` passes `prompt` = product vocabulary + that context (`dictation/cleanup.ts → transcriptionPrompt`). *Corrected 2026-11-28:* since the founder's report of that day, each part sends **only the audio** (no hint, no previous text; the language is detected, then named once the first words make it clear: `transcribe.ts`); parts are still transcribed one after another (`s.chain` in `dictation/ui/dictation-button.tsx`), and the polished version is used only if it arrives within 3 s; current timings in `docs/DICTATION.md`. The text so far is shown under the field (`onLive`, `LiveDictation`). At the end `POST /api/dictation/clean` (member, company switch, ≤ 12,000 characters) runs `tidyDictation` (hesitations, words said twice except "nous nous", "vous vous"…, capitals) and, with ≥ 4 words and ≤ 8,000 characters, a fast OpenAI model the company allows through `runMemoryTask(feature: "dictation")` with `cleanupSystem`; `acceptCleanup` keeps its version only between 0.45× and 1.3× the length. The client falls back to `tidyDictation` after 25 s. "Voir l'original" swaps the text back (`onReplace`). Known transcription artefacts on silence (subtitle credits) are dropped (`isPhantomTranscript`). Push-to-talk in the chat composer: hold Ctrl + Shift + Space (window listener, `useEffectEvent`); a press shorter than 400 ms leaves the microphone on until the next press; Échap cancels.
 - **Company switches** `admin_set_ai_features` ("models" scope), shown on Administration → Modèles.
 
 ## 24. Implementation notes (our console: versions, preview, Debug)

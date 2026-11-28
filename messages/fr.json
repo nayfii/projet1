@@ -1858,7 +1858,7 @@
       },
       "meeting_minutes": {
         "name": "Compte rendu de réunion",
-        "description": "Notes, transcription ou audio → compte rendu avec décisions et actions.",
+        "description": "Notes ou transcription → compte rendu avec décisions et actions.",
         "fields": {
           "files": "Notes ou transcription (fichier)",
           "notes": "Ou collez vos notes",

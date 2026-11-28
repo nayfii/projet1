@@ -398,7 +398,7 @@ export const BUILTIN_AGENTS: BuiltinAgent[] = [
     key: "meeting_minutes",
     department: "management",
     name: "Meeting Minutes",
-    description: "Notes, transcript or audio file → minutes with decisions and action items.",
+    description: "Notes or transcript → minutes with decisions and action items.",
     fields: [
       { key: "files", type: "files", required: false, label: "Notes or transcript (file)" },
       { key: "notes", type: "textarea", required: false, label: "Or paste your notes" },
