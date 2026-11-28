@@ -24,7 +24,7 @@ function DropdownMenuContent({
         sideOffset={sideOffset}
         className={cn(
           "glass-solid z-50 min-w-48 overflow-hidden rounded-[14px] border p-1 text-popover-foreground",
-          "data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-[0.97] data-[state=closed]:animate-out data-[state=closed]:fade-out-0",
+          "origin-(--radix-dropdown-menu-content-transform-origin) duration-[var(--dur-standard)] ease-[var(--ease-out)] data-[state=closed]:duration-[var(--dur-micro)] data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-[0.97] data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-[0.97]",
           className,
         )}
         {...props}
@@ -97,7 +97,7 @@ function DropdownMenuSubContent({ className, ...props }: React.ComponentProps<ty
     <MenuPrimitive.Portal>
       <MenuPrimitive.SubContent
         sideOffset={4}
-        className={cn("z-50 min-w-44 overflow-hidden rounded-lg border bg-popover p-1 text-popover-foreground shadow-md data-[state=open]:animate-in data-[state=open]:fade-in-0", className)}
+        className={cn("z-50 min-w-44 overflow-hidden rounded-lg border bg-popover p-1 text-popover-foreground shadow-md origin-(--radix-dropdown-menu-content-transform-origin) duration-[var(--dur-standard)] ease-[var(--ease-out)] data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-[0.97]", className)}
         {...props}
       />
     </MenuPrimitive.Portal>

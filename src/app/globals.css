@@ -442,3 +442,87 @@
     animation-delay: 0.8s;
   }
 }
+
+/*
+ * Motion utilities (docs/MOTION.md). CSS only, so they work in server components and from the first
+ * paint, without waiting for JavaScript. Tokens in appearance.css; JavaScript presets in src/lib/motion.ts.
+ * Only opacity and transform move. Everything stops for people who ask for less motion (rule above).
+ */
+@keyframes motion-enter {
+  from {
+    opacity: 0;
+    transform: translateY(var(--rise));
+  }
+}
+@keyframes motion-pop {
+  from {
+    opacity: 0;
+    transform: scale(var(--pop-scale));
+  }
+}
+@keyframes motion-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes motion-shimmer {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+@layer utilities {
+  /* A page's block coming in once: fades and rises a few pixels. */
+  .motion-enter {
+    animation: motion-enter var(--dur-entrance) var(--ease-out) both;
+  }
+  /* Its children come in one after another (the first eight wait their turn, the rest come together). */
+  .motion-stagger > * {
+    animation: motion-enter var(--dur-entrance) var(--ease-out) both;
+  }
+  .motion-stagger > :nth-child(2) { animation-delay: calc(var(--stagger) * 1); }
+  .motion-stagger > :nth-child(3) { animation-delay: calc(var(--stagger) * 2); }
+  .motion-stagger > :nth-child(4) { animation-delay: calc(var(--stagger) * 3); }
+  .motion-stagger > :nth-child(5) { animation-delay: calc(var(--stagger) * 4); }
+  .motion-stagger > :nth-child(6) { animation-delay: calc(var(--stagger) * 5); }
+  .motion-stagger > :nth-child(7) { animation-delay: calc(var(--stagger) * 6); }
+  .motion-stagger > :nth-child(n + 8) { animation-delay: calc(var(--stagger) * 7); }
+  /* Something that appears where it was asked for (a chip, a card just created, a result). */
+  .motion-pop {
+    animation: motion-pop var(--dur-standard) var(--ease-out) both;
+  }
+  .motion-fade {
+    animation: motion-fade var(--dur-standard) var(--ease-out) both;
+  }
+  /* A clickable card: lifts by a pixel under the mouse, presses in when clicked. */
+  .motion-lift {
+    transition:
+      transform var(--dur-micro) var(--ease-out),
+      border-color var(--dur-micro) var(--ease-out),
+      background-color var(--dur-micro) var(--ease-out);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .motion-lift:hover {
+      transform: translateY(-1px);
+      border-color: color-mix(in srgb, var(--foreground) 18%, var(--border));
+    }
+  }
+  .motion-lift:active {
+    transform: translateY(0) scale(0.99);
+    transition-duration: var(--dur-instant);
+  }
+  /* Something being prepared: a soft light passes over its shape. */
+  .motion-shimmer {
+    position: relative;
+    overflow: hidden;
+  }
+  .motion-shimmer::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--foreground) 6%, transparent), transparent);
+    animation: motion-shimmer 1.6s var(--ease-in-out) infinite;
+  }
+}

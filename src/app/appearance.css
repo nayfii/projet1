@@ -97,12 +97,25 @@
   --chart-2: #d95926;
   --chart-3: #199e70;
 
-  /* Motion tokens: instant-feeling controls, soft panels, calm layout changes. */
-  --ease-out-soft: cubic-bezier(0.2, 0.7, 0.2, 1);
+  /* Motion tokens (docs/MOTION.md; the same values for JavaScript in src/lib/motion.ts). Fast, quiet,
+   * never bouncing; ease-out for anything that enters or answers the person, never ease-in. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-out-soft: var(--ease-out);
   --ease-standard: cubic-bezier(0.3, 0.6, 0.2, 1);
-  --dur-micro: 150ms;
-  --dur-panel: 220ms;
+  --dur-instant: 100ms; /* press feedback, toggles */
+  --dur-micro: 150ms; /* hovers, small state changes, tooltips */
+  --dur-standard: 200ms; /* dropdowns, popovers, switching a view */
+  --dur-panel: 220ms; /* panels, sheets' content */
+  --dur-complex: 300ms; /* dialogs, layout changes, a card expanding */
   --dur-layout: 300ms;
+  --dur-entrance: 420ms; /* a page's sections coming in, once */
+  --dur-data: 700ms; /* numbers rolling, bars and lines drawing */
+  --stagger: 40ms; /* between items coming in one after another */
+  --rise: 6px; /* how far things travel when they come in */
+  --press-scale: 0.97;
+  --pop-scale: 0.97; /* menus and dialogs start a little smaller, never from 0 */
 
   /* Glisse (Liquid Glass controls): our accent and surfaces. */
   --lg-on: var(--brand);
@@ -737,19 +750,29 @@ html:root:not([data-theme="atmosphere"]) .shell-topbar {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
-/* Rows light up flat: a level-4 hover, level 4 for the page you are on. */
-html:root:not([data-theme="atmosphere"]) .shell-lens,
+/* Rows light up flat: a soft level-4 pill glides under the mouse, and the page you are on has a
+ * level-4 pill that glides to it (the same moving parts as Atmosphère's glass, without the glass). */
 html:root:not([data-theme="atmosphere"]) .hover-pill {
-  display: none;
-}
-html:root:not([data-theme="atmosphere"]) .shell-nav .glass-interactive:hover {
   background-color: var(--sidebar-hover);
+  background-image: none;
+  box-shadow: none;
+}
+html:root:not([data-theme="atmosphere"]) .shell-lens {
+  background-color: var(--sidebar-selected);
+  box-shadow: none;
+}
+html:root:not([data-theme="atmosphere"]) .shell-lens[data-lifted] {
+  box-shadow: none;
+  transform-origin: center;
 }
 html:root:not([data-theme="atmosphere"]) .glass-interactive:is([aria-current="page"], [data-active], [aria-selected="true"]),
-html:root:not([data-theme="atmosphere"]) .shell-nav .glass-interactive[aria-current="page"] {
+html:root:not([data-theme="atmosphere"]) .shell-nav:not([data-lens-ready]) .glass-interactive[aria-current="page"] {
   background-color: var(--sidebar-selected);
   background-image: none;
   box-shadow: none;
+}
+html:root:not([data-theme="atmosphere"]) .shell-nav[data-lens-ready] .glass-interactive[aria-current="page"] {
+  background-color: transparent;
 }
 html:root:not([data-theme="atmosphere"]) .glass-interactive:active {
   transform: none;

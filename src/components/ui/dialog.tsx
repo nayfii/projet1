@@ -22,7 +22,7 @@ function DialogContent({
       {/* Firm frosted glass, ready at once (a dialog opens instantly, even the first time). */}
       <DialogPrimitive.Content
         className={cn(
-          "glass-solid fixed left-1/2 top-1/2 z-50 grid w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 gap-4 rounded-[22px] border p-6 text-popover-foreground duration-[var(--dur-panel)] ease-[var(--ease-standard)]",
+          "glass-solid fixed left-1/2 top-1/2 z-50 grid w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 gap-4 rounded-[22px] border p-6 text-popover-foreground duration-[var(--dur-complex)] ease-[var(--ease-out)] data-[state=closed]:duration-[var(--dur-micro)]",
           "data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-[0.97] data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-[0.98]",
           className,
         )}

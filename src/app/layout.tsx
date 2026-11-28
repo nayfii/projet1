@@ -5,6 +5,7 @@ import "@fontsource-variable/inter/opsz.css";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getTranslations } from "next-intl/server";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { MotionProvider } from "@/components/motion/motion-provider";
 import { Toaster } from "@/components/ui/toaster";
 import { AmbientBackground } from "@/components/shell/ambient-background";
 import { AppearanceProvider } from "@/components/appearance/appearance-provider";
@@ -99,7 +100,9 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         <AmbientBackground />
         <NextIntlClientProvider>
           <AppearanceProvider initial={initial}>
-            <TooltipProvider>{children}</TooltipProvider>
+            <TooltipProvider>
+              <MotionProvider>{children}</MotionProvider>
+            </TooltipProvider>
             <Toaster />
           </AppearanceProvider>
         </NextIntlClientProvider>

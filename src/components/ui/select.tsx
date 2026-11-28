@@ -33,7 +33,7 @@ function SelectContent({ className, children, position = "popper", ...props }: R
         sideOffset={4}
         className={cn(
           "glass-solid relative z-50 max-h-72 min-w-[8rem] overflow-hidden rounded-[14px] border text-popover-foreground",
-          "data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0",
+          "origin-(--radix-select-content-transform-origin) duration-[var(--dur-standard)] ease-[var(--ease-out)] data-[state=closed]:duration-[var(--dur-micro)] data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-[0.97] data-[state=closed]:animate-out data-[state=closed]:fade-out-0",
           position === "popper" && "w-full min-w-[var(--radix-select-trigger-width)]",
           className,
         )}

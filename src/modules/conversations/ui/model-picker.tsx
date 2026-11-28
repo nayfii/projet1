@@ -15,6 +15,7 @@ import { modelDisplay, MODEL_CHOICE_AUTO, type ModelTier } from "@/modules/provi
 import { PROVIDER_IDS, type ProviderId } from "@/modules/providers/types";
 import { cn } from "@/lib/utils";
 import { AssistantAvatar } from "@/modules/avatars/ui/assistant-avatar";
+import { Swap } from "@/components/motion/swap";
 
 export type PickerModel = {
   id: string;
@@ -62,20 +63,23 @@ export function ModelPicker({
             : "h-8 max-w-56 rounded-full pr-2.5 pl-1 text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground",
         )}
       >
-        {isAuto || !current ? (
-          <>
-            <AssistantAvatar provider="auto" size={header ? 20 : 22} />
-            <span className={cn(nameClass, "font-medium text-foreground")}>{t("auto")}</span>
-          </>
-        ) : (
-          <>
-            <AssistantAvatar provider={current.provider} size={header ? 20 : 22} />
-            <span className={nameClass}>
-              <span className="font-medium text-foreground">{modelDisplay(current.provider, current.label).brand}</span>{" "}
-              <span className={header ? "text-muted-foreground" : undefined}>{modelDisplay(current.provider, current.label).name}</span>
-            </span>
-          </>
-        )}
+        {/* Switching model: the new logo and name slide in softly where the old ones were. */}
+        <Swap id={isAuto || !current ? "auto" : current.id} className="flex min-w-0 items-center gap-1.5">
+          {isAuto || !current ? (
+            <>
+              <AssistantAvatar provider="auto" size={header ? 20 : 22} />
+              <span className={cn(nameClass, "font-medium text-foreground")}>{t("auto")}</span>
+            </>
+          ) : (
+            <>
+              <AssistantAvatar provider={current.provider} size={header ? 20 : 22} />
+              <span className={nameClass}>
+                <span className="font-medium text-foreground">{modelDisplay(current.provider, current.label).brand}</span>{" "}
+                <span className={header ? "text-muted-foreground" : undefined}>{modelDisplay(current.provider, current.label).name}</span>
+              </span>
+            </>
+          )}
+        </Swap>
         <ChevronDownIcon className={cn("shrink-0", header ? "size-4 text-muted-foreground" : "size-3.5")} />
       </DropdownMenuTrigger>
       <DropdownMenuContent align={align} side={header ? "bottom" : "top"} className="w-72">
