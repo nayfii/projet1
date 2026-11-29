@@ -1,13 +1,13 @@
 import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
-import { parseChartSpec } from "@/modules/conversations/chart-spec";
-import { isArtifactKind, readArtifact } from "@/modules/artifacts/parse";
+import { exportForm, fenceClosed, readBlock, TABLE_LANGUAGES } from "@/modules/conversations/blocks/registry";
 
 /**
  * An AI answer (Markdown) as simple blocks, the common ground of the Word, PDF, CSV and Excel exports.
- * Citation marks ([S1]) are dropped; a chart becomes the table of its data; an artifact block
- * (````artifact-sheet …) becomes its content, as the artifact's own export reads it.
+ * Citation marks ([S1]) are dropped. Fenced blocks of a registered language take their export form from the
+ * answer blocks' registry (`conversations/blocks/registry.ts`): a chart becomes the table of its data, an
+ * artifact block (````artifact-sheet …) its content as the artifact's own export reads it; the others stay code.
  */
 
 export type Inline = { text: string; bold?: boolean; italic?: boolean; code?: boolean };
@@ -20,7 +20,16 @@ export type Block =
   | { type: "quote"; inlines: Inline[] }
   | { type: "rule" };
 
-type Node = { type: string; value?: string; depth?: number; ordered?: boolean; lang?: string | null; meta?: string | null; children?: Node[] };
+type Node = {
+  type: string;
+  value?: string;
+  depth?: number;
+  ordered?: boolean;
+  lang?: string | null;
+  meta?: string | null;
+  position?: { start: { offset?: number }; end: { offset?: number } };
+  children?: Node[];
+};
 
 const CITATION = /\s?\[S\d{1,2}\]/g;
 
@@ -43,7 +52,27 @@ function inlines(node: Node, style: Omit<Inline, "text"> = {}): Inline[] {
 
 export const plain = (parts: Inline[]) => parts.map((p) => p.text).join("").trim();
 
-function toBlocks(node: Node): Block[] {
+/** A fenced block: its form from the answer blocks' registry, or its code. */
+function codeBlocks(node: Node, source: string): Block[] {
+  const start = node.position?.start.offset;
+  const end = node.position?.end.offset;
+  const closed = start !== undefined && end !== undefined ? fenceClosed(source, start, end) : undefined;
+  const block = readBlock(node.lang, node.value ?? "", { closed, info: node.meta ?? "" });
+  const form = block ? exportForm(block) : { as: "code" as const, text: node.value ?? "" };
+  switch (form.as) {
+    case "code":
+      return [{ type: "code", text: form.text }];
+    case "table":
+      return [...(form.title ? [{ type: "paragraph" as const, inlines: [{ text: form.title, bold: true }] }] : []), { type: "table", header: form.header, rows: form.rows }];
+    case "markdown": {
+      const content = markdownToBlocks(form.body);
+      const titled = !form.title || content[0]?.type === "heading";
+      return titled ? content : [{ type: "heading", level: 2, inlines: [{ text: form.title }] }, ...content];
+    }
+  }
+}
+
+function toBlocks(node: Node, source: string): Block[] {
   switch (node.type) {
     case "heading":
       return [{ type: "heading", level: node.depth ?? 1, inlines: inlines(node) }];
@@ -62,36 +91,20 @@ function toBlocks(node: Node): Block[] {
       const [head, ...rows] = (node.children ?? []).map((row) => (row.children ?? []).map((cell) => plain(inlines(cell))));
       return head ? [{ type: "table", header: head, rows }] : [];
     }
-    case "code": {
-      const kind = node.lang?.startsWith("artifact-") ? node.lang.slice("artifact-".length) : null;
-      if (kind && isArtifactKind(kind)) {
-        const artifact = readArtifact(kind, node.value ?? "", node.meta ?? "");
-        if (kind === "code") return [{ type: "code", text: artifact.body }];
-        const content = markdownToBlocks(artifact.body);
-        const titled = !artifact.title || content[0]?.type === "heading";
-        return titled ? content : [{ type: "heading", level: 2, inlines: [{ text: artifact.title }] }, ...content];
-      }
-      const spec = node.lang === "chart" ? parseChartSpec(node.value ?? "") : null;
-      if (spec) {
-        return [
-          ...(spec.title ? [{ type: "paragraph" as const, inlines: [{ text: spec.title, bold: true }] }] : []),
-          { type: "table", header: ["", ...spec.series.map((s) => s.name)], rows: spec.labels.map((label, i) => [label, ...spec.series.map((s) => String(s.values[i]))]) },
-        ];
-      }
-      return [{ type: "code", text: node.value ?? "" }];
-    }
+    case "code":
+      return codeBlocks(node, source);
     case "blockquote":
       return [{ type: "quote", inlines: (node.children ?? []).flatMap((c) => inlines(c)) }];
     case "thematicBreak":
       return [{ type: "rule" }];
     default:
-      return (node.children ?? []).flatMap(toBlocks);
+      return (node.children ?? []).flatMap((c) => toBlocks(c, source));
   }
 }
 
 export function markdownToBlocks(markdown: string): Block[] {
   const tree = unified().use(remarkParse).use(remarkGfm).parse(markdown) as Node;
-  return (tree.children ?? []).flatMap(toBlocks).filter((b) => !(b.type === "paragraph" && !plain(b.inlines)));
+  return (tree.children ?? []).flatMap((c) => toBlocks(c, markdown)).filter((b) => !(b.type === "paragraph" && !plain(b.inlines)));
 }
 
 export const tablesOf = (blocks: Block[]) => blocks.filter((b): b is Extract<Block, { type: "table" }> => b.type === "table");
@@ -100,8 +113,10 @@ export const tablesOf = (blocks: Block[]) => blocks.filter((b): b is Extract<Blo
  * Whether an answer has a table (or a chart) to export as CSV or Excel: exactly what the export
  * route finds (a quick look first, the full reading only when a table may be there).
  */
+const TABLE_BLOCK = new RegExp(`\`\`\`(?:${TABLE_LANGUAGES.join("|")})\\s*\\n`);
+
 export function hasTable(markdown: string): boolean {
-  if (!/^\s*\|.+\|\s*\n\s*\|[\s:|-]+\|/m.test(markdown) && !/```chart\s*\n/.test(markdown)) return false;
+  if (!/^\s*\|.+\|\s*\n\s*\|[\s:|-]+\|/m.test(markdown) && !TABLE_BLOCK.test(markdown)) return false;
   return tablesOf(markdownToBlocks(markdown)).length > 0;
 }
 

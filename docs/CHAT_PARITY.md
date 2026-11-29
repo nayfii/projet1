@@ -30,7 +30,7 @@ interface is reused (CLAUDE.md §13).
 
 ## Summary
 
-48 capabilities compared: **11 Done** (2 of them blocked by keys or credit), **13 Partial**, **24 Missing**.
+48 capabilities compared: **12 Done** (2 of them blocked by keys or credit), **12 Partial**, **24 Missing** (after step 14.1, 2026-11-29; 11 / 13 / 24 when written).
 Already at parity: answers in Markdown with tables and code, documents in the right panel with versions and
 downloads, ready-to-send cards, image analysis, file text analysis, dictation, downloads in PDF / Word / Excel / CSV,
 creating a reusable tool from a conversation, custom assistants and project spaces; image creation and web search are
@@ -48,7 +48,7 @@ Sources are numbered `[O…]` OpenAI (ChatGPT), `[A…]` Anthropic (Claude), `[G
 
 | # | Capability | Reference (source) | State in Cendr (proof) | How Cendr does it natively, provider-independent | P | M | Dependency / blocker |
 |---|---|---|---|---|---|---|---|
-| CP-01 | Answer blocks drawn by kind (chart, card, diagram, quiz…), heavy ones loaded on demand, with a text fallback | Writing and code blocks [O2]; visuals inside answers [A2] | **Partial**: a fixed switch in `conversations/ui/markdown.tsx` (`pre`: chart, artifact, copy-*, hyperframes, editplan); one lazy block (`render/ui/edit-plan-block.tsx` via `React.lazy`) | One registry: block language → hand-written validator (like `conversations/chart-spec.ts`, so zod stays out of the first load), lazy component, text fallback, export fallback; used by `markdown.tsx` and `exports/blocks.ts`. No library · no server cost | P0 | 14 | — |
+| CP-01 | Answer blocks drawn by kind (chart, card, diagram, quiz…), heavy ones loaded on demand, with a text fallback | Writing and code blocks [O2]; visuals inside answers [A2] | **Done** (14.1, 2026-11-29): one registry `conversations/blocks/registry.ts` (fence language → hand-written validator, rule while the block is written, export form) read by `conversations/ui/markdown.tsx` (views in `conversations/ui/blocks/answer-block.tsx`; closing fence marked by `ui/blocks/closed-fences.ts`) and `exports/blocks.ts`; lazy views through `ui/blocks/lazy-block.tsx` (the code meanwhile and on failure); `tests/unit/blocks.test.ts` | One registry: block language → hand-written validator (like `conversations/chart-spec.ts`, so zod stays out of the first load), lazy component, text fallback, export fallback; used by `markdown.tsx` and `exports/blocks.ts`. No library · no server cost | P0 | 14 | — |
 | CP-02 | Switching model keeps what was created (artifacts, results, files) | Cendr's own promise (CLAUDE.md §4.1 "Continue with Claude"; MASTER_PLAN scenario A) | **Partial** (MOD-21): one context builder `conversations/context.ts`; artifacts travel as text inside messages; no typed parts for results | Typed message parts (text, artifact, block and its result, web sources, attachments) derived by one pure function from the stored text, read by `context.ts`, `artifacts/parse.ts` and the exports; results (a quiz score, a computation) reach the next model, whoever it is, as compact text. No new table · no server cost | P0 | 14 | — |
 | CP-03 | Chat page split into parts (composer, timeline, header, workspace) | — (maintainability: ARCHITECTURE R10) | **Partial**: `conversations/ui/chat-view.tsx` is 2,274 lines | Split without changing behaviour, under the existing e2e suite, before adding the panel, voice and research controls | P1 | 14 | — |
 | CP-04 | Very long conversations: load older messages; live text after a reload | — | **Partial**: the page shows the newest 1,000 messages (Mission 07); CHAT-12 (the answer appears when done) | "Load older" by key; replay of a streaming answer from stored progress | P3 | 14 | coordinate with Mission 28 pass 2 (the page sending ~100 messages) |
@@ -74,7 +74,7 @@ Sources are numbered `[O…]` OpenAI (ChatGPT), `[A…]` Anthropic (Claude), `[G
 | CP-14 | Calculators and simulators | Compound-interest curve and clickable tables in answers [A2]; dynamic view [G9] | **Missing** (CHAT-21) | ` ```calculator `: inputs and formulas computed live by our own small arithmetic parser (no `eval`, bounded length and depth); richer simulators as HTML artifacts (CP-20). No library · no server cost | P2 | 15 | — |
 | CP-15 | Timelines and comparators | Infographics and web pages from a document [G1]; visuals in answers [A2] | **Partial**: Markdown tables only | ` ```timeline ` and ` ```compare ` native components (dates; criteria with the best value marked); Mermaid's timeline as an alternative | P2 | 15 | — |
 | CP-16 | Maps | A map with local results in search answers [O8] | **Missing** | ` ```map ` points on a static SVG base map (Natural Earth, public domain; d3-geo, ISC), on demand; coordinates written by the model are labelled approximate · no server cost | P3 | 15 | street-level maps need a tile provider (paid, or a strict usage policy): founder |
-| CP-17 | Ready-to-send content (e-mail, message, post, prompt) | Writing blocks [O2] | **Done**: `CopyBlock` in `conversations/ui/markdown.tsx` (CHAT-10) | Moves into the registry of CP-01 | — | 14 | — |
+| CP-17 | Ready-to-send content (e-mail, message, post, prompt) | Writing blocks [O2] | **Done**: `CopyBlock` (`conversations/ui/blocks/copy-block.tsx`, CHAT-10), one entry of the registry of CP-01 since 14.1 | — | — | 14 | — |
 
 ### D. The right panel — Canvas / Artifacts style (Mission 16)
 
@@ -189,6 +189,14 @@ FEATURE_MATRIX, ARCHITECTURE §A3 (artifact engine row), SECURITY.md (new data f
 ### Mission 14 — Universal chat architecture
 
 **14.1 — One registry for answer blocks (no behaviour change)** · CP-01, CP-17 · P0
+- *State*: **done 2026-11-29**. Registry `conversations/blocks/registry.ts` (chart, artifact-*, copy-*, hyperframes, editplan,
+  each with its validator, `whileWriting` rule and export form; exact fence languages — the page used to accept prefixes
+  such as ```` ```chartjs ````, the exports did not); views `conversations/ui/blocks/` (`answer-block.tsx`, `code-block.tsx`,
+  `copy-block.tsx`, `lazy-block.tsx`, `closed-fences.ts`); `markdown.tsx` and `exports/blocks.ts` read it. Blocks drawn
+  from their whole text (chart, edit plan) wait for their closing fence; cards that follow the text (artifact,
+  ready-to-send, composition) draw at once, as before. A lazy view that fails to load shows the code. Chat first load
+  +1.0 KB gzip (464.0 KB), shared chunk unchanged (227.6 KB). Tests: `tests/unit/blocks.test.ts` (14, incl. the
+  Markdown rendered on the server); e2e `chat`, `chat-ux`, `csp`, `agents` against the build.
 - *Extends*: `conversations/ui/markdown.tsx` (the `pre` switch becomes the registry), a pure
   `conversations/blocks/registry.ts` (language → validator, text fallback, export text) with lazy components under
   `conversations/ui/blocks/`; `exports/blocks.ts` reads the same registry; chart, artifact, copy, hyperframes and

@@ -1,0 +1,153 @@
+import { ARTIFACT_KINDS, readArtifact, type ArtifactKind } from "@/modules/artifacts/parse";
+import { parseChartSpec, type ChartSpec } from "../chart-spec";
+
+/**
+ * Answer blocks (docs/CHAT_PARITY.md CP-01): the fenced blocks a model writes in an answer that Cendr shows as
+ * something other than code — a chart, an artifact card, a ready-to-send card, a Motion Design composition, a
+ * Video Editor plan. ONE registry, read by the chat's Markdown (`ui/blocks/answer-block.tsx`), the exports
+ * (`exports/blocks.ts`) and the message parts (`conversations/parts.ts`). A new kind of block is one entry here
+ * (its fence languages, its validator, its export form) and one view in `ui/blocks/answer-block.tsx`.
+ *
+ * Pure: no React, no zod. It runs in the chat's first load for every answer and on our server. Each entry's
+ * reader is the block's validator, hand-written with bounds (like `chart-spec.ts`); when it says no, the block
+ * stays shown as code. A heavy check (zod, a parser) belongs to the entry's view, loaded on demand.
+ */
+
+export const COPY_KINDS = ["email", "message", "linkedin", "prompt", "text"] as const;
+export type CopyKind = (typeof COPY_KINDS)[number];
+
+/** What each kind of block holds once read. */
+export type BlockData = {
+  chart: ChartSpec;
+  /** The block's inside (header lines and content) and its info string after the language (`title="…"`). */
+  artifact: { kind: ArtifactKind; raw: string; info: string };
+  copy: { kind: CopyKind; text: string };
+  hyperframes: { text: string };
+  /** A JSON object; the full plan is checked by its view (zod, loaded on demand). */
+  editplan: { text: string };
+};
+export type BlockId = keyof BlockData;
+export type AnswerBlock = { [K in BlockId]: { id: K; lang: string; data: BlockData[K] } }[BlockId];
+
+/** How a block goes into the Word, PDF, Excel and CSV exports (`exports/blocks.ts`). */
+export type ExportForm =
+  | { as: "code"; text: string }
+  | { as: "table"; title?: string; header: string[]; rows: string[][] }
+  /** Markdown read again by the exports, under `title` when it does not start with a heading. */
+  | { as: "markdown"; title: string; body: string };
+
+type Entry<K extends BlockId> = {
+  /** The fence languages it takes, exactly (```chart, ````artifact-sheet…). */
+  languages: readonly string[];
+  /** The validator: the block's data, or null (the block stays code). `text` is the inside without its last newline. */
+  read: (text: string, lang: string, info: string) => BlockData[K] | null;
+  /**
+   * While the block is still being written (its closing fence not there yet): "draw" shows it already (a card that
+   * follows the text), "code" keeps the code until the block is closed — the rule for anything parsed or drawn
+   * from its whole text.
+   */
+  whileWriting: "draw" | "code";
+  /** Its form in the exports. */
+  exported: (data: BlockData[K]) => ExportForm;
+};
+
+const asCode = ({ text }: { text: string }): ExportForm => ({ as: "code", text });
+
+const ENTRIES: { [K in BlockId]: Entry<K> } = {
+  chart: {
+    languages: ["chart"],
+    read: (text) => parseChartSpec(text),
+    whileWriting: "code",
+    // A chart becomes the table of its data.
+    exported: (spec) => ({
+      as: "table",
+      ...(spec.title ? { title: spec.title } : {}),
+      header: ["", ...spec.series.map((s) => s.name)],
+      rows: spec.labels.map((label, i) => [label, ...spec.series.map((s) => String(s.values[i]))]),
+    }),
+  },
+  artifact: {
+    languages: ARTIFACT_KINDS.map((kind) => `artifact-${kind}`),
+    read: (text, lang, info) => ({ kind: lang.slice("artifact-".length) as ArtifactKind, raw: text, info }),
+    // The card says "being written" until the block is finished (`artifacts/ui/artifact-card.tsx`).
+    whileWriting: "draw",
+    // Its content, as the artifact's own export reads it.
+    exported: ({ kind, raw, info }) => {
+      const artifact = readArtifact(kind, raw, info);
+      return kind === "code" ? { as: "code", text: artifact.body } : { as: "markdown", title: artifact.title, body: artifact.body };
+    },
+  },
+  copy: {
+    languages: COPY_KINDS.map((kind) => `copy-${kind}`),
+    read: (text, lang) => ({ kind: lang.slice("copy-".length) as CopyKind, text }),
+    // The card follows the text until the person edits it.
+    whileWriting: "draw",
+    exported: asCode,
+  },
+  hyperframes: {
+    languages: ["hyperframes"],
+    read: (text) => ({ text }),
+    // Folded under the answer from its first line: the preview is the render panel's (`render/ui/render-panel.tsx`).
+    whileWriting: "draw",
+    exported: asCode,
+  },
+  editplan: {
+    languages: ["editplan"],
+    read: (text) => (isJsonObject(text) ? { text } : null),
+    whileWriting: "code",
+    exported: asCode,
+  },
+};
+
+const BY_LANGUAGE = new Map<string, BlockId>(
+  (Object.keys(ENTRIES) as BlockId[]).flatMap((id) => ENTRIES[id].languages.map((lang) => [lang, id] as const)),
+);
+
+/** Whether this fence language is a registered block (anything else is code). */
+export const isBlockLanguage = (lang: string | null | undefined): boolean => Boolean(lang && BY_LANGUAGE.has(lang));
+
+/**
+ * The block a fence holds, or null: an unknown language, a block its validator refuses, or one still being
+ * written whose entry waits for its end (`closed: false`). `text` is the fence's inside; one final newline is
+ * ignored (the Markdown renderer adds it, the parser of the exports does not).
+ */
+export function readBlock(lang: string | null | undefined, text: string, options: { closed?: boolean; info?: string } = {}): AnswerBlock | null {
+  const id = lang ? BY_LANGUAGE.get(lang) : undefined;
+  if (!id) return null;
+  const entry = ENTRIES[id] as Entry<BlockId>;
+  if (options.closed === false && entry.whileWriting === "code") return null;
+  const data = entry.read(text.replace(/\n$/, ""), lang!, options.info ?? "");
+  return data === null ? null : ({ id, lang: lang!, data } as AnswerBlock);
+}
+
+/** A block's form in the exports. */
+export function exportForm(block: AnswerBlock): ExportForm {
+  return (ENTRIES[block.id] as Entry<BlockId>).exported(block.data as never);
+}
+
+/** Languages whose block exports as a table (a quick look for "is there a table to export?"). */
+export const TABLE_LANGUAGES = ["chart"] as const;
+
+/**
+ * Whether the fenced block found at [start, end) of `source` (a Markdown parser's positions) has its closing
+ * fence. A block still being written runs to the end of the text without one. Indentation and blockquote marks
+ * before the fences are ignored.
+ */
+export function fenceClosed(source: string, start: number, end: number): boolean {
+  const lines = source.slice(start, end).replace(/\s+$/, "").split("\n");
+  if (lines.length < 2) return false;
+  const bare = (line: string) => line.replace(/^(?:[ \t]*>)*[ \t]*/, "");
+  const open = /^(`{3,}|~{3,})/.exec(bare(lines[0]))?.[1];
+  const close = /^(`{3,}|~{3,})\s*$/.exec(bare(lines[lines.length - 1]))?.[1];
+  return Boolean(open && close && close[0] === open[0] && close.length >= open.length);
+}
+
+function isJsonObject(text: string): boolean {
+  if (!/^\s*\{/.test(text)) return false;
+  try {
+    const value: unknown = JSON.parse(text);
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+  } catch {
+    return false;
+  }
+}
