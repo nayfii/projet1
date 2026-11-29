@@ -42,16 +42,23 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
       if (url.origin !== window.location.origin || url.pathname === window.location.pathname) return;
       // Files and server routes (attachments, sign-out) are not pages of the app.
       if (/^\/(api|auth)\//.test(url.pathname)) return;
-      setPending({ from: window.location.pathname, to: url.pathname, late: false });
+      // After the click has been handled: the link starts loading the page first, then the menu is drawn.
+      const next = { from: window.location.pathname, to: url.pathname, late: false };
+      window.setTimeout(() => setPending(next), 0);
     };
     // Capture: seen before the link's own handler starts the navigation.
     document.addEventListener("click", onClick, true);
     return () => document.removeEventListener("click", onClick, true);
   }, []);
 
-  // The new page is there (or another one: a redirect): the wait is over, in the same render.
+  // The new page is there (or another one: a redirect): the wait is over, in the same render. The state is
+  // cleared a task later: a state update while React prepares the new page kept the skeleton from showing.
   const waiting = pending !== null && pathname === pending.from;
-  if (pending && !waiting) setPending(null);
+  React.useEffect(() => {
+    if (!pending || pathname === pending.from) return;
+    const done = window.setTimeout(() => setPending((p) => (p && p.from === pending.from && p.to === pending.to ? null : p)), 0);
+    return () => window.clearTimeout(done);
+  }, [pathname, pending]);
 
   React.useEffect(() => {
     if (!pending) return;

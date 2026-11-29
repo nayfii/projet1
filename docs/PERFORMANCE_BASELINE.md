@@ -499,16 +499,19 @@ what improved. Target of the mission (desktop ≤ 25 % with 30 messages): met.
 
 ### 7.3 Item 3 — the 300 ms wait on first visits
 
-*Change*: the five area `loading.tsx` (member app, chat, admin, our console, Studio) are gone; both shells
-(`app-shell.tsx`, Studio's `shell.tsx`) wrap their page in `NavigationPending`
-(`components/shell/navigation-pending.tsx`): after a click on a link to another page, the page that was there
-stays until the link has waited 150 ms (`--dur-micro`), then the same skeleton as before fades in (the old page
-stays mounted, hidden, until the new one arrives), so a slow network never looks frozen. Server time per route
-was measured first (full document, owner's session, median of 5, HEAD): member pages and admin 27–83 ms, Studio
-50–65 ms; conversations 175 ms (30 messages) and 257 ms (600, 1 MB of HTML), our console's home 174 ms,
-companies 194 ms, usage 160 ms. Those keep a narrow `loading.tsx` (`chat/[id]`, `platform/(home)` — the
-console home moved into a route group, same address —, `platform/companies`, `platform/usage`): without it
-their cold-load FCP rose to 304–492 ms (budget 300).
+*Change*: the five area `loading.tsx` (member app, chat, admin, our console, Studio) are gone. Both shells
+(`app-shell.tsx`, Studio's `shell.tsx`) sit in `NavigationProvider` (`components/shell/navigation-pending.tsx`):
+after a click on a link to another page, the menu marks that page at once (`useShownPathname`: current row,
+selection lens, highlighted conversation or client — drawn one task after the click, so the link's request
+starts first), and the page area (`NavigationPending`) keeps the page that was there until the link has waited
+150 ms (`--dur-micro`); then the same skeleton as before fades in, in its place, so a slow network never looks
+frozen. (A first version cleared the wait with a state update during render: during the navigation's
+transition that update kept the skeleton from ever showing; it is cleared from a timer now.) Server time per
+route was measured first (full document, owner's session, median of 5, HEAD): member pages and admin
+27–83 ms, Studio 50–65 ms; conversations 175 ms (30 messages) and 257 ms (600, 1 MB of HTML), our console's
+home 174 ms, companies 194 ms, usage 160 ms. Those keep a narrow `loading.tsx` (`chat/[id]`,
+`platform/(home)` — the console home moved into a route group, same address —, `platform/companies`,
+`platform/usage`): without it their cold-load FCP rose to 304–492 ms (budget 300).
 
 | Desktop, click → content visible, first visit (median) | HEAD (`fd79a71`) | After step 3 | Final build |
 |---|---:|---:|---:|
@@ -620,4 +623,127 @@ covered by a provider. Server components still read the whole catalogue (nothing
 The low-end FCP does not move: it is three round trips of 562 ms (document, stylesheet, then the first
 paint), not the document's size. On a real 3G/4G link the smaller documents count; here only the bytes show.
 
-FINAL_PLACEHOLDER
+### 7.8 Final pass: the whole spec, HEAD (`58b20ce`) → HEAD + pass 1
+
+Production builds of `58b20ce` and of `58b20ce` + these changes (the version of `navigation-pending.tsx`
+before the last fix, which only moved its state clearing to a timer), `next start` on the same port, whole spec,
+5 runs, after then before. The local data had grown during the day (the spec's owner: ~30 conversations in the
+menu; 1,321 companies), so these runs are compared with each other, not with §3. The CPU-throttled parts of the
+"after" pass ran at load average 5–8 (another agent's work), the "before" pass at 1.6–4.4: the low-end rows were
+measured again alternated at load 1.2–2.7 (below). Values: before → after, medians.
+
+| Page | LCP desktop | FCP desktop | TBT desktop | LCP low-end | Usable low-end | TBT low-end | JS transferred (KB) | HTML (KB) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Sign-in | 236 → 164 | 144 → 104 | 0 → 0 | 1 824 → 1 808 | 1 582 → 1 555 | 89 → 126 | 259 → 259 | 69 → 12 |
+| Member home | 896 → 204 | 216 → 204 | 17 → 0 | 2 336 → 1 696 | 1 651 → 1 667 | 259 → 303 | 373 → 358 | 79 → 53 |
+| New chat | 264 → 196 | 264 → 196 | 57 → 0 | 1 672 → 1 688 | 1 684 → 1 667 | 533 → 463 | 566 → 539 | 79 → 53 |
+| Conversation (30 messages) | 1 200 → 308 | 340 → 292 | 243 → 141 | 7 884 → 2 020 | 2 002 → 1 959 | 1 598 → 494 | 566 → 539 | 86 → 60 |
+| Conversation (600 messages) | 1 244 → 532 | 248 → 212 | 282 → 151 | 2 516 → 2 016 | 2 079 → 1 978 | 1 446 → 752 | 566 → 539 | 111 → 84 |
+| Conscience | 1 044 → 200 | 248 → 200 | 19 → 0 | 2 420 → 1 684 | 1 945 → 1 643 | 404 → 272 | 437 → 422 | 84 → 55 |
+| Clients | 384 → 160 | 232 → 160 | 2 → 0 | 1 880 → 1 656 | 1 708 → 1 626 | 359 → 242 | 379 → 364 | 77 → 51 |
+| Applis | 708 → 188 | 216 → 188 | 0 → 0 | 1 868 → 1 684 | 1 688 → 1 655 | 279 → 296 | 377 → 362 | 82 → 56 |
+| Plugins | 680 → 664 | 196 → 180 | 0 → 0 | 1 840 → 1 844 | 1 677 → 1 617 | 347 → 221 | 385 → 370 | 79 → 53 |
+| Workflows home | 612 → 168 | 208 → 140 | 0 → 0 | 1 840 → 1 684 | 1 679 → 1 640 | 320 → 221 | 383 → 368 | 77 → 51 |
+| Workflow editor (template) | 588 → 192 | 316 → 192 | 39 → 0 | 1 960 → 1 684 | 6 909 → 6 079 | 517 → 416 | 454 → 439 | 81 → 54 |
+| Workflow editor (50 steps) | 596 → 192 | 268 → 192 | 111 → 19 | 1 960 → 1 720 | 7 274 → 6 379 | 889 → 766 | 454 → 439 | 81 → 55 |
+| Admin overview | 580 → 152 | 160 → 152 | 0 → 0 | 2 348 → 1 652 | 1 894 → 1 624 | 107 → 95 | 379 → 287 | 74 → 29 |
+| Admin usage | 672 → 192 | 160 → 192 | 0 → 0 | 2 372 → 1 688 | 1 902 → 1 645 | 109 → 198 | 393 → 300 | 84 → 36 |
+| Console home | 1 048 → 992 | 180 → 144 | 0 → 0 | 2 388 → 2 420 | 1 867 → 1 883 | 94 → 114 | 373 → 288 | 80 → 44 |
+| Console companies | 1 516 → 1 588 | 136 → 132 | 861 → 857 | 2 672 → 2 664 | 2 165 → 2 085 | 4 133 → 4 099 | 387 → 301 | 133 → 96 |
+| Studio overview | 300 → 564 | 184 → 132 | 0 → 0 | 1 876 → 1 904 | 1 635 → 1 615 | 156 → 234 | 386 → 397 | 73 → 18 |
+
+| Interaction (Event Timing max; input → next frame) | Desktop | Low-end |
+|---|---:|---:|
+| Model picker (open) | 72 → 32; 64 → 23 | 344 → 144; 347 → 128 |
+| “+” menu (open) | 64 → 24; 56 → 18 | 288 → 112; 288 → 116 |
+| Hide modes menu (open) | 64 → 24; 56 → 17 | 312 → 72; 319 → 68 |
+| Search dialog (open) | 56 → 56; 50 → 52 | 232 → 280; 236 → 275 |
+| Sidebar fold | 48 → 40; 40 → 28 | 152 → 128; 148 → 130 |
+| Typing 100 characters (message box) | 18.8 → 18.4 (key p90) | 33.8 → 34.6 (key median) |
+| Conscience tab switch | 24 → 24; 16 → 17 | 72 → 48; 65 → 41 |
+| Theme toggle (Sombre) | 48 → 56; 39 → 43 | 192 → 168; 181 → 148 |
+
+| Streaming (median of 5 answers) | Desktop, 30 messages | Low-end, 30 messages |
+|---|---:|---:|
+| Time to first token (ms) | 294 → 278 | 798 → 728 |
+| Visible text updates / s | 47.1 → 61.4 | 6.5 → 13.3 |
+| Main thread busy (%) | 84.1 → 48.2 | 86.4 → 78.0 |
+| Script (ms) | 710 → 267 | 929 → 524 |
+| Missed 60 Hz vsync (%) | 16.0 → 0.0 | 16.0 → 21.4 |
+| Frames busy > 8.33 ms (%) | 54.8 → 30.1 | 50.0 → 53.5 |
+| Frames busy > 16.7 ms (%) | 51.4 → 3.5 | 27.5 → 37.3 |
+| Worst frame (ms) | 83 → 34 | 480 → 199 |
+| Long tasks during the answer (ms) | 52 → 0 | 1 050 → 543 |
+| Conversation of 600 messages, desktop: TTFT · frames > 16.7 ms · missed vsync · long tasks | 431 → 510 · 41.1 → 9.3 % · 26.8 → 2.1 % · 67 → 0 ms | |
+| New chat (no history), desktop: TTFT · frames > 16.7 ms · missed vsync · long tasks | 265 → 292 · 6.0 → 5.8 % · 0.0 → 1.2 % · 0 → 0 ms | |
+
+| Animation (frames) | Desktop: missed vsync · busy > 8.33 ms | Low-end: busy > 16.7 ms |
+|---|---:|---:|
+| Idle conversation (1 s, reference) | 0.0 → 0.0 % · 0.0 → 0.0 % | 0.0 → 0.0 % |
+| Sidebar fold / unfold (600 ms each) | 0.0 → 0.0 % · 4.5 → 2.6 % | 31.0 → 31.6 % |
+| Page entrance: Conscience → Home (click to content + 600 ms) | 0.0 → 0.0 % · 4.9 → 2.5 % | 13.0 → 32.0 % |
+| Workflow canvas, 50 steps: pan 320 px + 12 wheel zooms | 0.0 → 0.0 % · 0.0 → 0.9 % | 36.1 → 36.5 % |
+| AnimatedNumber change (click + 900 ms) | 0.0 → 0.0 % · 0.0 → 0.0 % | 5.0 → 18.0 % |
+
+| Memory (desktop, after GC) | Before | After |
+|---|---:|---:|
+| home loaded: heap MB · DOM nodes · listeners | 8.1 · 707 · 468 | 7.8 · 703 · 470 |
+| 10 pages: heap MB · DOM nodes · listeners | 14 · 1115 · 538 | 13.6 · 1109 · 537 |
+| 30 pages: heap MB · DOM nodes · listeners | 15 · 1115 · 538 | 14.6 · 1109 · 537 |
+| Heap desktop, before → after 5 answers (MB) | 15 → 19.7 | 13.3 → 17.3 |
+| Heap lowend, before → after 5 answers (MB) | 16.6 → 21.1 | 13.5 → 17.5 |
+
+Load average (1 min) during the runs: before 0.78–6.16, after 1.2–8.33.
+
+
+**Low-end, alternated re-run** (`58b20ce` → after, same half hour, load 1.2–2.7):
+
+| CPU 4× + Fast 3G | Before | After |
+|---|---:|---:|
+| Streaming, 30 messages: long tasks during the answer | 742 ms | **413 ms** |
+| … worst frame · script | 365 ms · 708 ms | **166 ms · 397 ms** |
+| … text updates per second | 8.8 | 12.9 |
+| … frames busy > 16.7 ms · missed vsync | 18.5 % · 11.9 % | 20.3 % · 13.4 % (within noise) |
+| Menus: model picker · "+" · Hide modes (Event Timing) | 360 · 296 · 272 ms | **112 · 80 · 72 ms** |
+| Search dialog · sidebar fold · typing (key median) · tab switch · theme | 216 · 160 · 35.7 · 64 · 192 ms | 216 · 160 · 32.5 · 64 · 208 ms |
+| Animations, frames busy > 16.7 ms: sidebar fold · page entrance · canvas · AnimatedNumber | 13.6 · 12.2 · 35.1 · 3.3 % | 9.3 · 8.7 · 32.9 · 6.3 % |
+
+**Navigation, alternated re-run with the final `navigation-pending.tsx`** (`58b20ce` → after, load 2–3):
+
+| Click → content visible (median) | Desktop, first visit | Desktop, revisit | Low-end, first visit | Low-end, revisit |
+|---|---:|---:|---:|---:|
+| Home → Conscience | 362 → **148** | 48 → 40 | 916 → 870 | 275 → 202 |
+| → Applis · → Plugins · → Workflows | 351 · 91 · 346 → **96 · 75 · 74** | 43 · 38 · 45 → 50 · 38 · 34 | 781 · 720 · 710 → 845 · 774 · 764 | 288 · 205 · 232 → 230 · 202 · 180 |
+| → Clients · → New chat | 333 · 346 → **60 · 103** | 43 · 38 → 39 · 47 | 677 · 811 → 764 · 886 | 174 · 352 → 212 · 194 |
+| → Conversation (30) · (600) | 419 · 483 → 464 · 366 | 166 · 201 → **117 · 104** | 1 553 · 1 715 → **1 338 · 1 251** | 921 · 1 092 → **643 · 677** |
+| Home → Admin overview · → Admin usage | 351 · 345 → **104 · 89** | — | 690 · 790 → **904** · 835 | — |
+| Console home → Companies · → Studio | 1 395 · 214 → 1 355 · 199 | 822 · 126 → 749 · 131 | 5 400 · 847 → 5 084 · 843 | 3 607 · 729 → 3 374 · 791 |
+
+Skeleton seen on desktop first visits: 5/5 → 0/5 on the fast pages; on the slow profile still 5/5 (no frozen
+screen). **The cost on the slow profile**: first visits to the fast pages arrive 50–90 ms later (+6 to +13 %),
+and the one crossing from the member app into the administration +31 % (690 → 904 ms). A probe of
+Home → Clients at CPU 4× shows why: the request and its answer are the same (≈ 15 → 605 ms), but a
+`loading.tsx` let Next.js commit the new page's frame (its segment, a crossed layout, Next's scroll check) at
+~50 ms, while the network was busy; without it all of that is committed with the page when it arrives
+(one ~95 ms frame instead of < 50 ms). Marking the menu at once and starting the request before drawing it
+recovered part of it (the menu: 10–15 ms; the request had started 45 ms late). By §5's rule the +31 % on
+entering the administration is blocking unless accepted; options are in DEVELOPMENT_LOG (Mission 28, "Left").
+
+**Budgets (§5)**, after: cold-load LCP ≤ 1.0 s on every page except our console's companies list (1.6 s; 1.5 s
+before: hotspot 9, render-bound, the list grew to 1,321 companies); FCP ≤ 300 ms everywhere; TBT ≤ 50 ms on
+every page but the conversations (141 / 151 ms, budget 150: the 600-message one is at the limit; 243 / 282 ms
+before) and the companies list (857 ms, 861 before); CLS: 0.16 on the 600-message conversation on the desktop
+(see below); low-end LCP ≤ 2.8 s and usable ≤ 2.2 s everywhere (conversations 2.0 s, were 7.9 s); low-end TBT
+over 100 ms on most pages before and after (this machine's state that day: before 89–1 598, after 95–766 ms);
+JavaScript and HTML within budget (sign-in JavaScript 259 KB, unchanged and over its 240 KB); interactions,
+typing, animation frames, streaming (desktop ≤ 60 % → 3.5 %; long tasks 0) and memory within budget; time to
+first token: 278 ms (30 messages), 292 ms (new chat); 600 messages 510 ms in this pass (431 before; 407 / 374 in
+the stage-5 pair): over the 400 ms budget before and after — the server reads the conversation (R6), nothing
+here changed on the server.
+
+**Not achieved / open**: (1) low-end first visits to the fast pages: +6 to +13 %, and +31 % into the
+administration (above); (2) a layout shift of 0.16 on the
+desktop cold load of the 600-message conversation (all 5 runs; 0 for 30 messages; HEAD showed 0.35 on some runs
+of the same page) — to find in pass 2 (the newest messages' block grows after the first paint, which a
+column-reverse scroller turns into a shift); (3) the conversation page still sends up to 1,000 messages to draw
+20 (its `loading.tsx` stays for that reason, §7.5); (4) Plugins' and the console home's LCP; (5) hotspots 8–10.
