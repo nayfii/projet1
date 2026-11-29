@@ -2091,7 +2091,8 @@
     "sheet": "Tableau {number}",
     "noTable": "Aucun tableau à exporter dans cette réponse.",
     "failed": "Le fichier n'a pas pu être préparé. Réessayez dans un instant.",
-    "notDownloaded": "Le fichier n'a pas été téléchargé."
+    "notDownloaded": "Le fichier n'a pas été téléchargé.",
+    "tooMany": "Beaucoup de fichiers demandés d'un coup : réessayez dans une minute."
   },
   "render": {
     "previewLabel": "Aperçu de l'animation",
@@ -3143,7 +3144,8 @@
       "xlsx": "Excel (.xlsx)",
       "csv": "CSV",
       "code": "Fichier de code",
-      "html": "Page HTML (.html)"
+      "html": "Page HTML (.html)",
+      "pptx": "PowerPoint (.pptx)"
     },
     "close": "Fermer l'espace de travail",
     "updating": "L'IA écrit une nouvelle version…",
@@ -3206,7 +3208,10 @@
     "restored": "Version {version} restaurée : c'est la nouvelle version.",
     "undone": "Dernière modification annulée : retour à la version {version}.",
     "alreadyLatest": "Cette version est déjà la dernière.",
-    "restoreIntro": "J'ai restauré la version {version} de « {title} »."
+    "restoreIntro": "J'ai restauré la version {version} de « {title} ».",
+    "present": "Présenter",
+    "presenting": "Présentation : {title}",
+    "stopPresenting": "Quitter (Échap)"
   },
   "studio": {
     "spaces": {

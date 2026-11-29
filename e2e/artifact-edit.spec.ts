@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { strFromU8, unzipSync } from "fflate";
 import { test, expect, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { signIn, skipAvatarStep } from "./helpers";
 
@@ -194,4 +196,43 @@ test("16.3 — at phone width with reduced motion: the versions bar and the comp
   await panel().getByRole("button", { name: "Fermer l'espace de travail" }).click();
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
+});
+
+test("16.4 — a presentation: PowerPoint download and present mode; a document as a web page", async () => {
+  await send("Fais une présentation du lancement [[slides]]");
+  await expect(panel().getByTestId("artifact-slide")).toContainText("Lancement du produit");
+
+  // PowerPoint, built on our server: one slide per slide.
+  await panel().getByRole("button", { name: "Télécharger" }).click();
+  const [pptx] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: "PowerPoint (.pptx)" }).click()]);
+  expect(pptx.suggestedFilename()).toMatch(/lancement-du-produit\.pptx$/);
+  const files = unzipSync(new Uint8Array(readFileSync((await pptx.path())!)));
+  expect(Object.keys(files).filter((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n))).toHaveLength(2);
+  expect(strFromU8(files["ppt/slides/slide1.xml"])).toContain("Lancement du produit");
+
+  // Present: the deck over the whole screen, the keyboard moves through it, Escape comes back to the same slide.
+  await panel().getByRole("button", { name: "Présenter" }).click();
+  const presenter = page.getByTestId("slides-presenter");
+  await expect(presenter).toBeVisible();
+  await expect(presenter).toContainText("Lancement du produit");
+  await page.keyboard.press("ArrowRight");
+  await expect(presenter).toContainText("Calendrier");
+  await expect(presenter).toContainText("2 / 2");
+  await page.keyboard.press("Escape");
+  await expect(presenter).toHaveCount(0);
+  await expect(panel().getByTestId("artifact-slide")).toContainText("Calendrier");
+  await expect(panel().getByRole("button", { name: "Présenter" })).toBeFocused();
+  // The workspace stays open (Escape left the presentation only).
+  await expect(panel()).toBeVisible();
+
+  // A document as a web page: escaped text, no script, nothing loaded.
+  await send("Prépare la facture [[invoice]]");
+  await expect(panel().getByTestId("artifact-page")).toContainText("Facture n° 2026-042");
+  await panel().getByRole("button", { name: "Télécharger" }).click();
+  const [html] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: "Page HTML (.html)" }).click()]);
+  expect(html.suggestedFilename()).toMatch(/facture-boulangerie-martin\.html$/);
+  const pageText = readFileSync((await html.path())!, "utf8");
+  expect(pageText).toContain('http-equiv="Content-Security-Policy"');
+  expect(pageText).toContain("Facture n° 2026-042");
+  expect(pageText).not.toContain("<script");
 });

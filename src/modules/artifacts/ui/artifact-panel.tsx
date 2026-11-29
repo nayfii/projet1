@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useFormatter, useTranslations } from "next-intl";
-import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, CopyIcon, DownloadIcon, GitCompareIcon, PencilIcon, RotateCcwIcon, Undo2Icon, XIcon } from "lucide-react";
+import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, CopyIcon, DownloadIcon, GitCompareIcon, PencilIcon, PlayIcon, RotateCcwIcon, Undo2Icon, XIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/form";
@@ -19,9 +19,10 @@ import { PassageButton, PassagePrompt, usePassageSelection, type PassageMode } f
 import type { PassageRange } from "../edit";
 import { useDownload } from "@/lib/download";
 
-const DOWNLOADS: Record<ArtifactVersion["kind"], ("pdf" | "docx" | "md" | "xlsx" | "csv" | "code" | "html")[]> = {
-  document: ["pdf", "docx", "md"],
-  slides: ["pdf", "md"],
+/** The downloads each kind offers (the route checks them again): PowerPoint for slides and a web page for documents since 16.4. */
+const DOWNLOADS: Record<ArtifactVersion["kind"], ("pdf" | "docx" | "md" | "xlsx" | "csv" | "code" | "html" | "pptx")[]> = {
+  document: ["pdf", "docx", "html", "md"],
+  slides: ["pptx", "pdf", "md"],
   sheet: ["xlsx", "csv"],
   code: ["code"],
   html: ["html"],
@@ -29,6 +30,8 @@ const DOWNLOADS: Record<ArtifactVersion["kind"], ("pdf" | "docx" | "md" | "xlsx"
 const HTML_VIEWS = ["preview", "code"] as const;
 // The comparison (16.3) and jsdiff with it: loaded the first time two versions are compared, never in the chat's first load.
 const VersionCompare = React.lazy(() => import("./version-compare"));
+// Presenting a deck (16.4): loaded the first time someone presents.
+const SlidesPresenter = React.lazy(() => import("./slides-presenter"));
 
 /** A small text action of the versions bar. */
 function VersionAction({
@@ -317,7 +320,7 @@ export function ArtifactPanel({
             </div>
           </div>
         ) : current.kind === "slides" ? (
-          <SlidesView body={current.body} />
+          <SlidesView body={current.body} title={title} />
         ) : current.kind === "sheet" ? (
           <SheetView body={current.body} />
         ) : current.kind === "html" && htmlView === "preview" ? (
@@ -380,12 +383,20 @@ function EditActions({ saving, onCancel, onSave }: { saving: boolean; onCancel: 
 }
 
 /** One slide at a time in 16:9, with the list of slides to jump to; ← → move between them. */
-function SlidesView({ body }: { body: string }) {
+function SlidesView({ body, title }: { body: string; title: string }) {
   const t = useTranslations("artifacts");
   const slides = React.useMemo(() => slidesOf(body), [body]);
   const [index, setIndex] = React.useState(0);
   const at = Math.min(index, Math.max(0, slides.length - 1));
   const go = (n: number) => setIndex(Math.max(0, Math.min(slides.length - 1, n)));
+  // Presenting (16.4): the deck over the whole screen; leaving it comes back here, on the slide reached.
+  const [presenting, setPresenting] = React.useState(false);
+  const presentButton = React.useRef<HTMLButtonElement>(null);
+  const stopPresenting = React.useCallback((reached: number) => {
+    setPresenting(false);
+    setIndex(reached);
+    requestAnimationFrame(() => presentButton.current?.focus());
+  }, []);
   return (
     <div
       className="flex h-full flex-col gap-4 p-4 outline-none sm:p-6"
@@ -402,11 +413,22 @@ function SlidesView({ body }: { body: string }) {
         <Button variant="ghost" size="icon-sm" aria-label={t("previousSlide")} disabled={at === 0} onClick={() => go(at - 1)}>
           <ChevronLeftIcon />
         </Button>
-        <span className="text-xs text-muted-foreground tabular-nums">{t("slideOf", { index: at + 1, total: slides.length })}</span>
+        <span className="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
+          {t("slideOf", { index: at + 1, total: slides.length })}
+          <Button ref={presentButton} variant="secondary" size="sm" onClick={() => setPresenting(true)}>
+            <PlayIcon />
+            {t("present")}
+          </Button>
+        </span>
         <Button variant="ghost" size="icon-sm" aria-label={t("nextSlide")} disabled={at >= slides.length - 1} onClick={() => go(at + 1)}>
           <ChevronRightIcon />
         </Button>
       </div>
+      {presenting ? (
+        <React.Suspense fallback={null}>
+          <SlidesPresenter slides={slides} start={at} title={title} onClose={stopPresenting} />
+        </React.Suspense>
+      ) : null}
       <ol className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         {slides.map((s, i) => (
           <li key={i}>

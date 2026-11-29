@@ -3,6 +3,7 @@ import { memberOrNull } from "@/lib/auth/guards";
 import { createClient } from "@/lib/supabase/server";
 import { markdownToBlocks, tablesOf } from "@/modules/exports/blocks";
 import { titleOf, toCsv, toDocx, toPdf, toXlsx } from "@/modules/exports/server/render";
+import { rateLimitedResponse, takeRateLimit } from "@/modules/usage/server/rate-limit";
 
 export const runtime = "nodejs";
 
@@ -31,6 +32,9 @@ export async function GET(request: Request, ctx: RouteContext<"/api/messages/[id
     .eq("id", id)
     .maybeSingle();
   if (!message || message.author_type !== "assistant" || !message.content.trim()) return Response.json({ error: "not_found" }, { status: 404 });
+  // Built on our server (no AI, no credits): bounded per person (16.4, as artifact downloads).
+  const rate = await takeRateLimit("export", { companyId: member.active.companyId, userId: member.user.id }, supabase);
+  if (!rate.ok) return rateLimitedResponse(rate.retryAfter);
 
   const t = await getTranslations("exports");
   const blocks = markdownToBlocks(message.content);

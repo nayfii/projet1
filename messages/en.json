@@ -2091,7 +2091,8 @@
     "sheet": "Table {number}",
     "noTable": "There is no table to export in this answer.",
     "failed": "The file could not be prepared. Please try again in a moment.",
-    "notDownloaded": "The file was not downloaded."
+    "notDownloaded": "The file was not downloaded.",
+    "tooMany": "Many files asked for at once: please try again in a minute."
   },
   "render": {
     "previewLabel": "Animation preview",
@@ -3143,7 +3144,8 @@
       "xlsx": "Excel (.xlsx)",
       "csv": "CSV",
       "code": "Code file",
-      "html": "HTML page (.html)"
+      "html": "HTML page (.html)",
+      "pptx": "PowerPoint (.pptx)"
     },
     "close": "Close the workspace",
     "updating": "The AI is writing a new version…",
@@ -3206,7 +3208,10 @@
     "restored": "Version {version} restored: it is the new version.",
     "undone": "Last change undone: back to version {version}.",
     "alreadyLatest": "This version is already the latest.",
-    "restoreIntro": "I restored version {version} of “{title}”."
+    "restoreIntro": "I restored version {version} of “{title}”.",
+    "present": "Present",
+    "presenting": "Presentation: {title}",
+    "stopPresenting": "Leave (Esc)"
   },
   "studio": {
     "spaces": {

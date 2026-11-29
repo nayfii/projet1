@@ -30,7 +30,7 @@ interface is reused (CLAUDE.md §13).
 
 ## Summary
 
-48 capabilities compared: **21 Done** (2 of them blocked by keys or credit), **9 Partial**, **18 Missing** (after steps 14.1, 14.2, 16.1, 15.1, 15.2, 16.2 and 16.3, 2026-11-29; 11 / 13 / 24 when written).
+48 capabilities compared: **22 Done** (2 of them blocked by keys or credit), **8 Partial**, **18 Missing** (after steps 14.1, 14.2, 16.1, 15.1, 15.2, 16.2, 16.3 and 16.4, 2026-11-29; 11 / 13 / 24 when written).
 Already at parity: answers in Markdown with tables and code, documents in the right panel with versions and
 downloads, ready-to-send cards, image analysis, file text analysis, dictation, downloads in PDF / Word / Excel / CSV,
 creating a reusable tool from a conversation, custom assistants and project spaces; image creation and web search are
@@ -86,7 +86,7 @@ Sources are numbered `[O…]` OpenAI (ChatGPT), `[A…]` Anthropic (Claude), `[G
 | CP-21 | React components preview | React rendered in a sandbox [O2] | **Missing** | Later: JSX compiled inside the frame (sucrase, MIT) with React served from our vendor route | P2 | 16 | after CP-20 |
 | CP-22 | Asking in the chat changes the open artifact; select a passage and ask | Highlight a section to focus the edit [O1]; "Edit with Claude" on highlighted text [A1] | **Done** (16.2, 2026-11-29): the chat sends the shown version by where it is written (`artifact: { messageId, index, selection? }`); our server finds it in the history this person sees (`artifacts/edit.ts` `openArtifactIn`, `artifacts/server/chat-turn.ts`) and says so in the per-turn context (`buildTurnContext` "## Open in the workspace", `OPEN_ARTIFACT_RULES`); "Modifier ce passage" on a selection in the page or the code (`artifacts/ui/passage-edit.tsx`): the passage is written into the person's message (```` ````artifact-selection ````, masked by Hide, read as data), the model returns only ```` ````artifact-passage ````, our server puts it back (`composeEdit`) and stores the artifact in full as a new version; u:artifact-edit; i:chat "CHAT_PARITY 16.2"; e:artifact-edit | The open artifact's key and the selected passage go with the message; one line in the per-turn context (`buildTurnContext`, so the cached system prompt is unchanged); a "Modifier avec l'IA" control on a selection in the panel | P0 | 16 | — |
 | CP-23 | Restore an earlier version (undo) and compare versions | — (the references handle versions unevenly: branches from earlier messages [A1]); founder's scenario D | **Done** (16.3, 2026-11-29; scenario D): a versions bar in the panel (`artifact-panel.tsx`): "Restaurer cette version" and "Annuler la dernière modification" (also Ctrl / Cmd + Z; its toast offers "Rétablir") post an earlier content as a new version through the existing save path — nothing is rewritten; "Comparer" opens `artifacts/ui/version-compare.tsx` (lazy, with jsdiff 9.0.0 through `artifacts/diff.ts`: words for documents and slides, lines for code and apps, rows and cells for sheets; in idle time; bounded); u:artifact-diff; e:artifact-edit, csp | "Restaurer" posts the old content as a new version (the existing save path); a comparison view with jsdiff (BSD-3-Clause), on demand, by word (documents), line (code) or cell (sheets) · no server cost | P0 | 16 | — |
-| CP-24 | Presentations: view, present, PowerPoint | Slides to PowerPoint / PDF [A1], `.pptx` files [A3]; slides [O10]; PowerPoint [L2] | **Partial**: slide view, PDF and Markdown (`SlidesView`; the download route allows `pdf`, `md` for slides) | `toPptx` in `exports/server/render.ts` with pptxgenjs (MIT); a full-screen present mode in the panel · server CPU | P1 | 16 | — |
+| CP-24 | Presentations: view, present, PowerPoint | Slides to PowerPoint / PDF [A1], `.pptx` files [A3]; slides [O10]; PowerPoint [L2] | **Done** (16.4, 2026-11-29): slide view, PDF, Markdown and **PowerPoint** (`toPptx` in `exports/server/render.ts`, pptxgenjs 4.0.1 on the server only: titles, bullets and numbers, bold and italic, tables — long ones continue on the next slides —, code and diagrams as their source in a fixed font, smaller type down to 12 pt when a slide is long); **present mode** (`artifacts/ui/slides-presenter.tsx`, lazy: full screen where allowed, keyboard, Escape back to the slide reached); u:exports-slides; i:artifact-downloads; e:artifact-edit | `toPptx` in `exports/server/render.ts` with pptxgenjs (MIT); a full-screen present mode in the panel · server CPU | P1 | 16 | — |
 | CP-25 | Writing and coding shortcuts (length, reading level, tone, fix, translate) | Canvas shortcuts [O1] | **Missing** | A menu in the panel that posts a predefined instruction through CP-22 | P2 | 16 | — |
 | CP-26 | Suggestions shown in place, applied in one click | Comment bubbles with "Apply" [O1]; slide comments [A1] | **Missing** | Later: proposals as a list of replacements, applied as a new version | P3 | 16 | — |
 | CP-27 | Full screen, sharing, link to a client or project, reuse | Sharing and publishing [A1]; export of a report to Docs [G2] | **Missing** (CHAT-18: artifacts live inside messages) | An `artifacts` table fed by the existing parser (additive migration, RLS like `messages`), sharing through the participant rights, links to clients and projects | P2 | 16 | — |
@@ -115,7 +115,7 @@ Sources are numbered `[O…]` OpenAI (ChatGPT), `[A…]` Anthropic (Claude), `[G
 
 | # | Capability | Reference (source) | State in Cendr (proof) | How Cendr does it natively, provider-independent | P | M | Dependency / blocker |
 |---|---|---|---|---|---|---|---|
-| CP-43 | Downloadable files from any answer (PDF, Word, Excel, CSV) | Excel, PowerPoint, Word, PDF files [A3]; PDF / Word export [L3]; documents and sheets [O10] | **Done**: `exports/server/render.ts`, `src/app/api/messages/[id]/export/route.ts` (CHAT-15, CHAT-24) | PowerPoint and HTML downloads come with CP-24 and CP-20 | — | 16 | — |
+| CP-43 | Downloadable files from any answer (PDF, Word, Excel, CSV) | Excel, PowerPoint, Word, PDF files [A3]; PDF / Word export [L3]; documents and sheets [O10] | **Done**: `exports/server/render.ts`, `src/app/api/messages/[id]/export/route.ts` (CHAT-15, CHAT-24); PowerPoint for presentations and a web page for documents (16.4: `toPptx`, `toHtml` — escaped text, no script, a policy that loads nothing), an app's HTML page since 16.1; downloads bounded per person (`export`, 60 / min) and a file that cannot be made says so | PowerPoint and HTML downloads come with CP-24 and CP-20 | — | 16 | — |
 | CP-44 | Scheduled tasks created from the chat | Scheduled tasks [O7]; scheduled actions [G6]; Tasks [P3]; recurring tasks [A6] | **Missing** (CHAT-25); the engine exists (`workflows/nodes.ts` `trigger.schedule`, `workflows/server/engine.ts`) | The wish to repeat detected by rules (like `images/intent.ts`) → a "Planifier" card → a workflow on the existing engine: schedule → AI step → a new step "post the result into this conversation" | P1 | 17 | the production 1-minute clock (DEPENDENCIES "Workflows' 1-minute clock"); an e-mail notice needs a sender (#8) |
 | CP-45 | Create a workflow from the chat | Long tasks across apps and files [O10]; agents with integrations [L1] | **Partial** (CHAT-26): the copilot exists only in the editor (`workflows/server/copilot.ts`) | "Créer un workflow à partir de cette conversation": a new workflow, the copilot given the conversation as its brief (masked by Hide, delimited as data) | P1 | 17 | — |
 | CP-46 | Create an agent or reusable tool from the chat | A skill made through conversation [A7]; Gems [G8]; custom GPTs [O11] | **Done**: "Transformer en outil" (`agents/server/actions.ts` `draftToolAction`, APP-02) | Agents 2.0 belong to Mission 23 | — | — | — |
@@ -440,6 +440,29 @@ frame of 16.1 (CP-10); maps on a static base map (CP-16).
 - *Security*: none new (same content, same rights).
 
 **16.4 — PowerPoint and HTML downloads** · CP-24, CP-43 · P1
+- *State*: **done 2026-11-29**. `toPptx(title, slides)` in `exports/server/render.ts` with pptxgenjs 4.0.1 (MIT; loaded by
+  a dynamic import on the first PowerPoint asked for, in `serverExternalPackages` since it requires Node's `fs` and
+  `https` at run time; never in a browser bundle): one 16:9 slide per slide of the artifact (`slidesOf` →
+  `markdownToBlocks`, so charts become tables and diagrams their source, as in Word and PDF), the first heading as the
+  slide's title, paragraphs, bullets and numbered points with bold / italic / code runs, tables as PowerPoint tables
+  (repeating their header when they continue on the next slides; a second table on a slide gets its own slide), code
+  in Courier New; the body's size chosen from 20 down to 12 pt by an estimate of its lines (pptxgenjs' own "shrink"
+  only acts once the file is edited); an empty deck still makes one slide with its title. `toHtml(title, blocks, lang)`:
+  a document as one self-contained page — its text escaped (never the model's HTML), the page's own style, a meta
+  policy `default-src 'none'; style-src 'unsafe-inline'; img-src data:` (no script at all) —; an app's page stays the
+  16.1 one. The download route offers `pptx` for slides and `html` for documents (`DOWNLOADS` in the panel, the route's
+  `ALLOWED`), a file that cannot be made answers `export_failed` (the panel says it was not prepared), and both download
+  routes (artifacts and answers) count against a new per-person limit `export` (60 / min, no credits: no AI). Present
+  mode: "Présenter" under the slide (`artifacts/ui/slides-presenter.tsx`, lazy, 2.5 KB raw): the slide over the whole
+  screen (full screen where the browser allows it, else above the page), its text sized to the slide (container
+  units), → ↓ Space Page Down / ← ↑ Page Up / Home / End, Escape (or leaving full screen) back to the panel on the slide
+  reached with the focus on "Présenter"; it takes the keys before the page (the workspace stays open on a phone); the
+  screen fades in, slides change at once. **Bundle**: chat first load 478.7 → 479.2 KB gzip (+0.5), shared chunk
+  228.0 KB unchanged, pptxgenjs in no browser chunk. Tests: u:exports-slides (3: a package with one slide per slide,
+  bullets, bold, numbers, a table, a diagram as its source, the deck's title; long slide → smaller type, empty deck; a
+  document's page escaped, no script, its policy); i:artifact-downloads (4: PowerPoint and its name, a document's page,
+  formats a kind does not offer, a non-participant, the per-person limit); e:artifact-edit 16.4 (PowerPoint read back
+  with fflate, present by keyboard and back, a document's page).
 - *Extends*: `exports/server/render.ts` (`toPptx` with pptxgenjs: titles, points, tables; in `serverExternalPackages`
   if it reads files at run time, as pdfkit), the download route (`pptx` for slides, `html` for HTML artifacts),
   `DOWNLOADS` in `artifact-panel.tsx`; a present mode for slides.
