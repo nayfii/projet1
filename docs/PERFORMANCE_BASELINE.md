@@ -800,3 +800,66 @@ definer` and the empty search path unchanged).
 
 Tests: the whole integration suite (436 passed, 5 skipped) on the new functions, the isolation suites included.
 
+
+### 7.12 The chat page split (CHAT_PARITY 14.3, 2026-11-29)
+
+*Change*: `chat-view.tsx` split into the page and four memoised parts (header, timeline, composer, workspace;
+ARCHITECTURE §A1.9). The message box's state lives in the composer, so typing no longer draws the page, its header,
+its dialogs or the workspace panel. *Method*: production builds of `cb7d79a` (before) and of the split, `next start`
+on :3700 with `AI_FAKE_PROVIDER=true`, the same accounts (`PERF_STATE_DIR` then `PERF_REUSE_STATE`), runs alternated
+before → after → before → after; this 4-vCPU machine shared with other agents' builds and tests (1-minute load
+average noted per row). `perf-baseline.spec.ts` with `-g "data:|interactions —|streaming an answer — desktop"`
+(5 runs each), plus three probes kept outside the repository: components drawn per commit (a stand-in for React
+DevTools: a hook installed before React that walks only what each commit drew), main-thread time per key typed (CDP
+`Performance.getMetrics`), and every frame of a streamed answer with its time.
+
+| Typing 100 characters in the conversation of 30 messages (median of 5 runs) | Before (pass 1 · pass 2) | After (pass 1 · pass 2) |
+|---|---:|---:|
+| Desktop: key → next frame, median · p90 (budget p90 ≤ 20 ms) | 11.3 · 18.2 / 11.6 · 18.2 | 11.6 · 18.3 / 12.0 · 18.8 |
+| Low-end: key → next frame, median (budget ≤ 35 ms) · p90 | 30.3 · 46.7 / 42.2 · 54.2 | 25.3 · 35.7 / 31.7 · 43.2 |
+| Low-end: long tasks while typing (median) · frames busy > 8.33 ms | 53 ms · 44.9 % / 105 ms · 49.0 % | 0 ms · 40.2 % / 0 ms · 44.6 % |
+| DOM mutations per key (both profiles) | 5.1 | 5.1 |
+| Load average (1 min) | 1.2–4.7 / 1.2–2.9 | 1.0–3.3 / 0.8–3.4 |
+
+| Per key typed (probes, 40–60 keys, 40 ms apart) | Before | After |
+|---|---:|---:|
+| React components drawn: conversation of 30 messages · with a document open in the workspace | 249 · 311 | 94 · 96 |
+| … of which header · rest of the page (dialogs, banners) · workspace · timeline | 89 · 73 · 0 / 61.5 · 0 | 1 (the client suggestion) · 0 · 0 · 0 |
+| Commits per key (the text, then the caret) | 2 | 2 |
+| Script time per key, desktop · CPU 4× (CDP; load 1.8–3.6) | 4.4 · 25.9 ms | 2.8 · 13.1 ms (second pass 2.7 · 13.6) |
+| Main-thread task time per key, desktop · CPU 4× | 9.9 · 50.4 ms | 8.3 · 35.6 ms (8.1 · 35.0) |
+
+Desktop typing sits at the 60 Hz floor of this headless Chromium (software rendering): the work saved per key does
+not show in "key → next frame" there; it shows at CPU 4× (−8 to −10 ms median) and in the script time.
+
+| Interactions (Event Timing max; input → next frame), medians | Before (pass 1 · 2) | After (pass 1 · 2) |
+|---|---:|---:|
+| Desktop: model picker · "+" · Hide modes · search · sidebar fold | 32/22 · 24/19 · 24/17 · 40/29 · 32/27 / 24/19 · 24/16 · 24/15 · 40/33 · 32/28 | 32/21 · 24/17 · 24/16 · 56/44 · 40/27 / 32/21 · 24/17 · 24/17 · 64/65 · 40/39 |
+| Low-end: model picker · "+" · Hide modes · search · sidebar fold | 80 · 72 · 64 · 144 · 184 / 96 · 104 · 72 · 248 · 152 | 136 · 64 · 72 · 192 · 128 / 120 · 88 · 96 · 216 · 128 |
+| Model picker, 15 openings in a row (probe), desktop · CPU 4× (median / p90) | 24 / 40 · 104 / 152 | 24 / 40 · 104 / 136 (second pass 32 / 48 · 88 / 120) |
+
+The low-end model picker of the spec (its first measured interaction after the page opens) and the search dialog
+(the sidebar's, not touched here) moved in both directions between passes; 15 openings in a row show no change.
+Budgets (100 ms desktop, 400 ms low end) hold everywhere.
+
+| Streaming an answer, desktop (median of 5 answers) | Before (3 passes) | After (3 passes) |
+|---|---:|---:|
+| Script during the answer (ms) | 268 / 248 / 246 | 180 / 201 / 148 |
+| DOM mutations during the answer | 280 / 280 / 279 | 143 / 143 / 145 |
+| Frames busy > 16.7 ms (budget ≤ 60 %) · long tasks | 3.7 / 2.6 / 2.5 % · 0 ms | 5.0 / 2.6 / 1.3 % · 0 ms |
+| Worst frame (median of the 5 answers' worst) · load | 26.6 / 26.6 / 37 ms · 1.2–4.7 | 49.5 / 40.8 / 25 ms · 0.5–3.4 |
+| Time to first token (passes 1–2) | 194 / 179 ms | 196 / 191 ms |
+
+The worst frame is the answer's end in both builds (a probe over 16 answers each: before 12–32 ms, after 14–36 ms,
+medians 22 and 22); the first answer after opening a conversation has a ≈ 70 ms frame in both. Fewer mutations and
+less script: the header and the composer are no longer drawn on each word.
+
+| Code (build) | Before | After |
+|---|---:|---:|
+| `/chat`, `/chat/[id]` first load, gzip | 479.2 KB (490,724 B) | 480.2 KB (491,737 B): +0.99 KB |
+| Shared by all routes · `/memory/[spaceId]` | 228.0 · 361.6 KB | 228.0 · 361.6 KB |
+
+A first version of the split added 1.8 KB: the bundler (Turbopack) groups a route's modules into chunks in the order
+it meets them, and importing the parts in another order split one chat chunk in two (+0.8 KB gzip, the memory page's
+code then shared with `/memory/[spaceId]`). Importing the timeline, then the header, then the composer keeps the 29
+chunks as they were; the rest is the parts' props and boundaries (+1.0 KB gzip, +2.5 KB raw).
