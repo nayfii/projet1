@@ -62,7 +62,12 @@ export async function passTwoStep(user: TestUser & { totpSecret?: string }): Pro
     (user as { factorId?: string }).factorId = data.id;
   }
   const factorId = (user as { factorId?: string }).factorId!;
-  const { error } = await user.client.auth.mfa.challengeAndVerify({ factorId, code: totpCode(user.totpSecret) });
+  let { error } = await user.client.auth.mfa.challengeAndVerify({ factorId, code: totpCode(user.totpSecret) });
+  // The local auth server sometimes answers 500 under load (seen once in CI, 2026-11-29): one retry, never more.
+  if (error && (error.status ?? 0) >= 500) {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    ({ error } = await user.client.auth.mfa.challengeAndVerify({ factorId, code: totpCode(user.totpSecret) }));
+  }
   if (error) throw error;
   return user.totpSecret;
 }
