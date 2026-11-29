@@ -58,6 +58,10 @@ import type { ConfrontationProgress } from "@/modules/confronter/types";
 import { hasTable } from "@/modules/exports/blocks";
 import { useDownload } from "@/lib/download";
 import { ArtifactCard, ArtifactMessageContext } from "@/modules/artifacts/ui/artifact-card";
+
+// Connected apps under an answer (Mission 18): loaded only when an answer read an app or proposed a write.
+const AppSources = React.lazy(() => import("@/modules/integrations/ui/chat-apps").then((m) => ({ default: m.AppSources })));
+const AppActions = React.lazy(() => import("@/modules/integrations/ui/chat-apps").then((m) => ({ default: m.AppActions })));
 import { artifactSource, artifactsIn, textBeforeArtifacts } from "@/modules/artifacts/parse";
 
 // Video agents only: the render panel (and the edit plan's checks) is loaded when an answer can be made
@@ -515,9 +519,12 @@ function AssistantMessage({
   LearningProps) {
   const t = useTranslations("chat");
   const tCollab = useTranslations("collaboration");
+  const tApps = useTranslations("integrations");
   const download = useDownload();
   const [copied, setCopied] = React.useState(false);
   const [openSource, setOpenSource] = React.useState<number | null>(null);
+  const [openApp, setOpenApp] = React.useState<number | null>(null);
+  const onCiteApp = message.appSources?.length ? setOpenApp : undefined;
   // Read once per answer (the full reading only runs when a table may be there).
   const table = React.useMemo(() => message.status === "complete" && hasTable(message.content), [message.status, message.content]);
   // Also while a colleague's request is being answered (real time shows the answer once written).
@@ -561,17 +568,29 @@ function AssistantMessage({
       ) : waiting ? (
         <p className="flex h-7 items-center gap-2 text-[14px]" role="status">
           <span className="text-shimmer font-medium">
-            {message.imaging ? t("imaging") : message.searching ? t("searchingWeb") : brand ? t("thinkingNamed", { name: brand }) : t("thinking")}
+            {message.imaging
+              ? t("imaging")
+              : message.appActivity
+                ? tApps("chat.reading", { app: tApps(`app.${message.appActivity.app}` as "app.gmail") })
+                : message.searching
+                  ? t("searchingWeb")
+                  : brand
+                    ? t("thinkingNamed", { name: brand })
+                    : t("thinking")}
           </span>
         </p>
       ) : message.content ? (
         <ArtifactMessageContext.Provider value={artifactScope}>
           {bubble ? (
             <div data-testid="ai-bubble" className="glass-standard w-fit max-w-[92%] rounded-2xl rounded-tl-md border px-4 py-3">
-              <Markdown onCite={message.sources.length ? setOpenSource : undefined}>{message.content}</Markdown>
+              <Markdown onCite={message.sources.length ? setOpenSource : undefined} onCiteApp={onCiteApp}>
+                {message.content}
+              </Markdown>
             </div>
           ) : (
-            <Markdown onCite={message.sources.length ? setOpenSource : undefined}>{message.content}</Markdown>
+            <Markdown onCite={message.sources.length ? setOpenSource : undefined} onCiteApp={onCiteApp}>
+              {message.content}
+            </Markdown>
           )}
         </ArtifactMessageContext.Provider>
       ) : null}
@@ -596,6 +615,16 @@ function AssistantMessage({
       <SourceList sources={message.sources} onOpen={setOpenSource} />
       {message.model?.fallbackFrom ? <FallbackNote model={message.model} /> : null}
       {message.webSources.length > 0 ? <WebSourceList sources={message.webSources} /> : null}
+      {message.appSources?.length ? (
+        <React.Suspense fallback={null}>
+          <AppSources sources={message.appSources} open={openApp} onOpen={setOpenApp} />
+        </React.Suspense>
+      ) : null}
+      {message.appActions?.length && !live ? (
+        <React.Suspense fallback={null}>
+          <AppActions actions={message.appActions} />
+        </React.Suspense>
+      ) : null}
       {!live && message.status === "complete" ? (
         <MemoryLine messageId={message.id} memory={message.memory} learning={message.learning} onLearning={(state) => onLearning?.(state)} />
       ) : null}

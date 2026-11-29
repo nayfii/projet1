@@ -15,6 +15,11 @@ export function linkCitations(text: string): string {
   return text.replace(/\[S(\d{1,2})\](?!\()/g, "[S$1](#source-$1)");
 }
 
+/** Turns "[A1]" markers (an item read from a connected app, Mission 18) into links the renderer shows as badges. */
+export function linkAppCitations(text: string): string {
+  return text.replace(/\[A(\d{1,2})\](?!\()/g, "[A$1](#app-$1)");
+}
+
 /** Source Proof: the passages an answer cited, as stored with the answer. */
 export function toSourceProofs(knowledge: KnowledgePassage[], positions: number[]): SourceProof[] {
   return positions.map((position) => {

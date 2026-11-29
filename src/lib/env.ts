@@ -61,7 +61,7 @@ export function fakeProviderEnabled(): boolean {
 export function simulatedIntegrationsEnabled(): boolean {
   if (!fakeProviderEnabled()) return false;
   if (process.env.VERCEL || process.env.VERCEL_ENV) return false;
-  // Read by name at run time (a literal `process.env.NEXT_PUBLIC_…` could be inlined at build).
+  // Read by name at run time (a literal public variable could be inlined in the build).
   const key = "NEXT_PUBLIC_APP_URL";
   let host: string;
   try {

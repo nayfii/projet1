@@ -3931,6 +3931,66 @@
       "provider_error": "Le fournisseur n'a pas répondu. Réessayez.",
       "unsupported_file": "Ce type de fichier ne peut pas être lu en texte.",
       "validation": "Demande invalide."
+    },
+    "chat": {
+      "reading": "Lecture de {app}…",
+      "sourcesTitle": "Depuis vos applis",
+      "sourceNote": "Lu dans l'application avec vos droits, au moment de la réponse. Seul ce qui sert à la réponse est montré ici.",
+      "openIn": "Ouvrir dans {app}",
+      "action": {
+        "title": "{what} · {app}",
+        "account": "Avec le compte {account}",
+        "expires": "expire {when}",
+        "what": {
+          "external_message": "À confirmer : ceci envoie un message à des personnes depuis {app}.",
+          "publish": "À confirmer : ceci publie un message visible par d'autres dans {app}.",
+          "modify": "À confirmer : ceci crée ou modifie des données dans {app}.",
+          "none": "À confirmer : ceci prépare un élément dans {app}, sans rien envoyer."
+        },
+        "reveal": "Afficher ce passage ({category})",
+        "sensitive": "{count, plural, one {# passage sensible est flouté} other {# passages sensibles sont floutés}} : cliquez pour le lire avant de confirmer.",
+        "confirm": "Confirmer",
+        "cancel": "Annuler",
+        "notice": "Rien ne part tant que vous n'avez pas confirmé. Seul vous voyez cette carte ; l'action est inscrite au journal d'activité, sans son contenu.",
+        "doneToast": "C'est fait dans {app}.",
+        "status": {
+          "pending": "À confirmer",
+          "running": "En cours",
+          "done": "Fait",
+          "failed": "Échec",
+          "cancelled": "Annulé",
+          "expired": "Expiré"
+        }
+      },
+      "failure": {
+        "not_found": "L'application ne l'a pas trouvé, ou la connexion n'est plus utilisable.",
+        "inactive": "Cette application n'est pas disponible pour le moment.",
+        "not_granted": "Cette connexion n'a pas accès à cette application : modifiez ses accès dans Plugins.",
+        "expired": "La connexion doit être reconnectée dans Plugins.",
+        "forbidden": "L'application a refusé (pas d'accès à cet élément).",
+        "rate_limited": "L'application limite les demandes en ce moment. Réessayez plus tard.",
+        "provider_error": "L'application n'a pas répondu correctement. Rien n'a été envoyé ; réessayez plus tard.",
+        "unsupported_file": "Ce type de fichier ne peut pas être lu.",
+        "validation": "Le contenu n'est pas valide pour cette application."
+      }
+    },
+    "field": {
+      "to": "Destinataires",
+      "subject": "Objet",
+      "body": "Message",
+      "channel": "Canal",
+      "text": "Texte",
+      "title": "Titre",
+      "start": "Début",
+      "end": "Fin",
+      "description": "Description",
+      "attendees": "Invités",
+      "parentPageId": "Page parente",
+      "teamId": "Équipe",
+      "channelId": "Canal",
+      "type": "Type",
+      "designId": "Design",
+      "format": "Format"
     }
   },
   "workflows": {

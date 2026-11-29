@@ -3931,6 +3931,66 @@
       "provider_error": "The provider did not answer. Try again.",
       "unsupported_file": "This kind of file cannot be read as text.",
       "validation": "Invalid request."
+    },
+    "chat": {
+      "reading": "Reading {app}…",
+      "sourcesTitle": "From your apps",
+      "sourceNote": "Read in the app with your rights, at the time of the answer. Only what the answer uses is shown here.",
+      "openIn": "Open in {app}",
+      "action": {
+        "title": "{what} · {app}",
+        "account": "With the account {account}",
+        "expires": "expires {when}",
+        "what": {
+          "external_message": "To confirm: this sends a message to people from {app}.",
+          "publish": "To confirm: this posts a message others can see in {app}.",
+          "modify": "To confirm: this creates or changes data in {app}.",
+          "none": "To confirm: this prepares an item in {app}, without sending anything."
+        },
+        "reveal": "Show this passage ({category})",
+        "sensitive": "{count, plural, one {# sensitive passage is blurred} other {# sensitive passages are blurred}}: click to read it before confirming.",
+        "confirm": "Confirm",
+        "cancel": "Cancel",
+        "notice": "Nothing is sent until you confirm. Only you see this card; the action is written to the activity log, without its content.",
+        "doneToast": "Done in {app}.",
+        "status": {
+          "pending": "To confirm",
+          "running": "In progress",
+          "done": "Done",
+          "failed": "Failed",
+          "cancelled": "Cancelled",
+          "expired": "Expired"
+        }
+      },
+      "failure": {
+        "not_found": "The app did not find it, or the connection can no longer be used.",
+        "inactive": "This app is not available right now.",
+        "not_granted": "This connection has no access to that app: change its access in Plugins.",
+        "expired": "The connection must be reconnected in Plugins.",
+        "forbidden": "The app refused (no access to that item).",
+        "rate_limited": "The app is limiting requests right now. Try again later.",
+        "provider_error": "The app did not answer correctly. Nothing was sent; try again later.",
+        "unsupported_file": "This file type cannot be read.",
+        "validation": "The content is not valid for this app."
+      }
+    },
+    "field": {
+      "to": "Recipients",
+      "subject": "Subject",
+      "body": "Message",
+      "channel": "Channel",
+      "text": "Text",
+      "title": "Title",
+      "start": "Start",
+      "end": "End",
+      "description": "Description",
+      "attendees": "Attendees",
+      "parentPageId": "Parent page",
+      "teamId": "Team",
+      "channelId": "Channel",
+      "type": "Type",
+      "designId": "Design",
+      "format": "Format"
     }
   },
   "workflows": {

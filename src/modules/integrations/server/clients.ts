@@ -32,7 +32,7 @@ export async function oauthClients(): Promise<Map<ProviderId, ResolvedClient | n
         const sim = simulatedClient();
         return [p.id, sim ? { ...sim, source: "env" as const } : null] as const;
       }
-      return [p.id, p.oauth && p.status === "available" ? pickClient(byProvider.get(p.id), envClient(p.env)) : null] as const;
+      return [p.id, p.oauth && p.status === "available" ? pickClient(byProvider.get(p.id), p.env ? envClient(p.env) : null) : null] as const;
     }),
   );
 }

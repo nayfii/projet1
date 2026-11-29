@@ -97,8 +97,8 @@ export type ProviderDef = {
   /** "soon": shown "Bientôt" only (nothing built). "test": the simulated provider of the automated tests. */
   status: "available" | "soon" | "test";
   category: PluginCategory;
-  /** Environment variables that may hold the OAuth client (fallback: our console's Plugins page comes first). */
-  env: { clientId: string; clientSecret: string };
+  /** Environment variables that may hold the OAuth client (fallback: our console's Plugins page comes first); null: none read. */
+  env: { clientId: string; clientSecret: string } | null;
   oauth: OAuthConfig | null;
   baseScopes: string[];
   apps: IntegrationApp[];
@@ -120,7 +120,7 @@ const soon = (id: ProviderId, name: string, category: PluginCategory): ProviderD
   name,
   status: "soon",
   category,
-  env: { clientId: `${id.toUpperCase()}_OAUTH_CLIENT_ID`, clientSecret: `${id.toUpperCase()}_OAUTH_CLIENT_SECRET` },
+  env: null,
   oauth: null,
   baseScopes: [],
   apps: [{ id, scopes: [] }],
@@ -286,7 +286,7 @@ export const PROVIDERS: Record<ProviderId, ProviderDef> = {
     name: "Applis de test",
     status: "test",
     category: "test",
-    env: { clientId: "SIMULATED_OAUTH_CLIENT_ID", clientSecret: "SIMULATED_OAUTH_CLIENT_SECRET" },
+    env: null,
     // Never sent anywhere: the connect route answers for this provider itself (test mode only).
     oauth: {
       authorizeUrl: "https://simulated.invalid/authorize",
