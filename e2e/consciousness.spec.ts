@@ -1,6 +1,6 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { latestLinkFor } from "./mail";
-import { openSetup, shot, signIn, skipAvatarStep } from "./helpers";
+import { openEmailLink, openSetup, shot, signIn, skipAvatarStep } from "./helpers";
 
 /**
  * Cendr Consciousness in a real browser (the product promise): Claire tells Claude facts in a
@@ -81,7 +81,7 @@ test("Claire tells Claude about Atlas: Cendr learns the facts on its server and 
 test("Bruno opens a new Gemini conversation from Atlas: the facts are there, with their sources", async ({ browser }) => {
   const brunoContext = await browser.newContext({ locale: "fr-FR" });
   const p = await brunoContext.newPage();
-  await p.goto(await latestLinkFor(bruno, new Date(0)));
+  await openEmailLink(p, await latestLinkFor(bruno, new Date(0)));
   await p.getByRole("button", { name: "Accepter l'invitation" }).click();
   await p.getByLabel("Votre nom").fill("Bruno Petit");
   await p.getByRole("button", { name: "Continuer" }).click();
