@@ -30,9 +30,9 @@ database changes are additive migrations only (`migrations-safety.test.ts`); pro
 | 11 | Consciousness data model | 07 | **Done 2026-11-29** (kinds task/deadline, expired state, freshness and confirmation, edit history; "category" = the existing kind) | CONSCIOUSNESS.md §10 |
 | 12 | Consciousness write & maintenance | 11, 08 | **Done 2026-11-29** (contradictions to a person, never overwritten; on the clock: expiry, duplicate/contradiction flags, re-indexing). Left: relations; quality with real models (credit) | matrix CON-14/17/20 |
 | 13 | Consciousness retrieval & controls | 11, 12 | **Done 2026-11-29** (words by prefix, deterministic rerank, "why" in Source Proof, Control Center; measured on the simulated index). Left: real-embeddings benchmark (credit) | matrix CON-19/22/24 |
-| 14 | Universal chat architecture | 08, 09 | Planned | R2, R10 |
-| 15 | Interactive response engine | 14 | Planned | matrix CHAT rows |
-| 16 | Artifacts & right panel | 14 | Planned | `artifacts/*` |
+| 14 | Universal chat architecture | 08, 09 | **Partly done 2026-11-29** (14.1 block registry, 14.2 typed parts that survive a model switch); 14.3 (split of the chat page) next | R2, R10, CHAT_PARITY.md |
+| 15 | Interactive response engine | 14 | **Partly done 2026-11-29** (15.1 diagrams, formulas, highlighted code; 15.2 quizzes and flashcards); 15.3 forms, calculators, timelines, comparators after 14.3 | matrix CHAT rows, CHAT_PARITY.md |
+| 16 | Artifacts & right panel | 14 | **Done 2026-11-29** (16.1 live HTML apps in a sandboxed frame; 16.2 the chat edits the open document or a selected passage; 16.3 restore, undo, compare; 16.4 PowerPoint and web-page downloads, present mode). Left: selection edit in spreadsheets and slides, PowerPoint speaker notes and images, real-model checks (credit) | `artifacts/*`, CHAT_PARITY.md |
 | 17 | Multimodal & research | 14, 09 | Planned | DEPENDENCIES (search, sandbox) |
 | 18 | Universal integration framework | 06 | **Done 2026-11-29** (one tool registry; the chat reads connected apps and proposes writes the person confirms; dynamic selection; simulated test provider). Real providers: Mission 19 | R8, `integrations/*`, INTEGRATIONS.md |
 | 19 | Priority integrations (P0) | 18 + OAuth apps | Blocked by OAuth apps | DEPENDENCIES #6 |

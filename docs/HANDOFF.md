@@ -29,30 +29,28 @@ Do not reread the whole repository: docs/ARCHITECTURE.md maps it.
 5. Render worker: `cd worker && SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_SECRET_KEY=<from .env.local> HYPERFRAMES_BROWSER_PATH=$(find /opt/pw-browsers -name chrome-headless-shell -type f | head -1) node dist/index.js`.
 6. Playwright: `PLAYWRIGHT_CHROMIUM_PATH=/opt/pw-browsers/chromium npx playwright test --trace off`.
 
-## Current state (2026-11-29, evening)
-- Done and pushed on `preview/audit-securite-perf-visuel` (CI green):
-  - Missions 01–05, 06, 07 part 1, 08, 09, 10, 11–13 (Consciousness 2.0), 21, 27 (light mode), 28 pass 1 + follow-ups;
-  - chat parity 14.1 (block registry), 14.2 (typed parts, scenario A) and 16.1 (sandboxed HTML artifacts);
+## Current state (2026-11-29, night)
+- Done and pushed on `preview/audit-securite-perf-visuel` (CI green up to a03c18b; 3905394 running):
+  - Missions 01–05, 06, 07 part 1, 08, 09, 10, 11–13 (Consciousness 2.0), 18 and 20 (plugins in the chat, catalogue), 21, 27 (light mode), 28 pass 1 + follow-ups;
+  - Cendr Meeting step A (24);
+  - chat parity 14.1, 14.2, 15.1, 15.2 and all of 16 (16.1 sandboxed HTML apps; 16.2 the chat edits the open document or a passage; 16.3 restore, undo, compare; 16.4 PowerPoint, web page, present mode);
   - memory rights checks in PL/pgSQL (14× faster), restricted memories never embedded at save time.
-- Tests on 9375452:
-  - unit 823; integration 445 passed / 5 skipped;
-  - full e2e 200 passed, 1 failed under load (consoles "prices a plan": passes alone, 8/8).
+- Tests on the 16.2–16.4 merge (eb04c40, same tree as the agent's): unit 938; integration 483 passed / 6 skipped and e2e 58 (the agent's run on an identical tree); typecheck, lint, build clean.
+- `pnpm-workspace.yaml` overrides `image-size` to 2.0.4: pptxgenjs declares 1.x (two high advisories) but never imports it; the CI audit fails on high advisories.
 - Agent work runs in git worktrees under `.claude/worktrees/` (ignored by git). Check each new worktree's base commit: they have been created at an old commit; reset to the branch head before work starts. Merge each branch with `--no-ff` after its checks, then run the checks on the merged tree.
 - In progress (agents, in worktrees):
-  - Cendr Meeting step A (`worktree-agent-a9a09f7d9d3e103d6`): its migration 20261129700001 is already applied to the local database and registered, so `supabase migration up` refuses from the main tree until that branch is merged. Apply migrations with psql meanwhile.
-  - Chat parity 15.1 (diagrams, formulas, highlighting) and 15.2 (quiz, flashcards) (`worktree-agent-a254f566ff142bd01`).
+  - Cendr Meeting step B (`worktree-agent-a0406e5a21791e63b`): speakers, report templates per meeting type, follow-up e-mail draft, next meeting, comparison, actions. Retention, consent and memory feeding wait for the founder.
+  - Chat parity 14.3: split `chat-view.tsx` (2,348 lines), no behaviour change.
 
 ## Next exact action
 1. Merge each agent branch when it reports. Run typecheck, lint, unit, integration, build and full e2e. Push, then watch CI.
 2. Then:
-   - chat parity 16.2+ (the chat edits the open artifact, selection edit, restore/compare versions, PowerPoint export);
-   - 15.3;
-   - 14.3 (split `chat-view.tsx`);
+   - 15.3 (after 14.3: forms, calculators, timelines, comparators);
    - 17 (deep research, reading aloud, scheduled tasks from the chat; code execution waits for the founder's choice).
 3. Remaining, in plan order:
-   - 18 and 20 (plugins in the chat, catalogue); 19 is blocked by the OAuth apps;
+   - 19 is blocked by the OAuth apps;
    - 22–23;
-   - Meeting B (do not forget) and C (blocked);
+   - Meeting C (blocked);
    - 26;
    - 27b and 27c (accessibility, the global motion pass with the skills);
    - 28 pass 2 (task list: slow-profile first visits, fewer messages per conversation page, console lists);
