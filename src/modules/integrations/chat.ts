@@ -31,7 +31,8 @@ export type PluginActionStatus = "pending" | "running" | "done" | "failed" | "ca
 /** A write proposed in an answer: what the card shows its requester (nobody else sees it). */
 export type PluginActionView = {
   id: string;
-  messageId: string;
+  /** The answer it hangs on (null: a card on a meeting). */
+  messageId: string | null;
   provider: string;
   app: string;
   capability: string;

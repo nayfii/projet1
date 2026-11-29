@@ -45,10 +45,10 @@ export async function meetingKnowledge(
   const { data: meeting } = await supabase.from("meetings").select("id, title, started_at, report, status").eq("id", found.meetingId).maybeSingle();
   if (!meeting) return { passages: [], limited: true };
 
-  type Row = { id: string; start_ms: number | null; approximate: boolean; content: string };
+  type Row = { id: string; start_ms: number | null; approximate: boolean; speaker?: string | null; content: string };
   const { data: head, count } = await supabase
     .from("meeting_segments")
-    .select("id, start_ms, approximate, content", { count: "exact" })
+    .select("id, start_ms, approximate, speaker, content", { count: "exact" })
     .eq("meeting_id", meeting.id)
     .order("part_seq")
     .order("idx")
@@ -61,6 +61,12 @@ export async function meetingKnowledge(
       ? await supabase.rpc("match_meeting_segments", { p_meeting: meeting.id, p_keywords: keywords, p_limit: FOUND })
       : { data: [] };
     rows = matched?.length ? (matched as Row[]) : rows.slice(0, OPENING);
+    // Who said each passage found by its words (Mission 25: speakers).
+    if (matched?.length) {
+      const { data: speakers } = await supabase.from("meeting_segments").select("id, speaker").in("id", rows.map((r) => r.id));
+      const by = new Map((speakers ?? []).map((s) => [s.id, s.speaker]));
+      rows = rows.map((r) => ({ ...r, speaker: by.get(r.id) ?? null }));
+    }
   }
 
   const base = {
@@ -80,7 +86,8 @@ export async function meetingKnowledge(
     ...base,
     sourceType: "meeting_segment",
     id: r.id,
-    content: r.content,
+    // With its speaker when one is known, so "who said…?" can be answered from the passage itself.
+    content: r.speaker ? `${r.speaker}: ${r.content}` : r.content,
     meeting: { id: meeting.id, segmentId: r.id, startMs: r.start_ms, approximate: r.approximate },
   }));
   const report = meeting.report as MeetingReport | null;

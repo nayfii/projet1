@@ -1,7 +1,7 @@
 import "server-only";
-import { fakeProviderEnabled } from "@/lib/env";
+import { appOrigin, fakeProviderEnabled, meetingTranscriptionModel } from "@/lib/env";
 import { logEvent } from "@/lib/log";
-import { adaptedInstructions } from "@/modules/agents/definitions";
+import { adaptedInstructions, adaptedVariant } from "@/modules/agents/definitions";
 import { transcribeSpeech } from "@/modules/dictation/server/transcribe";
 import { createEphemeralMasker } from "@/modules/hide/server/masker";
 import { loadCompanyLists } from "@/modules/hide/server/store";
@@ -11,7 +11,21 @@ import { getCompanyModels } from "@/modules/providers/server/models";
 import { asData, DATA_RULE } from "@/modules/providers/untrusted";
 import { evaluateQuota } from "@/modules/usage/quota";
 import { dictationRate, logBlockedRequest, recordUsage } from "@/modules/usage/server/record";
-import { formatClock, minutesSystem, parseReport, partPassages, simulatedPartText, transcriptForReport, transcriptionCredits, type MeetingStatus } from "../rules";
+import { startWorkflowsForMeeting } from "@/modules/workflows/server/engine";
+import {
+  formatClock,
+  isMeetingType,
+  meetingTriggerInput,
+  minutesSystem,
+  parseReport,
+  partPassages,
+  simulatedPartSegments,
+  simulatedPartText,
+  speakerPassages,
+  transcriptForReport,
+  transcriptionCredits,
+  type MeetingStatus,
+} from "../rules";
 import {
   claimParts,
   claimWork,
@@ -20,6 +34,8 @@ import {
   failPart,
   hideCategories,
   markSimulated,
+  markSpeakers,
+  meetingForWorkflow,
   minutesApp,
   modelRows,
   partOffsets,
@@ -96,7 +112,7 @@ async function advance(claimed: ClaimedMeeting, deadline: number): Promise<{ par
   let parts = 0;
   let stop: string | null = null;
   if (status === "recording" || status === "transcribing") {
-    const offsets = await partOffsets(meeting.id);
+    let offsets = await partOffsets(meeting.id);
     const rate = await dictationRate();
     while (Date.now() < deadline - 20_000 && !stop) {
       const quota = await quotaRow(meeting.company_id, meeting.created_by);
@@ -110,6 +126,8 @@ async function advance(claimed: ClaimedMeeting, deadline: number): Promise<{ par
       }
       const batch = await claimParts(meeting.id, PARALLEL_PARTS);
       if (!batch.length) break;
+      // Parts that arrived while this pass ran (a meeting still recording): where they start is read again.
+      if (batch.some((part) => !offsets.has(part.seq))) offsets = await partOffsets(meeting.id);
       const outcomes = await Promise.all(batch.map((part) => transcribePart(meeting, part, offsets.get(part.seq) ?? 0, rate)));
       parts += outcomes.filter((o) => o === "ok").length;
       // Without a key (or a provider that refuses every account call), the next parts would fail the same way.
@@ -131,7 +149,7 @@ async function advance(claimed: ClaimedMeeting, deadline: number): Promise<{ par
 
   let reports = 0;
   if (status === "summarizing" && deadline - Date.now() > REPORT_MS) {
-    const outcome = await writeReport(meeting);
+    const outcome = await writeReport(meeting, deadline);
     if (outcome === "ok") reports = 1;
     // A provider outage is tried again by the next passes, a few times; then the creator can retry.
     else if (outcome !== "retry" || meeting.job_attempts >= 5) {
@@ -168,7 +186,9 @@ async function transcribePart(meeting: MeetingRow, part: PartRow, startMs: numbe
   const result = await transcribeSpeech(bytes, meeting.locale, null, {
     feature: "meeting",
     timeoutMs: TRANSCRIBE_TIMEOUT_MS,
+    model: meetingTranscriptionModel(),
     simulated: () => simulatedPartText(part.seq, meeting.locale),
+    simulatedSegments: () => simulatedPartSegments(part.seq, meeting.locale, part.duration_ms),
   });
   if (result === "not_configured") {
     // No key: nothing was sent. The part waits for a retry once a key is set ("Réessayer").
@@ -183,12 +203,19 @@ async function transcribePart(meeting: MeetingRow, part: PartRow, startMs: numbe
     return code === "provider_quota" || code === "auth_failed" ? code : "retry";
   }
   const seconds = result.seconds ?? part.duration_ms / 1000;
-  const passages = result.text.trim() ? partPassages(result.text.trim(), startMs, part.duration_ms) : [];
-  if (!(await savePartTranscript(meeting, part, passages))) {
+  // With speaker separation, each stretch comes with its speaker's label and its real time in the part.
+  const timed = Boolean(result.segments?.length);
+  const passages = timed
+    ? speakerPassages(result.segments!, startMs, meeting.locale)
+    : result.text.trim()
+      ? partPassages(result.text.trim(), startMs, part.duration_ms)
+      : [];
+  if (!(await savePartTranscript(meeting, part, passages, timed))) {
     await failPart(part, "save_failed", last);
     return "retry";
   }
   if (result.test) await markSimulated(meeting.id);
+  if (timed) await markSpeakers(meeting.id);
   await recordUsage({
     ...usage,
     modelId: result.model,
@@ -210,7 +237,7 @@ type ReportOutcome = "ok" | "retry" | "meeting_empty" | "quota" | "no_model_avai
  * back in the report), delimited as data, one engine call (gate: the creator's credits, the company's
  * models, failover).
  */
-async function writeReport(meeting: MeetingRow): Promise<ReportOutcome> {
+async function writeReport(meeting: MeetingRow, deadline: number): Promise<ReportOutcome> {
   const [segments, app, categories, lists] = await Promise.all([
     readTranscript(meeting.id),
     minutesApp(meeting.company_id),
@@ -218,7 +245,7 @@ async function writeReport(meeting: MeetingRow): Promise<ReportOutcome> {
     loadCompanyLists(meeting.company_id, new Set()),
   ]);
   if (!segments.length) return "meeting_empty";
-  const lines = segments.map((s) => (s.start !== null ? `[${formatClock(s.start)}] ${s.text}` : s.text));
+  const lines = segments.map((s) => `${s.start !== null ? `[${formatClock(s.start)}] ` : ""}${s.speaker ? `${s.speaker}: ` : ""}${s.text}`);
   const { text: transcript, shortened } = transcriptForReport(lines);
   const header = `Meeting: ${meeting.title}\nDate: ${meeting.started_at.slice(0, 10)}`;
   const masker = createEphemeralMasker(lists);
@@ -227,7 +254,10 @@ async function writeReport(meeting: MeetingRow): Promise<ReportOutcome> {
     { text: transcript, spans: autoSpans(masker.detect(transcript), categories) },
   ]);
   const user = `${maskedHeader.masked}\n\n${asData(maskedTranscript.masked, { source: "meeting" })}`;
-  const system = `${minutesSystem(adaptedInstructions(app.instructions, app.settings), meeting.locale)}\n${DATA_RULE}`;
+  // The meeting's kind adds its template: the app's instructions for it, then the company's own.
+  const type = isMeetingType(meeting.meeting_type) ? meeting.meeting_type : null;
+  const template = adaptedVariant(type ? app.variants[type] : null, app.companyVariants, type);
+  const system = `${minutesSystem(adaptedInstructions(app.instructions, app.settings), meeting.locale, template)}\n${DATA_RULE}`;
   const rows = await modelRows(meeting.company_id);
   const allowed = rows.allowedIds.filter((id) => !app.allowedModels.length || app.allowedModels.includes(id));
   const choice = app.defaultModel && (app.defaultModel === "auto" || allowed.includes(app.defaultModel)) ? app.defaultModel : null;
@@ -263,5 +293,23 @@ async function writeReport(meeting: MeetingRow): Promise<ReportOutcome> {
   // Written by the simulated provider (tests): the meeting says so, like a simulated transcript.
   if (fakeProviderEnabled()) await markSimulated(meeting.id);
   const saved = await saveReport(meeting.id, shortened ? { ...report, shortened: true } : report, result.model?.label ?? "");
-  return saved ? "ok" : "retry";
+  if (!saved.saved) return "retry";
+  // Its first report: the creator's workflows "Une réunion est terminée" start (once per meeting).
+  if (saved.first) await startMeetingWorkflows(meeting, deadline).catch(() => logEvent("error", "meeting.workflows_failed", { meeting: meeting.id }));
+  return "ok";
+}
+
+/** The creator's active workflows started by "Une réunion est terminée", given the report (never the transcript). */
+async function startMeetingWorkflows(meeting: MeetingRow, deadline: number): Promise<void> {
+  const facts = await meetingForWorkflow(meeting.id);
+  if (!facts?.report) return;
+  const started = await startWorkflowsForMeeting({
+    companyId: meeting.company_id,
+    userId: meeting.created_by,
+    meetingId: meeting.id,
+    meetingType: facts.type,
+    input: meetingTriggerInput(meeting.id, { ...facts, report: facts.report }, appOrigin()),
+    deadline,
+  });
+  if (started) logEvent("info", "meeting.workflows_started", { meeting: meeting.id, runs: started });
 }

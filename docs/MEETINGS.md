@@ -1,8 +1,11 @@
-# Cendr Meeting (Mission 24, step A)
+# Cendr Meeting (Missions 24–25: steps A and B)
 
-Built 2026-11-29. The member app's **Réunions** section: record an in-person meeting or import one; it is
+Step A built 2026-11-29: the member app's **Réunions** section: record an in-person meeting or import one; it is
 transcribed and summarised in the background; people ask about it in the chat, with Source Proof back to the
-passage. Steps B and C are in docs/MASTER_PLAN.md ("24–25"); what step A prepares for them is listed at the end.
+passage. **Step B built 2026-11-29** (§11): speakers, report templates per kind of meeting, actions with an owner and
+a state, a follow-up e-mail draft (sent only through a confirmation card), the next meeting's brief, comparisons,
+the workflow trigger "Une réunion est terminée", and an access audit. Step C (online meetings) and the founder's
+decisions are in docs/MASTER_PLAN.md ("24–25") and docs/DEPENDENCIES_AND_BLOCKERS.md (#12).
 
 Code: `src/modules/meetings/` (`rules.ts`, `upload-queue.ts`, `media.ts` pure; `server/*`; `ui/*`), pages
 `src/app/(member)/meetings/`, routes `src/app/api/meetings/[id]/{route,parts,finish,import}`, migration
@@ -138,20 +141,173 @@ deleted; the worker reads it with the service key. Nothing of the meeting's cont
   client, ask in the chat and open the cited passage, a tab closed offline then the parts sent on the next visit,
   a subtitle import, a video import through the real worker and FFmpeg, delete, phone width.
 
-## 9. Limits and what is not done (step A)
+## 9. Limits and what is not done (step A; see §11.9 for step B)
 
 - Real transcription needs OpenAI credit (docs/DEPENDENCIES_AND_BLOCKERS.md #1): without it, recordings are kept
   and the page says what is missing.
 - Video and long-audio imports need the render worker hosted (#9).
 - Transcript accuracy, languages and noise are untested with the real model (as for dictation).
-- No speaker separation, no templates per meeting type, no memory written from meetings, no follow-up e-mail,
-  no consent record, no retention period, no encryption of recordings beyond the storage's own: step B.
+- Built in step B (§11): speakers, templates per kind, follow-up e-mail, next meeting, comparison, actions.
+  Still not done, waiting for the founder: memory written from meetings, the consent record, a retention period,
+  encryption of recordings beyond the storage's own.
 - A meeting's audio cannot be played back in the app (not needed yet; the storage rules would allow its creator).
 
-## 10. Prepared for step B
+## 10. What step A prepared (used by step B)
 
-- `meeting_segments.speaker` (empty today) for speaker separation and manual correction.
-- The report is data (decisions and actions with owner and due date): ready to become tasks (Mission 26) and to feed
-  Consciousness in the right scope (the meeting's link and rights say which).
-- `minutesSystem` takes the app's instructions: templates per meeting type are other instructions in the same place.
-- Retention can be a sweep next to `sweepMeetings`; consent can be a column on `meetings` checked before recording.
+- `meeting_segments.speaker` — now filled (§11.1).
+- The report as data — its actions are now things to do (§11.3), ready for the home page (Mission 26). Feeding
+  Consciousness from it waits for the founder (§11.9).
+- `minutesSystem` takes the app's instructions — the kinds of meeting add theirs in the same place (§11.2).
+- Still prepared, not built (founder decisions): retention as a sweep next to `sweepMeetings`; consent as a column on
+  `meetings` checked before recording.
+
+## 11. Step B (Mission 25, built 2026-11-29)
+
+Code: `src/modules/meetings/intelligence.ts` (pure: the tasks' instructions, what the model reads, the shapes kept),
+`rules.ts` (speakers, kinds of meeting, the workflow trigger's input), `server/intelligence-actions.ts` (what a person
+does), `server/queries.ts`, `ui/meeting-transcript.tsx`, `ui/meeting-type.tsx`, `ui/action-items.tsx`,
+`ui/meeting-follow-ups.tsx`, `ui/my-actions.tsx`; `integrations/server/meeting-writes.ts` (the card for "Envoyer");
+`workflows/server/engine.ts` (`startWorkflowsForMeeting`). Migration `20261129950001_meetings_intelligence.sql`
+(additive). Nothing here needed a founder decision; what does is listed in §11.9.
+
+### 11.1 Speakers ("Personne 1 / Personne 2")
+
+| Where they come from | How |
+|---|---|
+| The transcription | Meetings are transcribed with OpenAI's **`gpt-4o-transcribe-diarize`** (`MEETING_TRANSCRIPTION_MODEL`, default; `gpt-4o-transcribe` gives text without speakers), through the registry and the engine (`transcribeSpeech` → `callMedia`; the AI SDK 4.0.96 already asks for `diarized_json` with `chunking_strategy: auto` and returns each segment's speaker label). Each stretch comes with its label ("A", "B"…) and its **real time** in the part: passages are no longer "≈". Labels become "Personne 1", "Personne 2"… (`speakerNames`, by letter), stored on `meeting_segments.speaker`; `meetings.speaker_source = 'transcription'` |
+| An imported file | WebVTT voices (`<v Jean Dupont>`, as Teams, Zoom and Meet export them) are the passages' speakers; a new speaker starts a new passage; `speaker_source = 'file'` |
+| The person | The creator gives a passage its speaker (the name above the passage, or "+ Personne": the known names, "Nouvelle personne…", "Retirer la personne") and renames a speaker everywhere at once (the pencil beside each name above the transcript; empty = nobody). `set_meeting_speaker`, `rename_meeting_speaker`: the creator only, checked in SQL |
+| Test mode | The simulated transcription says each part by "A" or "B" in turn (`simulatedPartSegments`), marked [TEST]; the page says the separation is simulated |
+
+**Honest limits, said on the page.** Labels are per transcription request, and a recording is transcribed in parts of
+about a minute: the same voice may get another number in the next part. Nothing about a voice is kept to link
+parts — **no voice biometrics, ever** (OpenAI's `known_speaker_references`, voice samples of known speakers, are
+deliberately not used). The page says so ("Aucune empreinte vocale…") and asks people to check and name speakers.
+The report's model reads each line as `[12:04] Personne 1: …` and is told to use a name as an owner only when the
+transcript makes it clear; in the chat ("Poser une question"), each passage comes with its speaker too, so "who
+said…?" can be answered from the transcript. Real separation is **not verified** (no OpenAI credit). OpenAI lists both
+`gpt-4o-transcribe` and `gpt-4o-transcribe-diarize` for retirement on 2027-02-26; the replacement it recommends
+documents no speaker separation yet (docs/DEPENDENCIES_AND_BLOCKERS.md). Other services that separate speakers, with
+an EU processing option to check: Speechmatics, Deepgram (EU endpoint), Gladia, AssemblyAI (EU endpoint) — each a new
+processor; none added.
+
+### 11.2 Report templates per kind of meeting
+
+- Kinds: sales, client, internal, brainstorming, interview, strategy, project follow-up (`MEETING_TYPES`); none =
+  a general meeting. Each kind's instructions live **with the Meeting Minutes app's** (`agents/builtins.ts`,
+  `variants`), added after the app's own in `minutesSystem`. "Interview" never scores, ranks, judges or recommends
+  a candidate (the page says so: a human decides).
+- **The company adapts each kind where it adapts the app**: Administration → Agents et outils → Meeting Minutes →
+  Adapter → "Par type de réunion" (one text per kind). Stored in the same row as the app's other adaptations,
+  `company_agent_settings.variants`, through the same function (`admin_set_agent_settings`, "agents" scope; a caller
+  that sends no variants keeps them) and the same audit event. No second store.
+- The creator picks the kind before or after the meeting ("Type de réunion" under the title). Once the report is
+  ready, changing it **writes the report again** (`set_meeting_type` → `summarizing`, our server, the Meeting Minutes
+  app's models, charged to the creator as "meeting" like any report); the page asks first and says it uses credits;
+  the old report stays shown until the new one is saved. Logged `meeting.type_changed` (kind, rewritten — no content).
+
+### 11.3 Decisions → actions
+
+- When a report is saved (`meeting_save_report`, one transaction with the report), its actions become rows of
+  `meeting_actions`: the report's words for who and when (`owner_label`, `due`), an owner (`owner_id`) and a done
+  state. An action is assigned at once when **exactly one** colleague who may read the meeting has that full name or
+  first name; otherwise nobody. Written again (another kind), the report keeps each action still there with its owner
+  and state (compared without case, accents or extra spaces); actions it no longer has go. Reports written before
+  step B got their actions in the migration.
+- The creator assigns an action to a colleague **who may read the meeting** (`assign_meeting_action`,
+  `meeting_assignees`); the creator or the action's owner ticks it (`set_meeting_action_done`). Readable by whoever
+  may read the meeting (RLS); a person who loses access loses its actions too.
+- Réunions page: **"Mes actions de réunions"** — the actions assigned to me, not done, in meetings I may still read
+  (`myMeetingActions`, data only: the home page, Mission 26, can list the same).
+- Workflows: the trigger **"Une réunion est terminée"** (`trigger.meeting`, optionally one kind of meeting). When one
+  of the author's meetings gets its first report, their active workflows with that trigger are queued **once per
+  meeting** (`meeting:<id>`) and started at once; the clock picks up what is left. Only the **meeting creator's**
+  workflows start (a workflow runs with its author's rights; nobody's automation reads a meeting they did not make).
+  The run receives the report as text (`{{trigger.title}}`, `date`, `summary`, `decisions`, `actions`,
+  `questions`, `client`, `link`), never the transcript.
+
+### 11.4 After the meeting: follow-up e-mail, next meeting, comparison
+
+On a meeting with a report, "Après la réunion" (whoever may read the meeting):
+
+| | What the model reads | Instructions | Output |
+|---|---|---|---|
+| **E-mail de suivi** | the report and its actions' state | `followUpSystem` (+ the company's tone from the Email Responder app's adaptations, if set) | subject and body, a **draft**: the person edits, copies, keeps it ("Modifié") |
+| **Préparer la prochaine réunion** | the same | the **Meeting Prep app's own instructions** (with the company's adaptations), told to keep to the minutes | where things stand, actions still due, questions to settle, what to follow up, a proposed agenda |
+| **Comparer avec d'autres réunions** | 2 to 5 meetings' reports, in date order (only meetings the person may read; one they may not = nothing read, nothing sent) | `compareSystem` | decisions added / changed / dropped, actions done / open / added, questions resolved / open / added |
+
+Every call: the reports (never the transcripts) **masked by Hide** on our server (the company's lists and categories;
+one masker for all the meetings compared), delimited as data, one engine call through `runMemoryTask` →
+`callModel` (the company's models, the person's credits, charged as "meeting"), rate-limited per person
+(`meeting_ai`: 20 a minute); the real values are put back in what the model wrote. Results are kept per person
+(`meeting_outputs`: theirs only, while they may read every meeting used; a deleted meeting takes its outputs and the
+comparisons that included it). Test mode: simulated, marked [TEST] and "Test".
+
+### 11.5 "Envoyer": through the person's mailbox, after a confirmation card
+
+- With a connected mailbox of their **own** (Gmail, Outlook, or in test mode the simulated "Boîte mail de test"), the
+  follow-up panel shows "Destinataires" and **Envoyer**, which only prepares **Mission 18's confirmation card**: the
+  same row (`chat_plugin_actions`, which may now hang on a meeting instead of a chat answer), the same card (exactly
+  what will be sent, sensitive values blurred until clicked), the same confirmation (`decidePluginActionAction` →
+  `runCapability`, once; 24 h to decide). Nothing is ever sent automatically.
+- Which capabilities: those the tool registry marks for meetings (`uses: "meeting"`: the mail drafts and sends). A
+  company mailbox is never offered (as in the chat). Without a mailbox, the panel says where to connect one.
+- **CRM update — ready to plug in, nothing built.** No CRM plugin exists yet (HubSpot, Pipedrive, Salesforce show
+  "Bientôt"). When one is added, a capability such as "add a note to a contact" marked `uses: "meeting"` appears
+  on the same path (`meetingWriteOffers` / `proposeMeetingWrite`), proposed as a card and confirmed — with no code
+  specific to that CRM in Cendr Meeting.
+
+### 11.6 Access audit
+
+`meeting.viewed` when a colleague opens someone else's meeting (at most once an hour per person and meeting; the
+creator's own visits are not logged), with `linked` only; `meeting.type_changed`; the integrations'
+`integration.proposed` (with `from: "meeting"`) and `integration.used` for a follow-up sent. Next to step A's
+created / linked / shared / deleted. Ids only, never content; "Réunions" filter of the company's activity log.
+
+### 11.7 Rights (summary)
+
+| Data | Who reads | Who writes |
+|---|---|---|
+| Speakers | whoever may read the meeting | its creator |
+| Kind of meeting | whoever may read the meeting | its creator (rewrites the report, charged to them) |
+| The company's template per kind | members (as the app's settings) | Owner, Admins with the "agents" scope |
+| Actions | whoever may read the meeting | creator: assign (to people who may read it), tick; the owner: tick |
+| Follow-up, brief, comparison | their author only, while they may read every meeting used | their author (only from meetings they may read) |
+| A card on a meeting | its requester only, while they may read the meeting | our server, at the requester's request |
+| Workflows started | the workflow's author | the meeting creator's own workflows only |
+
+Our team (platform admin): no policy on any of these (tested). Group conversations: unchanged (a meeting's content is
+given to the AI only when every participant may read it).
+
+### 11.8 Tests
+
+- `tests/integration/meetings-intelligence.test.ts` (15): speakers from the simulated separation with real times;
+  assignment and renaming by the creator only (a colleague it is shared with, another company, our team: refused,
+  nothing read); WebVTT voices; the kind's and the company's templates reach the report's model, the report is
+  rewritten and charged, only the creator picks the kind, a member cannot adapt the app, a settings call without
+  variants keeps them, audit without content; actions assigned by name, only to people who may read the meeting,
+  ticked by creator or owner, kept across a rewrite, gone from "my actions" when access goes; follow-up masked by
+  Hide (IBAN never sent, restored), charged, the author's only, edits kept; next brief with Meeting Prep's
+  instructions; comparison in date order, refused before any model call for a meeting one may not read (also in
+  SQL); outputs closed when access goes, deleted with a meeting; "Envoyer" offers the person's own mailbox only,
+  stores the card on the meeting, sends nothing before confirmation, then once; the workflow trigger starts the
+  creator's workflow once, with the report only; the view audit once, colleagues only.
+- `tests/integration/meetings.test.ts` (+1, 15): a meeting's passages reach the chat with their speaker.
+- `tests/unit/meetings-intelligence.test.ts` (14): speaker labels and passages, WebVTT voices, simulated separation,
+  one template per kind (interview never scores), templates' order, follow-up / brief / comparison material,
+  instructions and parsing, recipients, which capabilities a meeting may use, the trigger node and its input.
+- `e2e/meetings.spec.ts` (+5, 13 in all): speakers renamed and assigned (keyboard included), the kind rewrites the
+  report after a confirmation, an action assigned then ticked from "Mes actions", follow-up kept as edited, brief,
+  comparison, "Envoyer" through the test mailbox (card, then sent), a meeting page at phone width.
+
+### 11.9 Not built in step B (founder decisions, or next)
+
+- **Founder decisions** (docs/DEPENDENCIES_AND_BLOCKERS.md #12): how long recordings and transcripts are kept; the
+  consent text and whether consent is recorded; whether meetings feed shared memory (collective memory stays off);
+  whether a meeting may feed the person's **own personal** memory (not built either).
+- **Encryption at rest**: recordings sit in Supabase Storage's private bucket, encrypted at rest by the hosting
+  provider (disk-level, managed by Supabase) — no application-level encryption of recordings on top. Transcripts,
+  reports and outputs are database rows under the same disk-level encryption. Anything more is a founder decision.
+- Real speaker separation and its quality (OpenAI credit); a replacement once OpenAI retires the model (2027-02-26).
+- A CRM update (needs a CRM plugin, then one descriptor, §11.5); online meetings (step C).
+- Speakers are linked across parts only by people (rename everywhere, then correct a passage).

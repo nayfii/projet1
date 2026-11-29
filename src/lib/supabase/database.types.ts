@@ -123,14 +123,14 @@ isOneToOne: false
                   ]
                 },"chat_plugin_actions": {
                   Row: {
-                    "capability": string,"company_id": string,"connection_id": string,"conversation_id": string,"created_at": string,"decided_at": string | null,"error": string | null,"expires_at": string,"id": string,"input": NonNullable<Json>,"message_id": string,"provider": string,"requester_id": string,"result": Json | null,"spans": NonNullable<Json>,"status": string
+                    "capability": string,"company_id": string,"connection_id": string,"conversation_id": string | null,"created_at": string,"decided_at": string | null,"error": string | null,"expires_at": string,"id": string,"input": NonNullable<Json>,"meeting_id": string | null,"message_id": string | null,"provider": string,"requester_id": string,"result": Json | null,"spans": NonNullable<Json>,"status": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "capability": string,"company_id": string,"connection_id": string,"conversation_id": string,"created_at"?: string,"decided_at"?: string | null,"error"?: string | null,"expires_at"?: string,"id"?: string,"input": NonNullable<Json>,"message_id": string,"provider": string,"requester_id": string,"result"?: Json | null,"spans"?: NonNullable<Json>,"status"?: string
+                    "capability": string,"company_id": string,"connection_id": string,"conversation_id"?: string | null,"created_at"?: string,"decided_at"?: string | null,"error"?: string | null,"expires_at"?: string,"id"?: string,"input": NonNullable<Json>,"meeting_id"?: string | null,"message_id"?: string | null,"provider": string,"requester_id": string,"result"?: Json | null,"spans"?: NonNullable<Json>,"status"?: string
                   }
                   Update: {
-                    "capability"?: string,"company_id"?: string,"connection_id"?: string,"conversation_id"?: string,"created_at"?: string,"decided_at"?: string | null,"error"?: string | null,"expires_at"?: string,"id"?: string,"input"?: NonNullable<Json>,"message_id"?: string,"provider"?: string,"requester_id"?: string,"result"?: Json | null,"spans"?: NonNullable<Json>,"status"?: string
+                    "capability"?: string,"company_id"?: string,"connection_id"?: string,"conversation_id"?: string | null,"created_at"?: string,"decided_at"?: string | null,"error"?: string | null,"expires_at"?: string,"id"?: string,"input"?: NonNullable<Json>,"meeting_id"?: string | null,"message_id"?: string | null,"provider"?: string,"requester_id"?: string,"result"?: Json | null,"spans"?: NonNullable<Json>,"status"?: string
                   }
                   Relationships: [
                     {
@@ -150,6 +150,12 @@ isOneToOne: false
       columns: ["conversation_id"]
 isOneToOne: false
       referencedRelation: "conversations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "chat_plugin_actions_meeting_id_fkey"
+      columns: ["meeting_id"]
+isOneToOne: false
+      referencedRelation: "meetings"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "chat_plugin_actions_message_id_fkey"
@@ -315,14 +321,14 @@ isOneToOne: false
                   ]
                 },"company_agent_settings": {
                   Row: {
-                    "agent_id": string,"company_id": string,"credit_budget": number | null,"default_model": string | null,"enabled": boolean,"enabled_roles": (Database["public"]['Enums']["company_role"])[],"instructions_addition": string,"memory_scope": string | null,"tone": string,"updated_at": string,"updated_by": string | null
+                    "agent_id": string,"company_id": string,"credit_budget": number | null,"default_model": string | null,"enabled": boolean,"enabled_roles": (Database["public"]['Enums']["company_role"])[],"instructions_addition": string,"memory_scope": string | null,"tone": string,"updated_at": string,"updated_by": string | null,"variants": NonNullable<Json>
                   }
                   ComputedFields: never
                   Insert: {
-                    "agent_id": string,"company_id": string,"credit_budget"?: number | null,"default_model"?: string | null,"enabled"?: boolean,"enabled_roles"?: (Database["public"]['Enums']["company_role"])[],"instructions_addition"?: string,"memory_scope"?: string | null,"tone"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "agent_id": string,"company_id": string,"credit_budget"?: number | null,"default_model"?: string | null,"enabled"?: boolean,"enabled_roles"?: (Database["public"]['Enums']["company_role"])[],"instructions_addition"?: string,"memory_scope"?: string | null,"tone"?: string,"updated_at"?: string,"updated_by"?: string | null,"variants"?: NonNullable<Json>
                   }
                   Update: {
-                    "agent_id"?: string,"company_id"?: string,"credit_budget"?: number | null,"default_model"?: string | null,"enabled"?: boolean,"enabled_roles"?: (Database["public"]['Enums']["company_role"])[],"instructions_addition"?: string,"memory_scope"?: string | null,"tone"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "agent_id"?: string,"company_id"?: string,"credit_budget"?: number | null,"default_model"?: string | null,"enabled"?: boolean,"enabled_roles"?: (Database["public"]['Enums']["company_role"])[],"instructions_addition"?: string,"memory_scope"?: string | null,"tone"?: string,"updated_at"?: string,"updated_by"?: string | null,"variants"?: NonNullable<Json>
                   }
                   Relationships: [
                     {
@@ -1001,6 +1007,70 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"meeting_actions": {
+                  Row: {
+                    "action": string,"company_id": string,"created_at": string,"done_at": string | null,"done_by": string | null,"due": string | null,"id": string,"key": string,"meeting_id": string,"owner_id": string | null,"owner_label": string | null,"position": number,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "action": string,"company_id": string,"created_at"?: string,"done_at"?: string | null,"done_by"?: string | null,"due"?: string | null,"id"?: string,"key": string,"meeting_id": string,"owner_id"?: string | null,"owner_label"?: string | null,"position": number,"updated_at"?: string
+                  }
+                  Update: {
+                    "action"?: string,"company_id"?: string,"created_at"?: string,"done_at"?: string | null,"done_by"?: string | null,"due"?: string | null,"id"?: string,"key"?: string,"meeting_id"?: string,"owner_id"?: string | null,"owner_label"?: string | null,"position"?: number,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "meeting_actions_done_by_fkey"
+      columns: ["done_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "meeting_actions_meeting_id_company_id_fkey"
+      columns: ["meeting_id","company_id"]
+isOneToOne: false
+      referencedRelation: "meetings"
+      referencedColumns: ["id","company_id"]
+    },{
+      foreignKeyName: "meeting_actions_owner_id_fkey"
+      columns: ["owner_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"meeting_outputs": {
+                  Row: {
+                    "company_id": string,"content": NonNullable<Json>,"created_at": string,"edited": boolean,"id": string,"kind": string,"meeting_id": string,"meeting_ids": (string)[],"model": string | null,"simulated": boolean,"updated_at": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "company_id": string,"content": NonNullable<Json>,"created_at"?: string,"edited"?: boolean,"id"?: string,"kind": string,"meeting_id": string,"meeting_ids": (string)[],"model"?: string | null,"simulated"?: boolean,"updated_at"?: string,"user_id": string
+                  }
+                  Update: {
+                    "company_id"?: string,"content"?: NonNullable<Json>,"created_at"?: string,"edited"?: boolean,"id"?: string,"kind"?: string,"meeting_id"?: string,"meeting_ids"?: (string)[],"model"?: string | null,"simulated"?: boolean,"updated_at"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "meeting_outputs_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "meeting_outputs_meeting_id_fkey"
+      columns: ["meeting_id"]
+isOneToOne: false
+      referencedRelation: "meetings"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "meeting_outputs_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"meeting_parts": {
                   Row: {
                     "attempts": number,"claimed_at": string | null,"company_id": string,"created_at": string,"duration_ms": number,"error_code": string | null,"id": string,"meeting_id": string,"mime_type": string,"seq": number,"size_bytes": number,"storage_path": string,"transcribed_at": string | null
@@ -1075,14 +1145,14 @@ isOneToOne: false
                   ]
                 },"meetings": {
                   Row: {
-                    "client_id": string | null,"company_id": string,"created_at": string,"created_by": string,"duration_ms": number,"ended_at": string | null,"error_code": string | null,"id": string,"job_attempts": number,"job_locked_at": string | null,"locale": string,"media": Json | null,"media_attempts": number,"media_locked_at": string | null,"media_worker": string | null,"project_id": string | null,"report": Json | null,"report_model": string | null,"reported_at": string | null,"simulated": boolean,"source": string,"source_path": string | null,"started_at": string,"status": string,"title": string,"updated_at": string
+                    "client_id": string | null,"company_id": string,"created_at": string,"created_by": string,"duration_ms": number,"ended_at": string | null,"error_code": string | null,"id": string,"job_attempts": number,"job_locked_at": string | null,"locale": string,"media": Json | null,"media_attempts": number,"media_locked_at": string | null,"media_worker": string | null,"meeting_type": string | null,"project_id": string | null,"report": Json | null,"report_model": string | null,"reported_at": string | null,"simulated": boolean,"source": string,"source_path": string | null,"speaker_source": string | null,"started_at": string,"status": string,"title": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "client_id"?: string | null,"company_id": string,"created_at"?: string,"created_by"?: string,"duration_ms"?: number,"ended_at"?: string | null,"error_code"?: string | null,"id"?: string,"job_attempts"?: number,"job_locked_at"?: string | null,"locale"?: string,"media"?: Json | null,"media_attempts"?: number,"media_locked_at"?: string | null,"media_worker"?: string | null,"project_id"?: string | null,"report"?: Json | null,"report_model"?: string | null,"reported_at"?: string | null,"simulated"?: boolean,"source": string,"source_path"?: string | null,"started_at"?: string,"status": string,"title": string,"updated_at"?: string
+                    "client_id"?: string | null,"company_id": string,"created_at"?: string,"created_by"?: string,"duration_ms"?: number,"ended_at"?: string | null,"error_code"?: string | null,"id"?: string,"job_attempts"?: number,"job_locked_at"?: string | null,"locale"?: string,"media"?: Json | null,"media_attempts"?: number,"media_locked_at"?: string | null,"media_worker"?: string | null,"meeting_type"?: string | null,"project_id"?: string | null,"report"?: Json | null,"report_model"?: string | null,"reported_at"?: string | null,"simulated"?: boolean,"source": string,"source_path"?: string | null,"speaker_source"?: string | null,"started_at"?: string,"status": string,"title": string,"updated_at"?: string
                   }
                   Update: {
-                    "client_id"?: string | null,"company_id"?: string,"created_at"?: string,"created_by"?: string,"duration_ms"?: number,"ended_at"?: string | null,"error_code"?: string | null,"id"?: string,"job_attempts"?: number,"job_locked_at"?: string | null,"locale"?: string,"media"?: Json | null,"media_attempts"?: number,"media_locked_at"?: string | null,"media_worker"?: string | null,"project_id"?: string | null,"report"?: Json | null,"report_model"?: string | null,"reported_at"?: string | null,"simulated"?: boolean,"source"?: string,"source_path"?: string | null,"started_at"?: string,"status"?: string,"title"?: string,"updated_at"?: string
+                    "client_id"?: string | null,"company_id"?: string,"created_at"?: string,"created_by"?: string,"duration_ms"?: number,"ended_at"?: string | null,"error_code"?: string | null,"id"?: string,"job_attempts"?: number,"job_locked_at"?: string | null,"locale"?: string,"media"?: Json | null,"media_attempts"?: number,"media_locked_at"?: string | null,"media_worker"?: string | null,"meeting_type"?: string | null,"project_id"?: string | null,"report"?: Json | null,"report_model"?: string | null,"reported_at"?: string | null,"simulated"?: boolean,"source"?: string,"source_path"?: string | null,"speaker_source"?: string | null,"started_at"?: string,"status"?: string,"title"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -2832,6 +2902,9 @@ isOneToOne: false
 "app_availability":
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
+"assign_meeting_action":
+{ Args: { "p_action": string,"p_owner": string }; Returns: undefined
+                           },
 "cancel_client_access_request":
 { Args: { "p_request": string }; Returns: undefined
                            },
@@ -2976,6 +3049,9 @@ isOneToOne: false
 "link_meeting":
 { Args: { "p_client": string,"p_meeting": string,"p_project": string }; Returns: undefined
                            },
+"log_meeting_view":
+{ Args: { "p_meeting": string }; Returns: boolean
+                           },
 "mark_password_set":
 { Args: Record<PropertyKey, never>; Returns: undefined
                            },
@@ -2991,6 +3067,11 @@ isOneToOne: false
                            },
 "meeting_add_part":
 { Args: { "p_duration_ms": number,"p_meeting": string,"p_mime": string,"p_path": string,"p_seq": number,"p_size": number }; Returns: boolean
+                           },
+"meeting_assignees":
+{ Args: { "p_meeting": string }; Returns: {
+              "name": string,"user_id": string
+            }[]
                            },
 "meeting_claim_parts":
 { Args: { "p_lease_seconds"?: number,"p_limit"?: number,"p_meeting": string }; Returns: {
@@ -3035,6 +3116,11 @@ isOneToOne: false
                            },
 "meeting_media_failed":
 { Args: { "p_error": string,"p_meeting": string,"p_retry": boolean,"p_worker": string }; Returns: undefined
+                           },
+"meeting_save_report":
+{ Args: { "p_meeting": string,"p_model": string,"p_report": Json }; Returns: {
+              "first": boolean,"saved": boolean
+            }[]
                            },
 "memory_close_flags":
 { Args: { "p_limit"?: number }; Returns: number
@@ -3200,6 +3286,9 @@ isOneToOne: false
 "rename_meeting":
 { Args: { "p_meeting": string,"p_title": string }; Returns: undefined
                            },
+"rename_meeting_speaker":
+{ Args: { "p_from": string,"p_meeting": string,"p_to": string }; Returns: number
+                           },
 "render_claim_job":
 { Args: { "p_worker": string }; Returns: Json
                            },
@@ -3233,6 +3322,9 @@ isOneToOne: false
 "save_conversation_summary":
 { Args: { "p_content": string,"p_conversation": string,"p_count": number,"p_fingerprint": string,"p_from": number,"p_model": string,"p_through": number }; Returns: boolean
                            },
+"save_meeting_output":
+{ Args: { "p_content": Json,"p_edited"?: boolean,"p_kind": string,"p_meetings": (string)[],"p_model"?: string,"p_simulated"?: boolean }; Returns: string
+                           },
 "save_tool":
 { Args: { "p_company": string,"p_id": string,"p_source_conversation"?: string,"p_tool": Json,"p_visibility": string }; Returns: string
                            },
@@ -3249,6 +3341,15 @@ isOneToOne: false
                            },
 "set_conversation_pinned":
 { Args: { "p_conversation": string,"p_pinned": boolean }; Returns: undefined
+                           },
+"set_meeting_action_done":
+{ Args: { "p_action": string,"p_done": boolean }; Returns: undefined
+                           },
+"set_meeting_speaker":
+{ Args: { "p_meeting": string,"p_segments": (string)[],"p_speaker": string }; Returns: number
+                           },
+"set_meeting_type":
+{ Args: { "p_meeting": string,"p_type": string }; Returns: string
                            },
 "set_memory_entry_expired":
 { Args: { "p_entry": string,"p_expired": boolean }; Returns: undefined

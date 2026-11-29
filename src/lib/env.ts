@@ -97,6 +97,14 @@ export function dictationModel(): string {
   return process.env.DICTATION_MODEL?.trim() || "gpt-4o-transcribe";
 }
 
+/**
+ * Cendr Meeting's recordings: OpenAI's transcription model that also separates speakers (docs/MEETINGS.md
+ * "Speakers"); `gpt-4o-transcribe` gives the text without speakers.
+ */
+export function meetingTranscriptionModel(): string {
+  return process.env.MEETING_TRANSCRIPTION_MODEL?.trim() || "gpt-4o-transcribe-diarize";
+}
+
 /** Embeddings (search index of memory and documents). The vector size must match the database (1536). */
 export function embeddingsConfig(): { provider: "openai" | "google"; model: string; dimensions: number } {
   const provider = process.env.EMBEDDINGS_PROVIDER === "google" ? "google" : "openai";
@@ -159,8 +167,12 @@ export function oauthClient(env: { clientId: string; clientSecret: string }): { 
   return clientId && clientSecret ? { clientId, clientSecret } : null;
 }
 
+/** The site's own address, without a trailing slash (links our server writes for people). */
+export function appOrigin(): string {
+  return (process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000").replace(/\/$/, "");
+}
+
 /** Where the providers send people back after they allow access. */
 export function oauthRedirectUri(provider: string): string {
-  const base = (process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000").replace(/\/$/, "");
-  return `${base}/api/integrations/${provider}/callback`;
+  return `${appOrigin()}/api/integrations/${provider}/callback`;
 }

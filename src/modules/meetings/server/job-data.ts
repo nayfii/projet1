@@ -35,6 +35,8 @@ export type MeetingRow = {
   simulated: boolean;
   /** Passes in a row that did not move the work on (a report that keeps failing gives up after a few). */
   job_attempts: number;
+  /** Its kind (sales, client…): the report's template; null for a general meeting. */
+  meeting_type: string | null;
 };
 export type PartRow = { id: string; seq: number; duration_ms: number; storage_path: string; attempts: number; mime_type: string };
 
@@ -57,7 +59,7 @@ export async function claimWork(options: { limit: number; leaseSeconds: number; 
 export async function readMeeting(meetingId: string): Promise<MeetingRow | null> {
   const { data } = await db()
     .from("meetings")
-    .select("id, company_id, created_by, title, status, locale, started_at, duration_ms, source, simulated, job_attempts")
+    .select("id, company_id, created_by, title, status, locale, started_at, duration_ms, source, simulated, job_attempts, meeting_type")
     .eq("id", meetingId)
     .maybeSingle();
   return (data as MeetingRow | null) ?? null;
@@ -103,8 +105,11 @@ export async function downloadPart(path: string): Promise<Uint8Array | null> {
   return new Uint8Array(await data.arrayBuffer());
 }
 
-/** A part's transcript: its passages replace any written by an earlier try, then it is marked done. */
-export async function savePartTranscript(meeting: { id: string; company_id: string }, part: PartRow, passages: Passage[]): Promise<boolean> {
+/**
+ * A part's transcript: its passages replace any written by an earlier try, then it is marked done.
+ * `timed`: the transcription gave each passage's time (speaker separation); otherwise times are estimated.
+ */
+export async function savePartTranscript(meeting: { id: string; company_id: string }, part: PartRow, passages: Passage[], timed = false): Promise<boolean> {
   const admin = db();
   const cleared = await admin.from("meeting_segments").delete().eq("meeting_id", meeting.id).eq("part_seq", part.seq);
   if (cleared.error) return false;
@@ -117,7 +122,8 @@ export async function savePartTranscript(meeting: { id: string; company_id: stri
         idx,
         start_ms: p.start,
         end_ms: p.end,
-        approximate: true,
+        approximate: !timed,
+        speaker: p.speaker ?? null,
         content: p.text.slice(0, 4000),
       })),
     );
@@ -125,6 +131,11 @@ export async function savePartTranscript(meeting: { id: string; company_id: stri
   }
   const { error } = await admin.from("meeting_parts").update({ transcribed_at: new Date().toISOString(), error_code: null, claimed_at: null }).eq("id", part.id);
   return !error;
+}
+
+/** The transcription separated speakers in this meeting (the page says where its "Personne 1…" come from). */
+export async function markSpeakers(meetingId: string): Promise<void> {
+  await db().from("meetings").update({ speaker_source: "transcription" }).eq("id", meetingId).is("speaker_source", null);
 }
 
 /**
@@ -174,31 +185,52 @@ export async function releaseMeeting(meetingId: string, progressed: boolean): Pr
     .eq("id", meetingId);
 }
 
-/** The transcript, in order, for the report. */
-export async function readTranscript(meetingId: string): Promise<{ start: number | null; text: string }[]> {
-  const out: { start: number | null; text: string }[] = [];
+/** The transcript, in order, for the report (with each passage's speaker, as people corrected it). */
+export async function readTranscript(meetingId: string): Promise<{ start: number | null; speaker: string | null; text: string }[]> {
+  const out: { start: number | null; speaker: string | null; text: string }[] = [];
   for (let from = 0; ; from += 1000) {
     const { data } = await db()
       .from("meeting_segments")
-      .select("start_ms, content")
+      .select("start_ms, speaker, content")
       .eq("meeting_id", meetingId)
       .order("part_seq")
       .order("idx")
       .range(from, from + 999);
-    for (const s of data ?? []) out.push({ start: s.start_ms, text: s.content });
+    for (const s of data ?? []) out.push({ start: s.start_ms, speaker: s.speaker, text: s.content });
     if (!data || data.length < 1000) break;
   }
   return out;
 }
 
-export async function saveReport(meetingId: string, report: MeetingReport, model: string): Promise<boolean> {
-  const { data, error } = await db()
+/**
+ * The report is saved and the meeting is ready; its actions follow the report in the same transaction
+ * (`meeting_save_report`: states and owners kept for actions still there). `first`: its first report.
+ */
+export async function saveReport(meetingId: string, report: MeetingReport, model: string): Promise<{ saved: boolean; first: boolean }> {
+  const { data, error } = await db().rpc("meeting_save_report", { p_meeting: meetingId, p_report: report as unknown as Json, p_model: model.slice(0, 100) });
+  const row = data?.[0];
+  return { saved: !error && row?.saved === true, first: row?.first === true };
+}
+
+/**
+ * What a workflow started by "Une réunion est terminée" receives: the report and the meeting's facts —
+ * the same the creator reads on the page (workflows run with their author's rights: theirs).
+ */
+export async function meetingForWorkflow(meetingId: string): Promise<{ title: string; date: string; type: string | null; client: string | null; project: string | null; report: MeetingReport | null } | null> {
+  const { data } = await db()
     .from("meetings")
-    .update({ report: report as unknown as Json, report_model: model.slice(0, 100), reported_at: new Date().toISOString(), status: "ready", error_code: null, job_attempts: 0 })
+    .select("title, started_at, meeting_type, report, client:clients(name), project:projects(name)")
     .eq("id", meetingId)
-    .eq("status", "summarizing")
-    .select("id");
-  return !error && (data?.length ?? 0) > 0;
+    .maybeSingle();
+  if (!data) return null;
+  return {
+    title: data.title,
+    date: data.started_at,
+    type: data.meeting_type,
+    client: (data.client as { name: string } | null)?.name ?? null,
+    project: (data.project as { name: string } | null)?.name ?? null,
+    report: (data.report as unknown as MeetingReport | null) ?? null,
+  };
 }
 
 /** The creator's credits this period (company and personal limits), as the chat counts them. */
@@ -226,17 +258,23 @@ export async function minutesApp(companyId: string): Promise<{
   settings: { instructions_addition: string | null; tone: string | null } | null;
   allowedModels: string[];
   defaultModel: string | null;
+  /** The app's instructions per kind of meeting (code) and the company's own per kind (its adaptations). */
+  variants: Record<string, string>;
+  companyVariants: Record<string, unknown>;
 }> {
   const admin = db();
   const { data: agent } = await admin.from("agents").select("id, instructions, allowed_models, default_model").is("company_id", null).eq("builtin_key", "meeting_minutes").maybeSingle();
   const { data: settings } = agent
-    ? await admin.from("company_agent_settings").select("instructions_addition, tone, default_model").eq("company_id", companyId).eq("agent_id", agent.id).maybeSingle()
+    ? await admin.from("company_agent_settings").select("instructions_addition, tone, default_model, variants").eq("company_id", companyId).eq("agent_id", agent.id).maybeSingle()
     : { data: null };
+  const builtin = builtinAgent("meeting_minutes")!;
   return {
-    instructions: agent?.instructions ?? builtinAgent("meeting_minutes")!.instructions,
+    instructions: agent?.instructions ?? builtin.instructions,
     settings: settings ? { instructions_addition: settings.instructions_addition, tone: settings.tone } : null,
     allowedModels: agent?.allowed_models ?? [],
     defaultModel: settings?.default_model ?? agent?.default_model ?? null,
+    variants: builtin.variants ?? {},
+    companyVariants: settings?.variants && typeof settings.variants === "object" && !Array.isArray(settings.variants) ? (settings.variants as Record<string, unknown>) : {},
   };
 }
 

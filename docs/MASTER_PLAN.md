@@ -41,7 +41,7 @@ database changes are additive migrations only (`migrations-safety.test.ts`); pro
 | 22 | Workflow builder & copilot | 21 | Partly done (editor redone 2026-11-28) | WORKFLOWS.md |
 | 23 | Agent engine | 08, 18, 21 | Planned | matrix AGT rows |
 | 24 | Cendr Meeting capture | 07, 06 | **Step A done 2026-11-29** (record / import, background transcription and report, link, chat with Source Proof, rights, deletion; docs/MEETINGS.md). Left: real-model checks (OpenAI credit), the worker hosted for video imports; step B | dictation pipeline to reuse |
-| 25 | Cendr Meeting intelligence | 24, 12 | Planned | Meeting Minutes app to reuse |
+| 25 | Cendr Meeting intelligence | 24, 12 | **Step B done 2026-11-29** (speakers with manual correction, report templates per kind, actions with owner and state, follow-up draft sent only through a confirmation card, next meeting's brief, comparison, workflow trigger, access audit; docs/MEETINGS.md §11). Left: founder decisions (retention, consent, memory from meetings — DEP #12), real-model checks (OpenAI credit), CRM (needs a CRM plugin), step C | Meeting Minutes app to reuse |
 | 26 | Daily intelligence & home | 12, 18, 21 | Planned | home page, Studio overview patterns |
 | 27 | Design system & light mode | — | **Light mode done 2026-11-28** (pulled forward); accessibility and visual checks planned | CLAUDE.md §14, MOTION.md |
 | 28 | Performance, fluidity & cost | 04 | Continuous (gate in every mission) + dedicated pass. **Pass 1 done 2026-11-29** (hotspots 1–7 of PERFORMANCE_BASELINE, measured: §7); pass 2 planned | PERFORMANCE_BASELINE |
@@ -188,11 +188,30 @@ Reuses dictation's capture and transcription, the Meeting Minutes app, clients/p
   quotes and files. Tests: integration 14 (a 60-minute recording through a network losing requests and answers;
   rights incl. our team), unit 20, e2e 8 (network cut, closed tab, worker import). Not verified with the real
   transcription model (no OpenAI credit); video imports wait for the worker's hosting.
-- **Step B — must follow (do not forget)**:
+- **Step B — the scope**:
   1. Speaker separation ("Personne 1 / Personne 2") with manual correction and participant names (no voice biometrics).
   2. Report templates per meeting type (sales, client, internal, brainstorming, interview, strategy, project follow-up).
   3. Enrich Consciousness from meetings in the right scope (confidential meetings never feed collective memory), follow-up e-mail draft, prepare the next meeting, compare meetings, turn decisions into tasks (Home, Mission 26), CRM update and workflows from a meeting (Missions 18–22).
   4. Retention policy, consent information for participants, encryption at rest of recordings, audit of access.
+- **Step B — done 2026-11-29** (docs/MEETINGS.md §11; migration `20261129950001_meetings_intelligence.sql`, additive):
+  (1) speakers from OpenAI's speaker-separating transcription model through `callMedia` (default
+  `MEETING_TRANSCRIPTION_MODEL=gpt-4o-transcribe-diarize`; real times; labels per part of about a minute) and from
+  WebVTT voices; the creator assigns a passage and renames a speaker everywhere; no voice biometrics; simulated in
+  test mode. (2) Seven kinds of meeting, their instructions with the Meeting Minutes app's (`variants`), the company's
+  own per kind in the app's adaptations (`company_agent_settings.variants`, same function and audit); changing the
+  kind rewrites a ready report, charged. (3) Follow-up e-mail draft, the next meeting's brief (Meeting Prep's
+  instructions) and comparisons of 2–5 meetings — from the reports, masked by Hide, charged as "meeting",
+  rate-limited (`meeting_ai`), kept per person (`meeting_outputs`); "Envoyer" only as Mission 18's confirmation card
+  through the person's own mailbox (`chat_plugin_actions` may hang on a meeting); actions with owner (colleagues who
+  may read the meeting) and done state, kept across a rewrite, "Mes actions de réunions" (data ready for Mission 26);
+  workflow trigger "Une réunion est terminée" (the creator's workflows, once per meeting, the report only); CRM:
+  ready to plug in (a capability marked `uses: "meeting"`), nothing built — no CRM plugin yet. (4) Access audit
+  (`meeting.viewed`, `meeting.type_changed`); encryption at rest documented as it is (the storage's disk-level).
+  Tests: integration 15 (`meetings-intelligence.test.ts`), unit 14, e2e meetings 13 (+5). Bundle: /chat and the
+  shared chunk unchanged; the meeting page +14 KB gzip (its own route).
+  **Not built, founder decisions** (DEPENDENCIES #12): retention, consent text and record, meetings feeding shared
+  memory, meetings feeding the person's own personal memory. Not verified: real separation and reports (OpenAI
+  credit). OpenAI retires both transcription models on 2027-02-26 (replacement without speaker separation so far).
 - **Step C — online meetings (blocked by external services, keep in the plan)**: Google Meet, Microsoft Teams, Zoom —
   first the official APIs (transcripts and recordings after the call, through the Plugins framework), then a
   meeting-bot service only if needed (e.g. Recall.ai; consent and platform rules checked first). Needs the founder's

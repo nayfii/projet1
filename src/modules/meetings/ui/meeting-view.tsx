@@ -14,9 +14,12 @@ import { useActionTransition } from "@/lib/action-client";
 import { askAboutMeetingAction, retryMeetingAction } from "../server/actions";
 import type { MeetingDetail } from "../server/queries";
 import { formatClock, IN_PROGRESS, type MeetingStatus } from "../rules";
+import type { MeetingWriteOffer } from "@/modules/integrations/server/meeting-writes";
 import { MeetingActions } from "./meeting-actions";
+import { MeetingFollowUps } from "./meeting-follow-ups";
 import { MeetingReportView } from "./meeting-report";
 import { MeetingTranscript } from "./meeting-transcript";
+import { MeetingTypeControl } from "./meeting-type";
 import { RecorderPanel } from "./recorder-panel";
 import { StatusBadge } from "./status-badge";
 
@@ -55,13 +58,25 @@ function useMeetingProgress(meetingId: string, status: MeetingStatus, transcribe
 export function MeetingView({
   meeting,
   availability,
+  separation,
   targets,
   colleagues,
+  assignees,
+  candidates,
+  offers,
 }: {
   meeting: MeetingDetail;
   availability: "real" | "simulated" | "missing";
+  /** Whether the transcription separates speakers (Mission 25). */
+  separation: "model" | "simulated" | "none";
   targets: { clients: { id: string; name: string; restricted: boolean }[]; projects: { id: string; name: string }[] };
   colleagues: { userId: string; name: string }[];
+  /** Colleagues the creator may assign an action to (those who may read the meeting). */
+  assignees: { userId: string; name: string }[];
+  /** Other meetings with a report this person may read (to compare with). */
+  candidates: { id: string; title: string; startedAt: string }[];
+  /** What this person may send the follow-up through (their own connected mailbox). */
+  offers: MeetingWriteOffer[];
 }) {
   const t = useTranslations("meetings");
   const format = useFormatter();
@@ -113,6 +128,7 @@ export function MeetingView({
             </p>
             <div className="flex flex-wrap items-center gap-1.5 pt-1">
               <StatusBadge status={status} />
+              <MeetingTypeControl meetingId={meeting.id} type={meeting.meetingType} status={status} mine={meeting.mine} />
               {meeting.simulated ? <Badge variant="warning">{t("simulatedBadge")}</Badge> : null}
               {meeting.clientName ? <Badge variant="outline">{t("linkedTo", { name: meeting.clientName })}</Badge> : null}
               {meeting.projectName ? <Badge variant="outline">{t("linkedToProject", { name: meeting.projectName })}</Badge> : null}
@@ -130,6 +146,11 @@ export function MeetingView({
           </div>
         </header>
         {meeting.simulated ? <p className="text-[13px] text-warning">{meeting.source === "transcript" ? t("simulatedReport") : t("simulated")}</p> : null}
+        {meeting.meetingType === "interview" ? (
+          <p role="note" className="text-[13px] text-muted-foreground" data-testid="meeting-interview-note">
+            {t("type.interviewNote")}
+          </p>
+        ) : null}
       </div>
 
       {recordingHere ? (
@@ -151,10 +172,19 @@ export function MeetingView({
         </div>
       ) : null}
 
-      {meeting.report ? <MeetingReportView report={meeting.report} /> : null}
+      {meeting.report ? <MeetingReportView report={meeting.report} items={meeting.actions} assignees={assignees} canAssign={meeting.mine} /> : null}
+
+      {meeting.report ? <MeetingFollowUps meetingId={meeting.id} outputs={meeting.outputs} cards={meeting.cards} candidates={candidates} offers={offers} /> : null}
 
       {meeting.segments.length > 0 ? (
-        <MeetingTranscript segments={meeting.segments} />
+        <MeetingTranscript
+          meetingId={meeting.id}
+          segments={meeting.segments}
+          canEdit={meeting.mine && !recordingHere}
+          speakerSource={meeting.speakerSource}
+          separation={separation}
+          simulated={meeting.simulated}
+        />
       ) : !recordingHere && !IN_PROGRESS.has(status) && status !== "failed" ? (
         <p className="text-sm text-muted-foreground">{t("noTranscript")}</p>
       ) : null}

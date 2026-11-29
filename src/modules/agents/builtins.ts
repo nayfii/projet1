@@ -33,6 +33,11 @@ export type BuiltinAgent = {
   memoryScope: MemoryScope;
   tools: ToolCapability[];
   notice: AgentNotice | null;
+  /**
+   * Instructions added for one variant of the app's task (the Meeting Minutes app: one per kind of meeting,
+   * `meetings/rules.ts` MEETING_TYPES). The company adapts each in the app's own settings (`variants`).
+   */
+  variants?: Record<string, string>;
 };
 
 /** How a chart is written in an answer; the conversation draws it (see conversations/ui/chart.tsx). */
@@ -415,6 +420,38 @@ export const BUILTIN_AGENTS: BuiltinAgent[] = [
     memoryScope: "company",
     tools: ["attachments"],
     notice: null,
+    // Report templates per kind of meeting (Cendr Meeting, docs/MEETINGS.md "Templates"): added to the
+    // instructions above for a meeting of that type; each company adds its own per type (Adapter).
+    variants: {
+      sales: [
+        "Type of meeting: a sales meeting (a prospect or a deal).",
+        "Also bring out, when they were said: the prospect's needs and problems, budget, timing and how they decide, the objections raised and how they were answered, and the next step agreed. Put every commitment made to the prospect in the actions.",
+      ].join("\n"),
+      client: [
+        "Type of meeting: a meeting with an existing client.",
+        "Also bring out: the client's requests and feedback, what they are satisfied or worried about, every commitment made to the client (as actions with an owner and a date) and the points to watch in the relationship.",
+      ].join("\n"),
+      internal: [
+        "Type of meeting: an internal team meeting.",
+        "Keep it short: decisions, who does what by when, and what is blocked. When several topics were covered, give one line per topic in the summary.",
+      ].join("\n"),
+      brainstorming: [
+        "Type of meeting: a brainstorming session.",
+        "In the summary, the ideas proposed grouped by theme, one short phrase each. As decisions, only the ideas the group retained or set aside, with the reason given. Never judge or rank the ideas yourself.",
+      ].join("\n"),
+      interview: [
+        "Type of meeting: an interview (user research, an expert, the press or a job interview).",
+        "Summarise what the person interviewed said, topic by topic, in their own terms; quote short key sentences. For a job interview: never score, rank, judge or recommend the candidate, and draw no conclusion about them — a human decides.",
+      ].join("\n"),
+      strategy: [
+        "Type of meeting: a strategy meeting.",
+        "Also bring out: the objectives and priorities discussed, the options considered with the advantages and drawbacks people stated, the decisions with their reasons, the risks raised, and what must be prepared when no decision was taken.",
+      ].join("\n"),
+      project_followup: [
+        "Type of meeting: a project follow-up.",
+        "Also bring out: progress since the last meeting, what is done, late or blocked (with the reason given), changes of scope, dates or budget, and the actions for the next period.",
+      ].join("\n"),
+    },
   },
   {
     key: "weekly_dashboard",
