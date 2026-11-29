@@ -48,7 +48,8 @@ export async function POST(request: Request, ctx: RouteContext<"/api/meetings/[i
     const last = passages.findLast((p) => p.end !== null)?.end ?? 0;
     const { error } = await supabase.rpc("meeting_import_transcript", {
       p_meeting: id,
-      p_segments: passages.slice(0, 30_000).map((p) => ({ text: p.text, start: p.start, end: p.end })),
+      // A passage's speaker when the file names one (WebVTT voices).
+      p_segments: passages.slice(0, 30_000).map((p) => ({ text: p.text, start: p.start, end: p.end, ...(p.speaker ? { speaker: p.speaker } : {}) })),
       p_duration_ms: Math.min(last, MEETING_LIMITS.meetingMaxMs),
     });
     if (error) {

@@ -112,7 +112,7 @@ async function advance(claimed: ClaimedMeeting, deadline: number): Promise<{ par
   let parts = 0;
   let stop: string | null = null;
   if (status === "recording" || status === "transcribing") {
-    const offsets = await partOffsets(meeting.id);
+    let offsets = await partOffsets(meeting.id);
     const rate = await dictationRate();
     while (Date.now() < deadline - 20_000 && !stop) {
       const quota = await quotaRow(meeting.company_id, meeting.created_by);
@@ -126,6 +126,8 @@ async function advance(claimed: ClaimedMeeting, deadline: number): Promise<{ par
       }
       const batch = await claimParts(meeting.id, PARALLEL_PARTS);
       if (!batch.length) break;
+      // Parts that arrived while this pass ran (a meeting still recording): where they start is read again.
+      if (batch.some((part) => !offsets.has(part.seq))) offsets = await partOffsets(meeting.id);
       const outcomes = await Promise.all(batch.map((part) => transcribePart(meeting, part, offsets.get(part.seq) ?? 0, rate)));
       parts += outcomes.filter((o) => o === "ok").length;
       // Without a key (or a provider that refuses every account call), the next parts would fail the same way.

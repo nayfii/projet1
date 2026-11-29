@@ -70,6 +70,19 @@ export function createFakeProvider(id: ProviderId): ChatProvider {
         yield* simulated(JSON.stringify(simulatedMinutes(text)));
         return;
       }
+      // Cendr Meeting, step B: follow-up e-mail, next meeting's brief, comparison — read from the (masked) minutes.
+      if (request.system.startsWith("Task: write a meeting follow-up e-mail.")) {
+        yield* simulated(JSON.stringify(simulatedFollowUp(text)));
+        return;
+      }
+      if (request.system.startsWith("Task: prepare the next meeting.")) {
+        yield* simulated(JSON.stringify(simulatedNextBrief(text)));
+        return;
+      }
+      if (request.system.startsWith("Task: compare meetings.")) {
+        yield* simulated(JSON.stringify(simulatedComparison(text)));
+        return;
+      }
       if (request.system.startsWith("Task: write a handover file.")) {
         yield* simulated(
           JSON.stringify({
@@ -245,9 +258,17 @@ function simulatedMinutes(text: string) {
   const lines = text
     .replace(/<data\b[^>]*>\n?|\n?<\/data>/g, "")
     .split("\n")
-    // Time, then the speaker's name or label before a simulated transcript's "[TEST]" (Mission 25).
-    .map((l) => l.replace(/^\[[\d:]+\]\s*/, "").replace(/^[^:\n]{1,80}:\s*(?=\[TEST\])/, "").replace(/^\[TEST\]\s*(\((?:partie|part) \d+\)\s*)?/, "").trim())
-    .filter((l) => l && !/^(Meeting|Date):/.test(l));
+    .filter((l) => !/^(Meeting|Date):/.test(l))
+    // Time, then the speaker ("Personne 1: ", "Olivier Durand: ", a placeholder; Mission 25) — a French
+    // "Action : …" keeps its word (a space before the colon) — then a simulated transcript's "[TEST]".
+    .map((l) =>
+      l
+        .replace(/^\[[\d:]+\]\s*/, "")
+        .replace(/^(?:\[[A-Z]+_\d+\]|[^:\n[]{0,79}[^\s:[]):\s+/, "")
+        .replace(/^\[TEST\]\s*(\((?:partie|part) \d+\)\s*)?/, "")
+        .trim(),
+    )
+    .filter(Boolean);
   const decisions = lines.filter((l) => /d[ée]cid|decided|agreed|convenu/i.test(l));
   const actions = lines.filter((l) => /^action\s*:|\bwill\b|\bva\b|\benvoie\b|\bprépare\b|\bprepares?\b|\bsends?\b/i.test(l) && !decisions.includes(l));
   const questions = lines.filter((l) => l.endsWith("?"));
@@ -256,6 +277,75 @@ function simulatedMinutes(text: string) {
     decisions: decisions.slice(0, 10).map((d) => `[TEST] ${d}`),
     actions: actions.slice(0, 10).map((a) => ({ action: `[TEST] ${a.replace(/^action\s*:\s*/i, "")}`, owner: /^(?:[Aa]ction\s*:\s*)?(\[[A-Z]+_\d+\]|[A-ZÀ-Ý][\p{L}-]+)/u.exec(a)?.[1] ?? "?", due: /vendredi|friday|lundi|monday/i.exec(a)?.[0] ?? "?" })),
     questions: questions.slice(0, 10).map((q) => `[TEST] ${q}`),
+  };
+}
+
+/**
+ * Test mode only: one meeting's minutes as Cendr Meeting gives them (`meetings/intelligence.ts`
+ * `minutesMaterial`), read back into their parts. Placeholders are kept as they came.
+ */
+function minutesParts(block: string) {
+  const section = (name: string) => {
+    const m = new RegExp(`^${name}:\\n((?:- .*\\n?)*)`, "m").exec(block);
+    return (m?.[1] ?? "")
+      .split("\n")
+      .map((l) => l.replace(/^- /, "").trim())
+      .filter((l) => l && l !== "none");
+  };
+  const actions = section("Actions");
+  return {
+    title: /^Meeting: (.*)$/m.exec(block)?.[1]?.trim() ?? "",
+    summary: /^Summary: (.*)$/m.exec(block)?.[1]?.trim() ?? "",
+    decisions: section("Decisions"),
+    open: actions.filter((a) => !a.startsWith("[done]")).map((a) => a.replace(/^\[open\]\s*/, "")),
+    done: actions.filter((a) => a.startsWith("[done]")).map((a) => a.replace(/^\[done\]\s*/, "")),
+    questions: section("Open questions"),
+  };
+}
+const unwrap = (text: string) => text.replace(/<data\b[^>]*>\n?|\n?<\/data>/g, "");
+
+function simulatedFollowUp(text: string) {
+  const m = minutesParts(unwrap(text));
+  const list = (items: string[]) => items.map((i) => `- ${i}`).join("\n");
+  return {
+    subject: `[TEST] Suivi : ${m.title}`.slice(0, 120),
+    body: [
+      "[TEST] Bonjour à tous, merci pour cette réunion.",
+      m.summary,
+      m.decisions.length ? `Décisions :\n${list(m.decisions)}` : "",
+      m.open.length || m.done.length ? `Actions :\n${list([...m.open, ...m.done])}` : "",
+      m.questions.length ? `Questions ouvertes :\n${list(m.questions)}` : "",
+      "Bonne journée.",
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
+  };
+}
+
+function simulatedNextBrief(text: string) {
+  const m = minutesParts(unwrap(text));
+  return {
+    summary: `[TEST] Où en est-on après « ${m.title} » : ${m.decisions.length} décision(s), ${m.open.length} action(s) encore à faire.`,
+    actions: m.open.map((a) => ({ action: `[TEST] ${a.replace(/\s*\([^)]*\)\s*$/, "")}`, owner: /\(([^,)]+),/.exec(a)?.[1]?.trim() ?? "?", due: /,\s*([^)]+)\)\s*$/.exec(a)?.[1]?.trim() ?? "?" })),
+    questions: m.questions.map((q) => `[TEST] ${q}`),
+    follow_ups: m.decisions.map((d) => `[TEST] Vérifier : ${d}`),
+    agenda: ["[TEST] Point sur les actions", "[TEST] Questions ouvertes", "[TEST] Prochaines étapes"],
+  };
+}
+
+function simulatedComparison(text: string) {
+  const blocks = unwrap(text)
+    .split(/^## Meeting \d+\n/m)
+    .filter((b) => b.trim())
+    .map(minutesParts);
+  const first = blocks[0] ?? minutesParts("");
+  const last = blocks.at(-1) ?? first;
+  const notIn = (items: string[], other: string[]) => items.filter((i) => !other.includes(i));
+  return {
+    summary: `[TEST] ${blocks.length} réunions comparées, de « ${first.title} » à « ${last.title} ».`,
+    decisions: { added: notIn(last.decisions, first.decisions), changed: [], dropped: notIn(first.decisions, last.decisions) },
+    actions: { done: blocks.flatMap((b) => b.done), open: last.open, added: notIn(last.open, first.open) },
+    questions: { resolved: notIn(first.questions, last.questions), open: last.questions, added: notIn(last.questions, first.questions) },
   };
 }
 
