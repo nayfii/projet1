@@ -4,6 +4,17 @@ Newest first. One entry per significant piece of work: what, why, files, tests, 
 Details stay in the domain docs and docs/STATUS.md; this is the chronological trail.
 
 
+## 2026-11-29 — Memory rights 14× faster; restricted memories never embedded at save time
+
+- **Rights per memory** (Mission 28 pass 2, found by the Consciousness work): the rights checks were SQL functions
+  that PostgreSQL 17 plans again at every call; the same queries in PL/pgSQL (`20261129640001_rights_plan_cache.sql`)
+  — `my_memory_spaces` on a 1,006-memory company 1,054 → 75 ms (once per chat turn and per Conscience page; the
+  memories' and documents' row policies call the same checks). Integration 436 passed.
+- **Save-time embeddings** (security, closing the gap the Consciousness work recorded as a founder decision — the
+  safer side taken, reversible): a memory kept away from the embeddings provider is never sent to it when an entry
+  or document is saved, nor when a workflow adds an entry; found by its words only. Tests in consciousness-2 and
+  workflows.
+
 ## 2026-11-29 — Missions 11–13: Consciousness 2.0 — data model, write engine and maintenance, retrieval and Control Center
 - **Why**: master plan §11–13; the founder's rules unchanged (client memory fed automatically, facts only, undoable; personal memory private and never in a group; group = what every participant may read; permission filtering before any model; our team reads no content). Extended, never rebuilt: same tables, learning job, gateway, clock. Detail: docs/CONSCIOUSNESS.md §10.
 - **11, data model** (`20261129610001_consciousness_model.sql`): kinds task / deadline (`attributes.done`), a third state "expired" (past valid-until: history, never given to a model, restorable; trigger keeps it in step with the date), `confirmed_by` + "Still true" / "No longer true" (`confirm_memory_entry`, `set_memory_entry_expired`), freshness rules per kind (`memory/freshness.ts`, the same thresholds passed to SQL), the earlier texts of edited entries (`memory_entry_versions`, same rights as the memory, cascade), `scanned_at` for the maintenance. The plan's "category" is the existing `kind` (no second column).

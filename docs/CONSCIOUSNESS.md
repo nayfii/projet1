@@ -404,5 +404,7 @@ environment has no credit (docs/DEPENDENCIES_AND_BLOCKERS.md #1); the same eval 
   `indexer.ts` `embeddingsKeptAway`, workflows' `addMemoryEntry`): its entries and documents are found by their
   words only ("Recherche par mots uniquement"). Embeddings made before the restriction was set are kept (the text
   had already been sent); re-indexing never redoes them.
-- `my_memory_spaces` (the rights of each memory, read once per chat turn and once per Conscience page) costs
-  about 1 ms per memory: a company with 1,000 client memories pays about 1 s (measured locally). Mission 28.
+- `my_memory_spaces` (the rights of each memory, read once per chat turn and once per Conscience page) cost
+  about 1 ms per memory (a company with 1,000 client memories paid about 1.1 s per turn): the rights checks were
+  SQL functions that PostgreSQL 17 plans again at every call. Since 2026-11-29 they are PL/pgSQL with the same
+  queries (`20261129640001_rights_plan_cache.sql`): 1,054 → 75 ms for 1,006 memories (PERFORMANCE_BASELINE §7.11).
