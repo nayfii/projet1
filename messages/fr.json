@@ -88,7 +88,9 @@
     "password_mismatch": "Les deux mots de passe ne sont pas identiques.",
     "wrong_password": "Mot de passe actuel incorrect.",
     "same_password": "Choisissez un mot de passe différent de l'actuel.",
-    "conflict": "Une version plus récente a été enregistrée ailleurs. Rechargez la page pour la voir."
+    "conflict": "Une version plus récente a été enregistrée ailleurs. Rechargez la page pour la voir.",
+    "rate_limited": "Trop de demandes en peu de temps. Réessayez dans un instant.",
+    "rate_limited_wait": "Trop de demandes en peu de temps. Réessayez dans {seconds} s."
   },
   "auth": {
     "signInTitle": "Connexion",
@@ -457,7 +459,7 @@
       "models_updated": "a modifié les modèles IA autorisés",
       "quota_default_updated": "a modifié la limite de crédits par personne",
       "quota_member_updated": "a modifié la limite de crédits de {person}",
-      "ai_request_blocked": "a été bloqué(e) : {reason, select, quota_user {limite personnelle de crédits atteinte} quota_company {limite de crédits de l'entreprise atteinte} model_not_allowed {modèle non autorisé} auto_disabled {mode Auto désactivé} quota_video {limite de crédits vidéo atteinte} other {règle de l'entreprise}}",
+      "ai_request_blocked": "a été bloqué(e) : {reason, select, quota_user {limite personnelle de crédits atteinte} quota_company {limite de crédits de l'entreprise atteinte} model_not_allowed {modèle non autorisé} auto_disabled {mode Auto désactivé} quota_video {limite de crédits vidéo atteinte} rate_limited {trop de demandes en peu de temps} other {règle de l'entreprise}}",
       "model_created": "a ajouté un modèle au catalogue",
       "model_updated": "a modifié un modèle du catalogue",
       "model_deleted": "a retiré un modèle du catalogue",
@@ -838,7 +840,8 @@
       "hide_unavailable": "La protection des données n'est pas configurée sur le serveur : rien n'a été envoyé. Désactivez la protection pour ce message ou prévenez votre administrateur.",
       "confront_unavailable": "Confronter n'est pas disponible pour cette question (il faut au moins deux IA autorisées, et une question que tout le monde ici peut voir).",
       "confront_too_expensive": "Il ne reste pas assez de crédits ce mois-ci pour lancer une confrontation.",
-      "images_disabled": "La création d'images est désactivée dans votre entreprise."
+      "images_disabled": "La création d'images est désactivée dans votre entreprise.",
+      "rate_limited": "Trop de demandes en peu de temps. Réessayez dans {seconds} s."
     },
     "removeAttachment": "Retirer {name}",
     "placeholder": "Écrivez votre message…",
@@ -930,6 +933,7 @@
     "renameTitle": "Renommer la conversation",
     "renameHint": "Double-cliquez pour renommer",
     "earlierMessages": "{count, plural, one {Afficher le message précédent} other {Afficher les messages précédents (#)}}",
+    "olderNotLoaded": "{count, plural, one {Le premier message de cette conversation n'est pas affiché ici.} other {Les # premiers messages de cette conversation ne sont pas affichés ici.}}",
     "renameNotSaved": "Le nouveau nom n'a pas été enregistré : l'ancien est revenu.",
     "changeNotSaved": "Le changement n'a pas été enregistré."
   },
@@ -1149,6 +1153,7 @@
     "citedPassage": "Passage cité",
     "formerMember": "un ancien membre",
     "tabEntries": "Entrées",
+    "listBounded": "Les {shown} plus récents sur {total} sont affichés ici ; la recherche et l'IA utilisent toute la mémoire.",
     "tabDocuments": "Documents",
     "tabSuggestions": "Suggestions",
     "newEntry": "Nouvelle entrée",
@@ -1255,7 +1260,9 @@
     "dated": "Date : {date}",
     "exactPassage": "Passage exact transmis à l'IA",
     "openDocument": "Ouvrir le document à ce passage",
-    "openEntry": "Ouvrir dans la mémoire"
+    "openEntry": "Ouvrir dans la mémoire",
+    "removedTitle": "Source supprimée",
+    "removedBody": "Ce passage a été supprimé de la mémoire après cette réponse : il n'est plus affiché, et l'IA ne s'en sert plus."
   },
   "permissions": {
     "title": "Droits sur les mémoires",
@@ -2267,7 +2274,8 @@
       "disabled": "La dictée vocale est désactivée dans votre entreprise.",
       "forbidden": "Accès refusé.",
       "empty": "Aucune parole détectée.",
-      "noDevice": "Aucun micro n'a été trouvé. Branchez-en un, puis réessayez."
+      "noDevice": "Aucun micro n'a été trouvé. Branchez-en un, puis réessayez.",
+      "rate_limited": "Trop de demandes en peu de temps. Réessayez dans {seconds} s."
     },
     "send": "Envoyer directement",
     "recordingTitle": "Dictée en cours"

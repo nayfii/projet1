@@ -1,6 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
+import { API_MAX_ROWS, readPages } from "@/lib/supabase/pages";
 import type { RoutingInfo, SuggestedColleague, WebSource } from "../stream-events";
 import type { AttachmentKind, TimelineMessage } from "../types";
 import { isHideMode, type HideCounts, type Span } from "@/modules/hide/categories";
@@ -68,16 +69,23 @@ export const getConversation = cache(async function getConversation(conversation
     .maybeSingle();
   if (!conversation) return null;
 
-  const { rows, messages } = await loadTimeline(supabase, conversationId);
+  const { rows, messages, olderNotLoaded } = await loadTimeline(supabase, conversationId);
 
   // Hide modes of the last message sent: the mode control starts from them.
   const lastHideModes = [...rows].reverse().find((r) => r.author_type === "user")?.hide_modes ?? [];
-  return { ...conversation, messages, lastHideModes: lastHideModes.filter(isHideMode) };
+  return { ...conversation, messages, olderNotLoaded, lastHideModes: lastHideModes.filter(isHideMode) };
 });
 
 export type ConversationDetail = NonNullable<Awaited<ReturnType<typeof getConversation>>>;
 
 type UserClientLike = Awaited<ReturnType<typeof createClient>>;
+
+/**
+ * A conversation page shows at most its newest TIMELINE_MAX_MESSAGES messages (one database request;
+ * the API's own cap). Read newest first, then put back in order: an unranged read returned the oldest
+ * 1,000 and lost the newest (docs/ARCHITECTURE.md §A6 R2). Older ones are counted, not loaded.
+ */
+export const TIMELINE_MAX_MESSAGES = API_MAX_ROWS;
 
 /** Timeline messages as the viewer may see them (RLS); `ids`: only these (real-time updates). */
 async function loadTimeline(supabase: UserClientLike, conversationId: string, ids?: string[]) {
@@ -90,17 +98,38 @@ async function loadTimeline(supabase: UserClientLike, conversationId: string, id
     .eq("conversation_id", conversationId)
     .is("superseded_at", null);
   if (ids) messagesQuery = messagesQuery.in("id", ids);
-  const { data: allRows } = await messagesQuery.order("seq");
-  const rows = allRows ?? [];
+  const { data: newestRows } = await messagesQuery.order("seq", { ascending: false }).limit(TIMELINE_MAX_MESSAGES);
+  const rows = (newestRows ?? []).reverse();
+  // A conversation longer than the page holds: what is older is counted (shown as a note), and the
+  // sources and learning below are read only from the oldest message shown on (they come after it).
+  const truncated = !ids && rows.length === TIMELINE_MAX_MESSAGES;
+  const since = truncated ? rows[0].created_at : null;
+  // Counted by an RPC that checks access once (through the table, every row pays the row-level checks).
+  const olderNotLoaded = truncated
+    ? ((await supabase.rpc("conversation_older_messages", { p_conversation: conversationId, p_before: rows[0].seq })).data ?? 0)
+    : 0;
 
-  // RLS shows a source only to participants who can still read its memory.
+  // RLS shows a source only to participants who can still read its memory. An answer has a few
+  // sources: a long conversation can have more than one request returns, so they are read by pages.
   const SOURCE_COLUMNS = "message_id, position, source_type, title, excerpt, page, source_date, space_id, document_id, entry_id, chunk_id, char_start, char_end";
-  const sources = (select: string) => {
-    const query = supabase.from("message_sources").select(select).eq("conversation_id", conversationId);
-    return (ids ? query.in("message_id", ids) : query).order("position");
+  /** Null when the database lacks a column asked for (a preview older than the code). */
+  const sources = async (select: string) => {
+    let failed = false;
+    const found = await readPages((from, to) => {
+      let query = supabase.from("message_sources").select(select).eq("conversation_id", conversationId);
+      if (ids) query = query.in("message_id", ids);
+      if (since) query = query.gte("created_at", since);
+      return query
+        .order("position")
+        .order("id")
+        .range(from, to)
+        .then((page) => {
+          if (page.error) failed = true;
+          return page;
+        });
+    });
+    return failed ? null : (found as unknown as SourceRow[]);
   };
-  const sourcesQuery = await sources(`${SOURCE_COLUMNS}, space:memory_spaces(kind, client:clients(name), team:teams(name), project:projects(name))`);
-  // A database without team and project memories yet (a preview before the V1.1 migration): clients only.
   type SourceRow = {
     message_id: string;
     position: number;
@@ -115,9 +144,16 @@ async function loadTimeline(supabase: UserClientLike, conversationId: string, id
     chunk_id: string | null;
     char_start: number | null;
     char_end: number | null;
+    /** Set when the memory entry or document was deleted: the quote was removed with it. */
+    removed_at?: string | null;
     space: { kind: SourceProof["spaceKind"]; client: { name: string } | null; team?: { name: string } | null; project?: { name: string } | null } | null;
   };
-  const sourceRows = (sourcesQuery.error ? (await sources(`${SOURCE_COLUMNS}, space:memory_spaces(kind, client:clients(name))`)).data : sourcesQuery.data) as unknown as SourceRow[] | null;
+  // A database without team and project memories yet (a preview before the V1.1 migration): clients only.
+  const sourceRows =
+    (await sources(`${SOURCE_COLUMNS}, removed_at, space:memory_spaces(kind, client:clients(name), team:teams(name), project:projects(name))`)) ??
+    (await sources(`${SOURCE_COLUMNS}, space:memory_spaces(kind, client:clients(name), team:teams(name), project:projects(name))`)) ??
+    (await sources(`${SOURCE_COLUMNS}, space:memory_spaces(kind, client:clients(name))`)) ??
+    [];
   const sourcesByMessage = new Map<string, SourceProof[]>();
   for (const r of sourceRows ?? []) {
     const list = sourcesByMessage.get(r.message_id) ?? [];
@@ -136,16 +172,23 @@ async function loadTimeline(supabase: UserClientLike, conversationId: string, id
       chunkId: r.chunk_id,
       charStart: r.char_start,
       charEnd: r.char_end,
+      ...(r.removed_at ? { removed: true } : {}),
     });
     sourcesByMessage.set(r.message_id, list);
   }
 
-  // What each answer taught the client's memory (participants see it, like the answer).
-  const { data: jobRows } = await supabase
-    .from("memory_jobs")
-    .select("id, message_id, status, learned, confirmed, superseded, proposed, kept_private, forgotten_at")
-    .eq("conversation_id", conversationId);
-  const learningByMessage = new Map<string, LearningState>((jobRows ?? []).map((j) => [j.message_id, toLearningState(j)]));
+  // What each answer taught the client's memory (participants see it, like the answer): one job per
+  // answer, so a long conversation has more than one request returns.
+  const jobRows = await readPages((from, to) => {
+    let query = supabase
+      .from("memory_jobs")
+      .select("id, message_id, status, learned, confirmed, superseded, proposed, kept_private, forgotten_at")
+      .eq("conversation_id", conversationId);
+    if (ids) query = query.in("message_id", ids);
+    if (since) query = query.gte("created_at", since);
+    return query.order("id").range(from, to);
+  });
+  const learningByMessage = new Map<string, LearningState>(jobRows.map((j) => [j.message_id, toLearningState(j)]));
 
   const now = Date.now();
   const messages: TimelineMessage[] = rows.map((m) => ({
@@ -187,7 +230,7 @@ async function loadTimeline(supabase: UserClientLike, conversationId: string, id
     learning: learningByMessage.get(m.id) ?? null,
   }));
 
-  return { rows, messages };
+  return { rows, messages, olderNotLoaded };
 }
 
 /** Some messages of a conversation, for real-time updates (a colleague's message, an answer they asked for). */

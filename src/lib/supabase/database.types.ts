@@ -605,14 +605,14 @@ isOneToOne: false
                   ]
                 },"documents": {
                   Row: {
-                    "chunk_count": number | null,"company_id": string,"created_at": string,"error_code": string | null,"extracted_text": string | null,"filename": string,"id": string,"mime_type": string,"page_count": number | null,"size_bytes": number,"space_id": string,"status": string,"storage_path": string,"text_truncated": boolean,"updated_at": string,"uploaded_by": string
+                    "chunk_count": number | null,"company_id": string,"created_at": string,"error_code": string | null,"extracted_text": string | null,"filename": string,"id": string,"mime_type": string,"page_count": number | null,"processing_attempts": number,"processing_started_at": string | null,"size_bytes": number,"space_id": string,"status": string,"storage_path": string,"text_truncated": boolean,"updated_at": string,"uploaded_by": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "chunk_count"?: number | null,"company_id"?: string,"created_at"?: string,"error_code"?: string | null,"extracted_text"?: string | null,"filename": string,"id"?: string,"mime_type": string,"page_count"?: number | null,"size_bytes": number,"space_id": string,"status"?: string,"storage_path": string,"text_truncated"?: boolean,"updated_at"?: string,"uploaded_by"?: string
+                    "chunk_count"?: number | null,"company_id"?: string,"created_at"?: string,"error_code"?: string | null,"extracted_text"?: string | null,"filename": string,"id"?: string,"mime_type": string,"page_count"?: number | null,"processing_attempts"?: number,"processing_started_at"?: string | null,"size_bytes": number,"space_id": string,"status"?: string,"storage_path": string,"text_truncated"?: boolean,"updated_at"?: string,"uploaded_by"?: string
                   }
                   Update: {
-                    "chunk_count"?: number | null,"company_id"?: string,"created_at"?: string,"error_code"?: string | null,"extracted_text"?: string | null,"filename"?: string,"id"?: string,"mime_type"?: string,"page_count"?: number | null,"size_bytes"?: number,"space_id"?: string,"status"?: string,"storage_path"?: string,"text_truncated"?: boolean,"updated_at"?: string,"uploaded_by"?: string
+                    "chunk_count"?: number | null,"company_id"?: string,"created_at"?: string,"error_code"?: string | null,"extracted_text"?: string | null,"filename"?: string,"id"?: string,"mime_type"?: string,"page_count"?: number | null,"processing_attempts"?: number,"processing_started_at"?: string | null,"size_bytes"?: number,"space_id"?: string,"status"?: string,"storage_path"?: string,"text_truncated"?: boolean,"updated_at"?: string,"uploaded_by"?: string
                   }
                   Relationships: [
                     {
@@ -1111,14 +1111,14 @@ isOneToOne: false
                   ]
                 },"message_sources": {
                   Row: {
-                    "char_end": number | null,"char_start": number | null,"chunk_id": string | null,"company_id": string,"conversation_id": string,"created_at": string,"document_id": string | null,"entry_id": string | null,"excerpt": string,"id": string,"message_id": string,"page": number | null,"position": number,"source_date": string | null,"source_type": string,"space_id": string | null,"title": string
+                    "char_end": number | null,"char_start": number | null,"chunk_id": string | null,"company_id": string,"conversation_id": string,"created_at": string,"document_id": string | null,"entry_id": string | null,"excerpt": string,"id": string,"message_id": string,"page": number | null,"position": number,"removed_at": string | null,"source_date": string | null,"source_type": string,"space_id": string | null,"title": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "char_end"?: number | null,"char_start"?: number | null,"chunk_id"?: string | null,"company_id"?: string,"conversation_id": string,"created_at"?: string,"document_id"?: string | null,"entry_id"?: string | null,"excerpt": string,"id"?: string,"message_id": string,"page"?: number | null,"position": number,"source_date"?: string | null,"source_type": string,"space_id"?: string | null,"title": string
+                    "char_end"?: number | null,"char_start"?: number | null,"chunk_id"?: string | null,"company_id"?: string,"conversation_id": string,"created_at"?: string,"document_id"?: string | null,"entry_id"?: string | null,"excerpt": string,"id"?: string,"message_id": string,"page"?: number | null,"position": number,"removed_at"?: string | null,"source_date"?: string | null,"source_type": string,"space_id"?: string | null,"title": string
                   }
                   Update: {
-                    "char_end"?: number | null,"char_start"?: number | null,"chunk_id"?: string | null,"company_id"?: string,"conversation_id"?: string,"created_at"?: string,"document_id"?: string | null,"entry_id"?: string | null,"excerpt"?: string,"id"?: string,"message_id"?: string,"page"?: number | null,"position"?: number,"source_date"?: string | null,"source_type"?: string,"space_id"?: string | null,"title"?: string
+                    "char_end"?: number | null,"char_start"?: number | null,"chunk_id"?: string | null,"company_id"?: string,"conversation_id"?: string,"created_at"?: string,"document_id"?: string | null,"entry_id"?: string | null,"excerpt"?: string,"id"?: string,"message_id"?: string,"page"?: number | null,"position"?: number,"removed_at"?: string | null,"source_date"?: string | null,"source_type"?: string,"space_id"?: string | null,"title"?: string
                   }
                   Relationships: [
                     {
@@ -1416,6 +1416,26 @@ isOneToOne: false
       columns: ["company_id"]
 isOneToOne: false
       referencedRelation: "companies"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"rate_limit_counters": {
+                  Row: {
+                    "bucket": string,"hits": number,"user_id": string,"window_start": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "bucket": string,"hits"?: number,"user_id": string,"window_start": string
+                  }
+                  Update: {
+                    "bucket"?: string,"hits"?: number,"user_id"?: string,"window_start"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "rate_limit_counters_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
       referencedColumns: ["id"]
     }
                   ]
@@ -2445,6 +2465,11 @@ isOneToOne: false
 "claim_memory_job":
 { Args: { "p_job": string }; Returns: boolean
                            },
+"claim_stale_documents":
+{ Args: { "p_limit"?: number,"p_space"?: string,"p_stale_minutes"?: number }; Returns: {
+              "attempts": number,"company_id": string,"id": string,"space_id": string,"storage_path": string,"uploaded_by": string
+            }[]
+                           },
 "clear_user_password":
 { Args: { "p_user": string }; Returns: undefined
                            },
@@ -2458,6 +2483,9 @@ isOneToOne: false
                            },
 "company_usage_summary":
 { Args: { "p_company": string,"p_from": string,"p_to": string }; Returns: Json
+                           },
+"conversation_older_messages":
+{ Args: { "p_before": number,"p_conversation": string,"p_from"?: number }; Returns: number
                            },
 "conversation_shared_spaces":
 { Args: { "p_conversation": string }; Returns: string[]
@@ -2518,6 +2546,15 @@ isOneToOne: false
                            },
 "leave_conversation":
 { Args: { "p_conversation": string }; Returns: undefined
+                           },
+"lifecycle_purge_import_proposals":
+{ Args: { "p_days": number,"p_limit"?: number }; Returns: number
+                           },
+"lifecycle_purge_oauth_states":
+{ Args: { "p_limit"?: number,"p_minutes": number }; Returns: number
+                           },
+"lifecycle_stop_interrupted_answers":
+{ Args: { "p_limit"?: number,"p_minutes": number }; Returns: number
                            },
 "mark_password_set":
 { Args: Record<PropertyKey, never>; Returns: undefined
@@ -2726,6 +2763,11 @@ isOneToOne: false
 "supersede_memory_entry":
 { Args: { "p_new": string,"p_old": string }; Returns: undefined
                            },
+"take_rate_limit":
+{ Args: { "p_bucket": string,"p_max": number,"p_window_seconds": number }; Returns: {
+              "allowed": boolean,"first_refusal": boolean,"retry_after": number
+            }[]
+                           },
 "transfer_client":
 { Args: { "p_ai_generated": boolean,"p_client": string,"p_sections": Json,"p_to": string }; Returns: string
                            },
@@ -2734,6 +2776,14 @@ isOneToOne: false
                            },
 "update_my_member_card":
 { Args: { "p_company": string,"p_expertise": (string)[],"p_job_title": string,"p_opt_out": boolean }; Returns: undefined
+                           },
+"workflow_add_memory_entry":
+{ Args: { "p_company": string,"p_content": string,"p_run": string,"p_space": string,"p_title": string,"p_user": string,"p_workflow": string }; Returns: string
+                           },
+"workflow_match_memory":
+{ Args: { "p_company": string,"p_embedding"?: string,"p_embedding_model"?: string,"p_keywords": string,"p_limit"?: number,"p_user": string }; Returns: {
+              "blocked_providers": (string)[],"content": string,"source_date": string,"space_id": string,"title": string
+            }[]
                            },
 "workflow_member_spaces":
 { Args: { "p_company": string,"p_user": string,"p_write": boolean }; Returns: string[]

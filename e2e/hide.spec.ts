@@ -77,6 +77,13 @@ test("auto-protect (default): detected items arrive struck in green; a click lea
   await expect(page.locator('article[aria-busy="true"]')).toHaveCount(0, { timeout: 20_000 });
   await expect(answers()).toHaveCount(1);
 
+  // The title (menu, header) comes from what the AI received: placeholders, never the IBAN or the
+  // name (functional audit item 5) — while the answer arrives, after the AI's title and after a reload.
+  const menu = page.getByRole("complementary");
+  await expect(menu.getByRole("link", { name: /\[IBAN_1\]/ })).toBeVisible();
+  for (const value of ["FR76", "Jean Dupont"]) await expect(menu).not.toContainText(value);
+  await expect(page.getByRole("main").getByText(/\[IBAN_1\].*\[PERSON_1\]/).first()).toBeVisible();
+
   // The sent message shows the protected values struck in green; the AI received placeholders.
   const message = userMessages().last();
   await expect(message.locator(".line-through", { hasText: IBAN })).toBeVisible();
@@ -97,6 +104,9 @@ test("auto-protect (default): detected items arrive struck in green; a click lea
   await expect(userMessages().last()).toContainText("Rappelle-moi l'IBAN [IBAN_1] stp");
   await page.reload();
   await expect(userMessages().first().locator(".line-through", { hasText: IBAN })).toBeVisible();
+  await expect(page).toHaveTitle(/\[IBAN_1\]/);
+  await expect(page).not.toHaveTitle(/FR76|Dupont/);
+  for (const value of ["FR76", "Jean Dupont"]) await expect(menu).not.toContainText(value);
 });
 
 test("auto-protect off: everything arrives red, a click protects, and red items are confirmed before sending", async () => {

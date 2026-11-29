@@ -2,20 +2,24 @@ import { after } from "next/server";
 import { memberOrNull } from "@/lib/auth/guards";
 import { chatRequestSchema, prepareChatTurn } from "@/modules/conversations/server/chat-service";
 import type { ChatStreamEvent } from "@/modules/conversations/stream-events";
+import { rateLimitedResponse, takeRateLimit } from "@/modules/usage/server/rate-limit";
 
 // Long answers can take a while; the platform default may be shorter.
 export const maxDuration = 300;
 
 /**
  * Sends a message (or regenerates the last answer) and streams the answer as NDJSON.
- * Authorisation: active member (here), conversation participant (RLS), model rules and quotas
- * (prepareChatTurn). Nothing reaches a provider before all of these pass.
+ * Authorisation: active member (here), the person's rate limit (here, counted while the body is read),
+ * conversation participant (RLS), model rules and quotas (prepareChatTurn). Nothing reaches a provider
+ * before all of these pass.
  */
 export async function POST(request: Request) {
   const ctx = await memberOrNull();
   if (!ctx) return Response.json({ error: "forbidden" }, { status: 403 });
 
-  const parsed = chatRequestSchema.safeParse(await request.json().catch(() => null));
+  const [body, rate] = await Promise.all([request.json().catch(() => null), takeRateLimit("chat", { companyId: ctx.active.companyId, userId: ctx.user.id })]);
+  if (!rate.ok) return rateLimitedResponse(rate.retryAfter);
+  const parsed = chatRequestSchema.safeParse(body);
   if (!parsed.success) return Response.json({ error: "validation" }, { status: 400 });
 
   const prepared = await prepareChatTurn(ctx, parsed.data);

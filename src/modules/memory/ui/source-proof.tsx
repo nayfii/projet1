@@ -43,9 +43,9 @@ export function SourceList({ sources, onOpen }: { sources: SourceProof[]; onOpen
             <span className="min-w-0 flex-1">
               <span className="flex items-center gap-1.5 text-[13px] font-medium">
                 {s.sourceType === "document_chunk" ? <FileTextIcon className="size-3.5 shrink-0 text-muted-foreground" /> : <BookmarkIcon className="size-3.5 shrink-0 text-muted-foreground" />}
-                <span className="truncate">{s.title}</span>
+                <span className="truncate">{s.removed ? t("removedTitle") : s.title}</span>
               </span>
-              <span className="mt-0.5 line-clamp-2 block text-xs text-muted-foreground">{s.excerpt}</span>
+              {s.removed ? null : <span className="mt-0.5 line-clamp-2 block text-xs text-muted-foreground">{s.excerpt}</span>}
               <span className="mt-1 block truncate text-[11px] text-muted-foreground/80">
                 {origin(s)}
                 {s.page ? ` · ${t("page", { page: s.page })}` : ""}
@@ -65,7 +65,7 @@ export function SourceSheet({ source, onClose }: { source: SourceProof | null; o
   const tCommon = useTranslations("common");
   const format = useFormatter();
   const origin = useSourceOrigin();
-  const href = source
+  const href = source && !source.removed
     ? source.sourceType === "document_chunk" && source.documentId
       ? `/memory/documents/${source.documentId}${source.charStart !== null ? `?from=${source.charStart}&to=${source.charEnd}` : ""}`
       : source.spaceId
@@ -83,7 +83,7 @@ export function SourceSheet({ source, onClose }: { source: SourceProof | null; o
                 {source.position}
               </span>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium">{source.title}</p>
+                <p className="truncate text-sm font-medium">{source.removed ? t("removedTitle") : source.title}</p>
                 <p className="text-xs text-muted-foreground">
                   {source.sourceType === "document_chunk" ? t("document") : t("entry")} · {origin(source)}
                   {source.page ? ` · ${t("page", { page: source.page })}` : ""}
@@ -99,10 +99,18 @@ export function SourceSheet({ source, onClose }: { source: SourceProof | null; o
               </SheetClose>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
-              <p className="mb-2 text-xs font-medium text-muted-foreground">{t("exactPassage")}</p>
-              <blockquote className="whitespace-pre-wrap rounded-lg border-l-2 border-brand bg-brand-soft/40 px-4 py-3 text-sm leading-relaxed">
-                {source.excerpt}
-              </blockquote>
+              {source.removed ? (
+                <p className="text-sm text-muted-foreground" data-testid="source-removed">
+                  {t("removedBody")}
+                </p>
+              ) : (
+                <>
+                  <p className="mb-2 text-xs font-medium text-muted-foreground">{t("exactPassage")}</p>
+                  <blockquote className="whitespace-pre-wrap rounded-lg border-l-2 border-brand bg-brand-soft/40 px-4 py-3 text-sm leading-relaxed">
+                    {source.excerpt}
+                  </blockquote>
+                </>
+              )}
             </div>
             {href ? (
               <div className="border-t px-5 py-4">

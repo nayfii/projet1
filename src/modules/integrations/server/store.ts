@@ -10,7 +10,8 @@ import { openClientSecret, openToken, sealClientSecret, sealToken } from "./cryp
  * server/provider-apps.ts). Tokens and client secrets are sealed before writing.
  */
 
-const STATE_TTL_MS = 10 * 60 * 1000;
+/** A connection's sign-in state is refused after this (and deleted by our maintenance, `lifecycle`). */
+export const STATE_TTL_MS = 10 * 60 * 1000;
 
 export type ConnectionRow = {
   id: string;

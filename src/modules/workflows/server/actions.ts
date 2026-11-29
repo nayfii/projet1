@@ -15,6 +15,7 @@ import type { Sensitivity } from "../nodes";
 import { templateGraph, TEMPLATES } from "../templates";
 import { createVersion, logWorkflow, rotateWebhookSecret, setActive, setPaused } from "./control";
 import { enqueueRun, executeRun } from "./engine";
+import { rateLimitedResult, takeRateLimit } from "@/modules/usage/server/rate-limit";
 import { actorFor } from "./runtime";
 
 /**
@@ -149,7 +150,9 @@ export async function runWorkflowAction(input: { id: string; mode: "test" | "liv
   if (!ctx) return { ok: false, error: "forbidden" };
   const parsed = z.object({ id: z.uuid(), mode: z.enum(["test", "live"]), data: z.string().max(50_000).optional() }).safeParse(input);
   if (!parsed.success) return { ok: false, error: "validation" };
-  const wf = await editable(ctx, parsed.data.id);
+  // Each run spends AI credits: a per-person rate limit, counted while the workflow is read.
+  const [wf, limit] = await Promise.all([editable(ctx, parsed.data.id), takeRateLimit("workflow_run", { companyId: ctx.active.companyId, userId: ctx.user.id })]);
+  if (!limit.ok) return rateLimitedResult(limit.retryAfter);
   if (!wf) return { ok: false, error: "not_found" };
   let payload: Record<string, unknown> = { text: parsed.data.data ?? "" };
   try {

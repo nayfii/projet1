@@ -59,7 +59,8 @@ export async function learnedFactsAction(input: { jobId: string }): Promise<{ fa
       : Promise.resolve({ data: [] as { content: string; superseded_by: string | null }[] }),
     supabase.from("memory_suggestions").select("id, title, content, reason, status").eq("source_ref->>job_id", job.id).eq("status", "pending"),
     supabase.from("memory_spaces").select("client:clients(name)").eq("id", job.space_id).maybeSingle(),
-    supabase.rpc("my_memory_spaces", { p_company: ctx.active.companyId }),
+    // This memory's row only (a company with many clients has more memories than one request returns).
+    supabase.rpc("my_memory_spaces", { p_company: ctx.active.companyId }).eq("space_id", job.space_id),
   ]);
   const canWrite = Boolean((rights ?? []).find((r) => r.space_id === job.space_id)?.can_write);
   const previous = new Map((replaced ?? []).map((r) => [r.superseded_by!, r.content]));

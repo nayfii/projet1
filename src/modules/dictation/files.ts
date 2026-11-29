@@ -22,5 +22,5 @@ export function dictationCredits(seconds: number, creditsPerMinute: number): num
   return Math.round((billed / 60) * creditsPerMinute * 100) / 100;
 }
 
-export const DICTATION_ERRORS = ["invalid_audio", "too_large", "too_long", "quota", "failed", "not_configured", "disabled", "forbidden", "empty"] as const;
+export const DICTATION_ERRORS = ["invalid_audio", "too_large", "too_long", "quota", "failed", "not_configured", "disabled", "forbidden", "empty", "rate_limited"] as const;
 export type DictationError = (typeof DICTATION_ERRORS)[number];

@@ -7,13 +7,15 @@ import { ArrowLeftIcon } from "lucide-react";
 import { requireMember } from "@/lib/auth/guards";
 import { PageContainer, PageHeader } from "@/components/ui/page-header";
 import { Badge } from "@/components/ui/badge";
-import { listDocuments, listEntries, listMemorySpaces, listSuggestions } from "@/modules/memory/server/queries";
+import { listDocuments, listEntries, listMemorySpaces, listSuggestions, MEMORY_LIST_LIMIT, memoryTotals } from "@/modules/memory/server/queries";
 import { MemorySpaceView } from "@/modules/memory/ui/memory-space-view";
 import { hasScope } from "@/lib/auth/context";
 import { listFactHistory } from "@/modules/memory/server/knowledge";
 import { ProviderPolicy } from "@/modules/memory/ui/provider-policy";
 import { HistoryIcon } from "lucide-react";
 import { readableConnections } from "@/modules/integrations/server/queries";
+import { after } from "next/server";
+import { recoverStuckDocuments } from "@/modules/lifecycle/server/maintenance";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("memory");
@@ -28,6 +30,13 @@ export default async function MemorySpacePage({ params }: PageProps<"/memory/[sp
   const space = (await listMemorySpaces(ctx)).find((s) => s.spaceId === spaceId);
   if (!space) notFound();
   const [entries, documents, suggestions, history] = await Promise.all([listEntries(spaceId), listDocuments(spaceId), listSuggestions(spaceId), listFactHistory(spaceId)]);
+  // A document whose reading was interrupted is read again (our clock does it too; this does not wait for it).
+  if (documents.some((d) => d.readingAbandoned)) {
+    after(() => recoverStuckDocuments({ spaceId }).catch(() => undefined));
+  }
+  // A list that reached its limit says how many there are in all.
+  const full = { entries: entries.length >= MEMORY_LIST_LIMIT, documents: documents.length >= MEMORY_LIST_LIMIT };
+  const totals = full.entries || full.documents ? await memoryTotals(spaceId, full) : null;
   const tc = await getTranslations("consciousness");
   const label = space.kind === "client" ? t("clientMemoryNamed", { client: space.clientName ?? "" }) : memoryLabel(space.kind, space.clientName, t);
   const body = { company: t("companyMemoryBody"), client: t("clientMemoryBody"), team: t("teamMemoryBody"), project: t("projectMemoryBody") }[space.kind];
@@ -53,6 +62,7 @@ export default async function MemorySpacePage({ params }: PageProps<"/memory/[sp
         entries={entries}
         documents={documents}
         suggestions={suggestions}
+        totals={totals}
         appConnections={space.canWrite ? await readableConnections(ctx) : []}
       />
       {history.length > 0 ? (

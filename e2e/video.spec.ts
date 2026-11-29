@@ -97,6 +97,8 @@ test("Motion Design: a brief and a logo, a preview, then a real MP4", async () =
   const player = answer.locator("[data-testid=motion-preview] hyperframes-player");
   await expect(player).toHaveCount(1);
   await expect(answer.getByText("Préparation de l'aperçu…")).toHaveCount(0, { timeout: 30_000 });
+  // It played: the frame's scripts ran under the page's policy (they carry its nonce, src/lib/csp.ts).
+  await expect(answer.getByText("L'aperçu ne peut pas s'afficher.")).toHaveCount(0);
   expect(await player.evaluate((el) => el.shadowRoot?.querySelector("iframe")?.getAttribute("sandbox"))).toBe("allow-scripts");
   await expect(answer.getByText(/\d+ crédits vidéo · \d+ restants ce mois-ci/)).toBeVisible();
   await shot(page, "91-motion-preview");

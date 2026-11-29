@@ -214,7 +214,7 @@ describe("single context builder (model-independent knowledge)", () => {
     expect(received[1].messages).toEqual(received[2].messages);
     expect(context.messages).toHaveLength(3);
     expect(context.messages[2].content[0]).toMatchObject({ type: "text" });
-    expect((context.messages[2].content[0] as { text: string }).text).toContain('<attachment name="notes.txt">');
+    expect((context.messages[2].content[0] as { text: string }).text).toContain('<data source="attachment" name="notes.txt">');
   });
 
   it("uses the smallest usable window of the company's models, capped for cost", () => {

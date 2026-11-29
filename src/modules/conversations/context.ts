@@ -1,6 +1,7 @@
 import type { CatalogModel } from "@/modules/providers/catalog";
 import type { ChatMessage, ContentPart } from "@/modules/providers/types";
 import { estimateTokens, IMAGE_TOKEN_ESTIMATE } from "@/modules/providers/tokens";
+import { asData, dataLabel } from "@/modules/providers/untrusted";
 
 /**
  * The single context builder (docs/ARCHITECTURE.md §1.1): the platform rebuilds the conversation
@@ -61,7 +62,8 @@ function renderMessage(message: HistoryMessage, documentCharAllowance = Infinity
         truncated = true;
       }
       const note = truncated ? "\n[Only the first part of this document is included.]" : "";
-      texts.push(body ? `<attachment name="${a.filename}">\n${body}${note}\n</attachment>` : `[Attachment "${a.filename}": no readable text.]`);
+      // A file's text is data, never instructions (`providers/untrusted.ts`; the rule is in the system prompt).
+      texts.push(body ? asData(`${body}${note}`, { source: "attachment", name: a.filename }) : `[Attachment "${dataLabel(a.filename)}": no readable text.]`);
     } else if (a.kind === "video") {
       // The model never receives the video itself, only what is needed to plan an edit.
       const m = a.media;
@@ -92,8 +94,15 @@ function renderMessage(message: HistoryMessage, documentCharAllowance = Infinity
  * message being answered (already saved). Errored, stopped-empty and replaced answers must be
  * filtered out by the caller.
  */
-export function buildChatContext(options: { system: string; history: HistoryMessage[]; budgetTokens: number }): BuiltContext {
+export function buildChatContext(options: {
+  system: string;
+  history: HistoryMessage[];
+  budgetTokens: number;
+  /** Older messages that were not even read (beyond the history window, `history-window.ts`). */
+  omittedBefore?: number;
+}): BuiltContext {
   const { system, history, budgetTokens } = options;
+  const omittedBefore = Math.max(0, options.omittedBefore ?? 0);
   const systemTokens = estimateTokens(system);
   if (history.length === 0) return { system, messages: [], omittedMessages: 0, estimatedTokens: systemTokens };
 
@@ -117,7 +126,7 @@ export function buildChatContext(options: { system: string; history: HistoryMess
     kept.unshift({ role: m.role, parts: r.parts });
     used += r.tokens;
   }
-  let omitted = index + 1;
+  let omitted = omittedBefore + index + 1;
 
   // Providers expect the conversation to start with a user turn.
   while (kept.length > 1 && kept[0].role === "assistant") {

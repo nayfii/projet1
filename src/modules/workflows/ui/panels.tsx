@@ -137,7 +137,13 @@ export function CopilotPanel({ workflowId, graph, selected, readOnly, onApply }:
       return;
     }
     if (!result.ok) {
-      const error = t.has(`batchError.${result.error}` as "batchError.provider_error") ? t(`batchError.${result.error}` as "batchError.provider_error") : tErrors(result.error as "unknown");
+      const wait = result.error === "rate_limited" && "fields" in result ? Number(result.fields?.retryAfter) || 1 : null;
+      const error =
+        wait !== null
+          ? tErrors("rate_limited_wait", { seconds: wait })
+          : t.has(`batchError.${result.error}` as "batchError.provider_error")
+            ? t(`batchError.${result.error}` as "batchError.provider_error")
+            : tErrors(result.error as "unknown");
       setMessages((m) => [...m, { role: "assistant", text: error }]);
       return;
     }

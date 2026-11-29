@@ -1,6 +1,7 @@
 import "server-only";
 import type { MemberContext } from "@/lib/auth/guards";
 import type { UserClient } from "@/lib/supabase/server";
+import { readPages } from "@/lib/supabase/pages";
 import { keywordQuery } from "../keywords";
 import type { KnowledgePassage, MemoryKind } from "../types";
 import { embeddingModelName } from "@/modules/providers/server/embeddings";
@@ -38,10 +39,14 @@ export function blockedProvidersOf(spaces: readonly { blockedProviders: readonly
   return [...new Set(spaces.flatMap((s) => s.blockedProviders))];
 }
 
-/** Memories the signed-in user can read (and write), checked in SQL with their session. */
+/**
+ * Memories the signed-in user can read (and write), checked in SQL with their session. One memory per
+ * client: a company with more than 1,000 clients has more rows than one request returns, so they are
+ * read by pages (docs/ARCHITECTURE.md §A6 R2).
+ */
 export async function myMemorySpaces(supabase: UserClient, companyId: string): Promise<MemorySpace[]> {
-  const { data } = await supabase.rpc("my_memory_spaces", { p_company: companyId });
-  return (data ?? []).map((s) => ({
+  const data = await readPages((from, to) => supabase.rpc("my_memory_spaces", { p_company: companyId }).order("space_id").range(from, to));
+  return data.map((s) => ({
     spaceId: s.space_id,
     kind: s.kind,
     clientId: s.client_id,

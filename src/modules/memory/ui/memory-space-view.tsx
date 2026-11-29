@@ -45,12 +45,15 @@ export function MemorySpaceView({
   entries,
   documents,
   suggestions,
+  totals = null,
   appConnections = [],
 }: {
   space: { spaceId: string; kind: MemoryKind; canWrite: boolean; label: string };
   entries: EntryRow[];
   documents: DocumentRow[];
   suggestions: SuggestionRow[];
+  /** How many there are in all, when a list shows only the most recent ones (null: all are shown). */
+  totals?: { entries: number | null; documents: number | null } | null;
   /** Connected apps holding documents (Drive, OneDrive, Notion) this person may read through. */
   appConnections?: PickerConnection[];
 }) {
@@ -83,8 +86,8 @@ export function MemorySpaceView({
   }, [processing, router]);
 
   const tabs: { key: Tab; label: string; count: number; show: boolean }[] = [
-    { key: "entries", label: t("tabEntries"), count: entries.length, show: true },
-    { key: "documents", label: t("tabDocuments"), count: documents.length, show: true },
+    { key: "entries", label: t("tabEntries"), count: Math.max(totals?.entries ?? 0, entries.length), show: true },
+    { key: "documents", label: t("tabDocuments"), count: Math.max(totals?.documents ?? 0, documents.length), show: true },
     { key: "suggestions", label: t("tabSuggestions"), count: suggestions.length, show: suggestions.length > 0 },
   ];
 
@@ -130,6 +133,12 @@ export function MemorySpaceView({
       {tab === "entries" ? <EntriesList entries={entries} space={space} onCreate={() => setCreating(true)} /> : null}
       {tab === "documents" ? <DocumentsList documents={documents} canWrite={space.canWrite} spaceId={space.spaceId} /> : null}
       {tab === "suggestions" ? <SuggestionsList suggestions={suggestions} canWrite={space.canWrite} /> : null}
+      {tab === "entries" && (totals?.entries ?? 0) > entries.length ? (
+        <p className="text-center text-xs text-muted-foreground">{t("listBounded", { shown: entries.length, total: totals!.entries! })}</p>
+      ) : null}
+      {tab === "documents" && (totals?.documents ?? 0) > documents.length ? (
+        <p className="text-center text-xs text-muted-foreground">{t("listBounded", { shown: documents.length, total: totals!.documents! })}</p>
+      ) : null}
 
       <EntryDialog
         open={creating}

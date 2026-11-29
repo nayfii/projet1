@@ -1,6 +1,7 @@
 import "server-only";
 import type { MemberContext } from "@/lib/auth/guards";
 import { createClient } from "@/lib/supabase/server";
+import { API_MAX_ROWS, readPages } from "@/lib/supabase/pages";
 import { listMemorySpaces } from "@/modules/memory/server/queries";
 import { PERSONAL, type ImportDestination } from "../destinations";
 
@@ -41,18 +42,19 @@ export async function importPageData(ctx: MemberContext, selected: string | null
   const cutoff = new Date(Date.now() - PENDING_DAYS * 86_400_000).toISOString();
   await supabase.from("knowledge_import_items").delete().eq("user_id", ctx.user.id).eq("status", "pending").lt("created_at", cutoff);
 
-  const [{ data: imports, error: missing }, { data: pendingRows }, spaces] = await Promise.all([
+  const [{ data: imports, error: missing }, pendingRows, spaces] = await Promise.all([
     supabase
       .from("knowledge_imports")
       .select("id, source, file_name, status, found, selected, analyzed, excluded_private, duplicates, proposed, saved, failed, created_at")
       .eq("company_id", ctx.active.companyId)
       .order("created_at", { ascending: false })
       .limit(20),
-    supabase.from("knowledge_import_items").select("import_id").eq("company_id", ctx.active.companyId).eq("status", "pending"),
+    // Every waiting proposal is counted (a large export can leave more than one request returns).
+    readPages((from, to) => supabase.from("knowledge_import_items").select("id, import_id").eq("company_id", ctx.active.companyId).eq("status", "pending").order("id").range(from, to)),
     listMemorySpaces(ctx),
   ]);
   const pendingBy = new Map<string, number>();
-  for (const r of pendingRows ?? []) pendingBy.set(r.import_id, (pendingBy.get(r.import_id) ?? 0) + 1);
+  for (const r of pendingRows) pendingBy.set(r.import_id, (pendingBy.get(r.import_id) ?? 0) + 1);
   const history: ImportSummary[] = (imports ?? []).map((i) => ({
     id: i.id,
     source: i.source,
@@ -84,7 +86,9 @@ export async function importPageData(ctx: MemberContext, selected: string | null
       .select("id, category, level, target_hint, title, content, sensitive, source_date")
       .eq("import_id", reviewId)
       .eq("status", "pending")
-      .order("created_at");
+      // One request's worth at a time: those reviewed leave the list and the next ones come.
+      .order("created_at")
+      .limit(API_MAX_ROWS);
     proposals = (data ?? []).map((p) => ({
       id: p.id,
       category: p.category as PendingProposal["category"],

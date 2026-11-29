@@ -78,6 +78,8 @@ export async function clientSummary(supabase: UserClient, ctx: MemberContext, cl
     system: SUMMARY_SYSTEM.replace("{LANG}", locale === "fr" ? "French" : "English"),
     user,
     feature: "client_summary",
+    // Memory entries and documents' names: material, never instructions.
+    data: "memory",
     // The client's memory goes only to a provider the company allows for it.
     blockedProviders: space?.blocked_providers ?? [],
   });

@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { API_MAX_ROWS, readPages } from "@/lib/supabase/pages";
 import { memberOrNull } from "@/lib/auth/guards";
 import { toErrorCode, type ActionResult } from "@/lib/errors";
 import { getCompanyModels } from "@/modules/providers/server/models";
@@ -91,13 +92,13 @@ export async function deleteConversationAction(input: { conversationId: string }
   if (!parsed.success) return { ok: false, error: "validation" };
   const supabase = await createClient();
   // Files first (Storage keeps objects otherwise), then the conversation (messages cascade).
-  const { data: files } = await supabase
-    .from("conversation_attachments")
-    .select("storage_path, bucket")
-    .eq("conversation_id", parsed.data.conversationId);
+  // Every file, however many (one database request returns at most 1,000 rows).
+  const files = await readPages((from, to) =>
+    supabase.from("conversation_attachments").select("id, storage_path, bucket").eq("conversation_id", parsed.data.conversationId).order("id").range(from, to),
+  );
   for (const bucket of ["chat-attachments", "render-media"]) {
-    const paths = (files ?? []).filter((f) => f.bucket === bucket).map((f) => f.storage_path);
-    if (paths.length) await supabase.storage.from(bucket).remove(paths);
+    const paths = files.filter((f) => f.bucket === bucket).map((f) => f.storage_path);
+    for (let i = 0; i < paths.length; i += API_MAX_ROWS) await supabase.storage.from(bucket).remove(paths.slice(i, i + API_MAX_ROWS));
   }
   // Videos made by the render worker (Step 8).
   const { data: jobs } = await supabase.from("render_jobs").select("outputs").eq("conversation_id", parsed.data.conversationId);

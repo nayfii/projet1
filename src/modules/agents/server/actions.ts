@@ -30,6 +30,9 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { agentText, type DynamicT } from "../labels";
 import { getAgent, listFavoriteApps, listLibrary, popularApps } from "./queries";
 import { TOOL_DRAFT_SYSTEM } from "../prompts";
+import { recentMessages } from "@/modules/conversations/server/transcript";
+
+const TRANSCRIPT_CHARS = 24_000;
 
 export type ToolDraft = { tool: ToolInput; aiGenerated: boolean; specific: boolean };
 
@@ -40,14 +43,10 @@ export async function draftToolAction(input: { conversationId: string }): Promis
   const parsed = z.object({ conversationId: z.uuid() }).safeParse(input);
   if (!parsed.success) return { ok: false, error: "validation" };
   const supabase = await createClient();
-  const [{ data: conversation }, { data: messages }] = await Promise.all([
+  const [{ data: conversation }, messages] = await Promise.all([
     supabase.from("conversations").select("id, title, model_choice").eq("id", parsed.data.conversationId).eq("company_id", ctx.active.companyId).maybeSingle(),
-    supabase
-      .from("messages")
-      .select("author_type, content, masked_content, status")
-      .eq("conversation_id", parsed.data.conversationId)
-      .is("superseded_at", null)
-      .order("seq"),
+    // The end of the conversation (what the transcript below keeps), however long it is.
+    recentMessages(supabase, parsed.data.conversationId, TRANSCRIPT_CHARS),
   ]);
   if (!conversation) return { ok: false, error: "not_found" };
   const blank: ToolInput = {
@@ -67,7 +66,7 @@ export async function draftToolAction(input: { conversationId: string }): Promis
     .filter((m) => m.content && m.status !== "error")
     .map((m) => `${m.author_type === "assistant" ? "Assistant" : "Person"}: ${m.masked_content ?? m.content}`)
     .join("\n\n")
-    .slice(-24_000);
+    .slice(-TRANSCRIPT_CHARS);
   if (!transcript) return { ok: true, data: { tool: blank, aiGenerated: false, specific: false } };
 
   const result = await runMemoryTask(supabase, ctx, { system: TOOL_DRAFT_SYSTEM, user: transcript, modelChoice: conversation.model_choice, feature: "agent" });

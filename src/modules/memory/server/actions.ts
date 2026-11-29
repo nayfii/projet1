@@ -13,6 +13,10 @@ import { PLACEHOLDER_PATTERN } from "@/modules/hide/categories";
 import { autoSpans, restorePlaceholders } from "@/modules/hide/mask";
 import { hideConfigured } from "@/modules/hide/server/crypto";
 import { conversationValues, createEphemeralMasker, getHideSettings, loadDetectionLists } from "@/modules/hide/server/masker";
+import { recentMessages } from "@/modules/conversations/server/transcript";
+
+/** What the AI reads of a conversation to suggest memory entries: its end. */
+const SUGGEST_CHARS = 24_000;
 
 const entrySchema = z.object({
   title: z.string().trim().min(1).max(200),
@@ -172,25 +176,21 @@ export async function suggestFromConversationAction(input: { conversationId: str
     spaces.find((s) => s.kind === "company" && s.canWrite);
   if (!target) return { ok: false, error: "no_target" };
 
-  const { data: messages } = await supabase
-    .from("messages")
-    .select("author_type, content, masked_content, status")
-    .eq("conversation_id", conversation.id)
-    .is("superseded_at", null)
-    .order("seq");
-  const transcript = (messages ?? [])
+  // The end of the conversation (what the transcript below keeps), however long it is.
+  const messages = await recentMessages(supabase, conversation.id, SUGGEST_CHARS);
+  const transcript = messages
     .filter((m) => m.content && m.status !== "error")
     // Hide: the AI reads the conversation as the chat models received it (with placeholders).
     .map((m) => `${m.author_type === "assistant" ? "Assistant" : "User"}: ${m.masked_content ?? m.content}`)
     .join("\n\n")
-    .slice(-24_000);
+    .slice(-SUGGEST_CHARS);
   if (!transcript) return { ok: true, suggestions: [] };
 
   const result = await runMemoryTask(supabase, ctx, { system: SUGGEST_ENTRIES_SYSTEM, user: transcript, modelChoice: conversation.model_choice });
   if (!result.ok) return { ok: false, error: result.error };
   const items = parseModelJson(result.text);
   // Placeholders in the proposals are turned back into real values for the person who reviews them.
-  const masked = (messages ?? []).some((m) => m.masked_content !== null);
+  const masked = messages.some((m) => m.masked_content !== null);
   const values = masked && hideConfigured() ? await conversationValues(conversation.id, [transcript]) : new Map<string, string>();
   const valid = (Array.isArray(items) ? items : [])
     .map((i) =>

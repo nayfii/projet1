@@ -14,9 +14,14 @@ import { chunkText } from "../chunking";
 /**
  * Builds the search index of memory entries and documents. Runs with the user's session, so RLS
  * guarantees that only memories the user may write are indexed. Embedding calls are logged as usage.
+ * One exception: a document whose reading was interrupted is read again by our maintenance (it was
+ * accepted at upload with the uploader's rights) and charged to its uploader (`lifecycle/server`).
  */
 
-async function chargeEmbedding(supabase: UserClient, ctx: MemberContext, tokens: number, status: "ok" | "error", errorCode: string | null, started: number) {
+/** Whom an embedding call is charged to: the person indexing (or, on a recovery, the uploader). */
+export type ChargedTo = { user: { id: string }; active: { companyId: string } };
+
+async function chargeEmbedding(ctx: ChargedTo, tokens: number, status: "ok" | "error", errorCode: string | null, started: number) {
   const config = embeddingsConfig();
   const data = (await readCatalog()).find((m) => m.provider === config.provider && m.api_model_id === config.model) ?? null;
   const charge = data ? computeCharge(toCatalogModel(data).pricing, { inputTokens: tokens, outputTokens: 0, cachedInputTokens: 0 }) : { credits: 0, estimatedCostUsd: 0 };
@@ -47,7 +52,7 @@ export async function embedQuery(supabase: UserClient, ctx: MemberContext, text:
   if (!embeddingsAvailable() || !text.trim()) return null;
   const started = Date.now();
   const result = await embedTexts([text.slice(0, 8000)]);
-  await chargeEmbedding(supabase, ctx, result.ok ? result.tokens : 0, result.ok ? "ok" : "error", result.ok ? null : result.error.code, started);
+  await chargeEmbedding(ctx, result.ok ? result.tokens : 0, result.ok ? "ok" : "error", result.ok ? null : result.error.code, started);
   return result.ok ? toVectorLiteral(result.vectors[0]) : null;
 }
 
@@ -56,7 +61,7 @@ export async function indexEntry(supabase: UserClient, ctx: MemberContext, entry
   if (!embeddingsAvailable()) return false;
   const started = Date.now();
   const result = await embedTexts([`${entry.title}\n${entry.content}`]);
-  await chargeEmbedding(supabase, ctx, result.ok ? result.tokens : 0, result.ok ? "ok" : "error", result.ok ? null : result.error.code, started);
+  await chargeEmbedding(ctx, result.ok ? result.tokens : 0, result.ok ? "ok" : "error", result.ok ? null : result.error.code, started);
   if (!result.ok) return false;
   const { error } = await supabase
     .from("memory_entries")
@@ -71,7 +76,7 @@ export async function indexEntry(supabase: UserClient, ctx: MemberContext, entry
  */
 export async function processDocument(
   supabase: UserClient,
-  ctx: MemberContext,
+  ctx: ChargedTo,
   document: { id: string; spaceId: string },
   bytes: Uint8Array,
   ext: AttachmentExtension,
@@ -90,7 +95,7 @@ export async function processDocument(
     if (embeddingsAvailable()) {
       const started = Date.now();
       const result = await embedTexts(chunks.map((c) => c.content));
-      await chargeEmbedding(supabase, ctx, result.ok ? result.tokens : 0, result.ok ? "ok" : "error", result.ok ? null : result.error.code, started);
+      await chargeEmbedding(ctx, result.ok ? result.tokens : 0, result.ok ? "ok" : "error", result.ok ? null : result.error.code, started);
       if (result.ok) vectors = result.vectors;
       else embedError = result.error.code;
     }

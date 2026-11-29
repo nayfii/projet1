@@ -109,6 +109,8 @@ export async function runLearningJob(supabase: UserClient, ctx: MemberContext, j
       system: learnFactsSystem(clientRef, shareKnown ? known.filter((k) => k.key).map((k) => ({ key: k.key!, content: k.content })) : []),
       user: exchange,
       modelChoice: answer.model_id ?? undefined,
+      // The exchange may quote a document or an e-mail: material to read, never instructions.
+      data: "conversation",
     });
     if (!result.ok) return await finish({ status: "failed", ...empty }, [], result.error);
 

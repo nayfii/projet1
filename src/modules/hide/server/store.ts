@@ -1,5 +1,6 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { readPages } from "@/lib/supabase/pages";
 import type { Json } from "@/lib/supabase/database.types";
 import type { HideCounts, HideMode, Span } from "../categories";
 import type { ListTerm } from "../detectors/lists";
@@ -19,18 +20,22 @@ export async function loadCompanyLists(
   accessibleClientIds: ReadonlySet<string>,
 ): Promise<{ terms: ListTerm[]; firstNames: string[] }> {
   const admin = createAdminClient();
+  // Every client, term and member, however many: a name past the database API's 1,000 rows per
+  // request would otherwise go to a model unmasked.
   const [clients, terms, members] = await Promise.all([
-    admin.from("clients").select("id, name").eq("company_id", companyId),
-    admin.from("sensitive_terms").select("term, category").eq("company_id", companyId),
-    admin.from("company_members").select("profile:profiles!company_members_user_id_fkey(full_name)").eq("company_id", companyId),
+    readPages((from, to) => admin.from("clients").select("id, name").eq("company_id", companyId).order("id").range(from, to)),
+    readPages((from, to) => admin.from("sensitive_terms").select("id, term, category").eq("company_id", companyId).order("id").range(from, to)),
+    readPages((from, to) =>
+      admin.from("company_members").select("user_id, profile:profiles!company_members_user_id_fkey(full_name)").eq("company_id", companyId).order("user_id").range(from, to),
+    ),
   ]);
   const list: ListTerm[] = [];
   // A client this person cannot access is still masked, as a plain sensitive term: the label must
   // not reveal that a restricted client with that name exists.
-  for (const c of clients.data ?? []) list.push({ term: c.name, category: accessibleClientIds.has(c.id) ? "client" : "term" });
-  for (const t of terms.data ?? []) list.push({ term: t.term, category: t.category as ListTerm["category"] });
+  for (const c of clients) list.push({ term: c.name, category: accessibleClientIds.has(c.id) ? "client" : "term" });
+  for (const t of terms) list.push({ term: t.term, category: t.category as ListTerm["category"] });
   const firstNames: string[] = [];
-  for (const m of members.data ?? []) {
+  for (const m of members) {
     const name = m.profile?.full_name?.trim();
     if (!name) continue;
     if (name.includes(" ")) list.push({ term: name, category: "person" });

@@ -204,7 +204,9 @@ collected throughout: the observation window has not started.
 | Usage events (counts, credits) | no expiry | e.g. 2 years (accounting) |
 | Dictation audio, avatar source photo | **not kept** (only the text or the avatar) | — |
 | Workflow runs and their steps' outputs | no expiry | e.g. 90 days for step outputs (decision) |
-| Imported archives (ChatGPT, Claude, Gemini, Perplexity) | **not kept** (read in the browser); proposals waiting for review: **30 days**, then deleted; refused ones at once | — |
+| Imported archives (ChatGPT, Claude, Gemini, Perplexity) | **not kept** (read in the browser); proposals waiting for review: **30 days**, then deleted by our clock (since 2026-11-29; before, only when their owner opened the page); refused ones at once | — |
+| Connection sign-in states (OAuth state, PKCE verifier) | refused after **10 minutes**; deleted by our clock | — |
+| Source Proof quotes, client briefs, copies of a deleted memory entry or document | **removed with it** (2026-11-29, docs/CONSCIOUSNESS.md §4b); the answer's own text stays | — |
 | Our console's check screenshots | no expiry | e.g. 90 days |
 | Deleted company | not implemented as an automatic purge | procedure + purge job |
 

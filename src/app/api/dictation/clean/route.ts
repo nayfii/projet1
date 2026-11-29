@@ -4,6 +4,7 @@ import { fakeDictationLatencyMs, fakeProviderEnabled } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
 import { runMemoryTask } from "@/modules/memory/server/ai-tasks";
 import { getCompanyModels } from "@/modules/providers/server/models";
+import { rateLimitedResponse, takeRateLimit } from "@/modules/usage/server/rate-limit";
 import { acceptCleanup, CLEANUP_AI_MAX_CHARS, CLEANUP_AI_MIN_WORDS, CLEANUP_MAX_CHARS, cleanupRequest, cleanupSystem, tidyDictation } from "@/modules/dictation/cleanup";
 
 export const maxDuration = 60;
@@ -25,8 +26,12 @@ export async function POST(request: Request) {
   const member = await memberOrNull();
   if (!member) return reply({ ok: false, error: "forbidden" }, 403);
   const supabase = await createClient();
-  const { data: settings } = await supabase.from("company_ai_settings").select("dictation_enabled").eq("company_id", member.active.companyId).maybeSingle();
+  const [{ data: settings }, limit] = await Promise.all([
+    supabase.from("company_ai_settings").select("dictation_enabled").eq("company_id", member.active.companyId).maybeSingle(),
+    takeRateLimit("dictation", { companyId: member.active.companyId, userId: member.user.id }, supabase),
+  ]);
   if (settings && !settings.dictation_enabled) return reply({ ok: false, error: "disabled" }, 403);
+  if (!limit.ok) return rateLimitedResponse(limit.retryAfter, { ok: false });
 
   const parsed = Body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return reply({ ok: false, error: "invalid" }, 400);

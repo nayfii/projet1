@@ -49,6 +49,7 @@ export default async function ChatPage({ params }: PageProps<"/chat/[id]">) {
         clientId: conversation.client_id,
         modelChoice: conversation.model_choice,
         messages: conversation.messages,
+        olderNotLoaded: conversation.olderNotLoaded,
         lastHideModes: conversation.lastHideModes,
         feedMemory: conversation.feed_memory,
         copyOf: conversation.forked_from

@@ -102,6 +102,33 @@ memory, reason) plus waits, pending learnings and restricted memories. The chat 
 - **"N facts learned"** only once the job finished and wrote them; "Learning…" while it runs;
   "To confirm" for proposals; nothing when nothing happened. Forget, Correct, Confirm act directly.
 
+## 4b. Deletion, and what a deletion reaches (Mission 07, 2026-11-29)
+
+Deleting a memory entry or a document — from the memory page, "Forget" under an answer, undoing an
+import, or a client deleted for good — removes, in the same database transaction (triggers
+`memory_entries_copies_removed` and `documents_copies_removed`, migration `20261129200001_data_lifecycle.sql`):
+
+| Copy | What happens |
+|---|---|
+| The search index | An entry's embedding is on the entry row; a document's passages (`document_chunks`) cascade. Nothing is left to find, by meaning or by words. |
+| Source Proof under past answers (`message_sources`) | The quote is **removed**: title and passage emptied, `removed_at` set. The answer still shows that it used a source, as "Source supprimée", with no text and no link. |
+| The client brief ("En bref", `client_summaries`) | Dropped for everyone; made again, from what remains, when the client's page is next opened. |
+| An approved suggestion or a saved import proposal that holds the same text | Their text is replaced by "—" (they are records of a decision, never shown again). |
+| Learning traces (`memory_jobs.entry_ids`, `context_meta.memory`) | Ids only; a deleted id resolves to nothing, so "N memories used" no longer lists it. |
+
+**What a deletion does not reach, by design**: the text of an answer already delivered (an answer cannot
+be unsent, §9) and a Smart Handover file already written (a document its recipient may have edited).
+Deleting the newest version of a fact brings the previous version back (§3.5); to remove a fact for good,
+its earlier versions are deleted too. No context cache exists (§2), so the very next answer can no longer
+use what was deleted. Tested: `tests/integration/data-lifecycle.test.ts` (scenario J: before the deletion
+the fact is found, used and quoted; after, it is neither found by search, nor given to a model, nor shown).
+
+**Interrupted work**: a document whose reading stopped (the server function ended after the upload
+answered) is read again by our maintenance once its ten-minute lease ran out — three times at most, then
+marked failed so the person can upload it again — from our clock (`/api/cron/workflows`) and when its
+memory's page is opened (`src/modules/lifecycle/server/maintenance.ts`). Learning jobs are still retried
+on the person's next turn or with "Try again" (they run with the person's own session).
+
 ## 5. Permission model
 
 Roles are the existing ones (Owner, Admin with delegated scopes, Manager of a team, Member). The
@@ -220,5 +247,9 @@ memory on real models (Claude, ChatGPT, Gemini) still needs that run; nothing he
 - Provider restrictions are per memory; per-sensitivity rules are not built. A conversation's own history
   (answers that used a memory) still follows the model the person picks, as in any model switch; only
   memory content itself is filtered.
-- Learning retries rely on the person's next turn or "Try again" (no background worker yet).
+- Learning retries rely on the person's next turn or "Try again": a learning writes with the person's own
+  session, so our clock cannot run it for them (documents, which were accepted at upload, are recovered
+  by the clock: §4b).
+- A chat turn reads at most the 500 most recent messages (and about 240,000 characters); older ones are
+  counted and the model is told how many were left out. A summary of them is Mission 10.
 - An answer already delivered cannot be unsent: revocation applies to the next request.

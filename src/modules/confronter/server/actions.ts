@@ -6,6 +6,7 @@ import { memberOrNull } from "@/lib/auth/guards";
 import { toConfrontationModel } from "../prompts";
 import type { ConfrontationModel } from "../types";
 import { planConfrontation } from "./plan";
+import { HISTORY_MAX_CHARS, modelChars, readNewestFirst, type PageQuery } from "@/modules/conversations/history-window";
 
 export type ConfrontEstimate =
   | { ok: false; reason: "not_enough_models" | "quota_user" | "quota_company" | "not_found"; models: ConfrontationModel[] }
@@ -18,17 +19,31 @@ export async function estimateConfrontationAction(input: { conversationId: strin
   if (!ctx || !parsed.success) return { ok: false, reason: "not_found", models: [] };
   const supabase = await createClient();
   // RLS: only messages this person may see.
-  const { data: rows } = await supabase
+  const { data: question } = await supabase
     .from("messages")
-    .select("id, seq, author_type, content, attachments:conversation_attachments!conversation_attachments_message_id_conversation_id_fkey(extracted_text)")
+    .select("seq")
+    .eq("id", parsed.data.messageId)
     .eq("conversation_id", parsed.data.conversationId)
+    .eq("author_type", "user")
     .is("superseded_at", null)
-    .order("seq");
-  const question = (rows ?? []).find((r) => r.id === parsed.data.messageId && r.author_type === "user");
+    .maybeSingle();
   if (!question) return { ok: false, reason: "not_found", models: [] };
-  const historyChars = (rows ?? [])
-    .filter((r) => r.seq <= question.seq)
-    .reduce((n, r) => n + r.content.length + (r.attachments ?? []).reduce((m, a) => m + (a.extracted_text?.length ?? 0), 0), 0);
+  // The history the confrontation will send: the same window as a chat turn, ending with the question.
+  const { rows } = await readNewestFirst(
+    ({ before, limit }: PageQuery) => {
+      let query = supabase
+        .from("messages")
+        .select("seq, author_type, content, masked_content, attachments:conversation_attachments!conversation_attachments_message_id_conversation_id_fkey(extracted_text, masked_text)")
+        .eq("conversation_id", parsed.data.conversationId)
+        .is("superseded_at", null)
+        .lte("seq", question.seq);
+      if (before !== null) query = query.lt("seq", before);
+      return query.order("seq", { ascending: false }).limit(limit);
+    },
+    { maxChars: HISTORY_MAX_CHARS, charsOf: modelChars, mustReach: (r) => r.author_type === "user" },
+  );
+  // Counted as the chat turn counts it before running (`chat-service.ts`), so both agree.
+  const historyChars = rows.reduce((n, r) => n + r.content.length + (r.attachments ?? []).reduce((m, a) => m + (a.extracted_text?.length ?? 0), 0), 0);
   const plan = await planConfrontation(ctx.active.companyId, historyChars);
   if (!plan.ok) return { ok: false, reason: plan.reason, models: plan.models.map(toConfrontationModel) };
   return {

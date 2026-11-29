@@ -2,6 +2,7 @@ import { after } from "next/server";
 import { memberOrNull } from "@/lib/auth/guards";
 import { createClient } from "@/lib/supabase/server";
 import { getMyQuota } from "@/modules/usage/server/quota";
+import { rateLimitedResponse, takeRateLimit } from "@/modules/usage/server/rate-limit";
 import { dictationRate, logBlockedRequest, recordUsage } from "@/modules/usage/server/record";
 import { DICTATION_MAX_BYTES, DICTATION_MAX_SECONDS, dictationCredits, sniffAudioType, type DictationError } from "@/modules/dictation/files";
 import { transcribeSpeech } from "@/modules/dictation/server/transcribe";
@@ -28,13 +29,15 @@ export async function POST(request: Request) {
 
   // The checks run side by side (each is a short trip to the database), while the recording arrives.
   const supabase = await createClient();
-  const [settingsRes, form, quota, rate] = await Promise.all([
+  const [settingsRes, form, quota, rate, limit] = await Promise.all([
     supabase.from("company_ai_settings").select("dictation_enabled").eq("company_id", companyId).maybeSingle(),
     request.formData().catch(() => null),
     getMyQuota(companyId),
     dictationRate(),
+    takeRateLimit("dictation", { companyId, userId }, supabase),
   ]);
   if (settingsRes.data && !settingsRes.data.dictation_enabled) return fail("disabled", 403);
+  if (!limit.ok) return rateLimitedResponse(limit.retryAfter, { ok: false });
 
   const file = form?.get("audio");
   if (!(file instanceof File)) return fail("invalid_audio", 400);

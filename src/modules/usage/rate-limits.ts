@@ -1,0 +1,29 @@
+/**
+ * Per-person rate limits on the requests that make an AI work (docs/SECURITY.md §1 "Rate limits").
+ * Credits and quotas bound what a company spends in a month; these bound how fast ONE person may ask,
+ * so a script, a stolen session or a loop cannot burn a month's credits in minutes or flood a provider.
+ * Counted in the database per person and kind of request (`take_rate_limit`, fixed windows), so every
+ * server instance shares the same count. Generous for someone working by hand.
+ *
+ * Our team changes a limit here (it goes out with the next version); the values are documented in
+ * docs/SECURITY.md. One request = one call of the route or action, whatever it costs in credits.
+ * Avatars keep their own daily limit (`AVATAR_DAILY_LIMIT`); deferred work our server starts by itself
+ * (learning, titles, workflow schedules) is not counted against the person.
+ */
+export const RATE_LIMITS = {
+  /** `/api/chat`: a message, Regenerate, an app run, "@Albert", an image, a Confronter run. */
+  chat: { max: 30, windowSeconds: 60 },
+  /** `/api/dictation` (one part every few seconds while speaking) and `/api/dictation/clean`. */
+  dictation: { max: 120, windowSeconds: 60 },
+  /** A workflow's "Lancer un test" and manual runs. */
+  workflow_run: { max: 20, windowSeconds: 60 },
+  /** The workflow editor's copilot. */
+  copilot: { max: 20, windowSeconds: 60 },
+  /** Live highlighting while typing (`/api/hide/detect`): no AI, but it tells whether a word is on the company's lists. */
+  hide_detect: { max: 240, windowSeconds: 60 },
+} as const satisfies Record<string, { max: number; windowSeconds: number }>;
+
+export type RateBucket = keyof typeof RATE_LIMITS;
+
+/** What a refused request answers (HTTP 429): the code and the seconds to wait. */
+export type RateLimited = { error: "rate_limited"; retryAfter: number };

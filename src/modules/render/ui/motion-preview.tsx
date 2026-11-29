@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { useTranslations } from "next-intl";
+import { pageNonce } from "@/lib/csp";
 import { cn } from "@/lib/utils";
 import { fontCss, prepareComposition, type CompositionInfo } from "../composition";
 import { VENDOR } from "../vendor";
@@ -70,6 +71,8 @@ export function MotionPreview({ html, info, assetIds }: { html: string; info: Co
           runtime: files.runtime,
           fontCss: fontCss({ latin: files.latin, latinExt: files.latinExt }),
           assetUrl: (name) => urls.get(name) ?? null,
+          // The frame (srcdoc) is also bound by this page's policy: its scripts need the page's nonce.
+          nonce: pageNonce(),
         });
         player = document.createElement("hyperframes-player");
         // Opaque origin: the composition cannot reach this page. Set before the content is given.

@@ -172,7 +172,9 @@ const MONTHS: Record<string, string> = {
  * real model would extract facts. Budget, launch date, contact and decision; "[[claim]]" adds a claim
  * only the assistant made; "[[private]]" a personal fact.
  */
-function simulatedFacts(exchange: string) {
+function simulatedFacts(delimited: string) {
+  // A real model reads through the data delimiters (`providers/untrusted.ts`), like the workflow steps below.
+  const exchange = delimited.replace(/<data\b[^>]*>\n?|\n?<\/data>/g, "").trimStart();
   const user = (/^User: ([\s\S]*?)(?:\n\nAssistant: |$)/.exec(exchange)?.[1] ?? "").trim();
   // Placeholders (Hide) carry digits ("[CLIENT_1]"): set aside so they are not read as amounts.
   const folded = user
@@ -214,8 +216,10 @@ function simulatedFacts(exchange: string) {
 }
 
 /** Test mode only: a workflow step's answer, from its kind (generate, summarize, classify, extract, decide). */
-function simulatedWorkflowStep(system: string, text: string): string {
+function simulatedWorkflowStep(system: string, delimited: string): string {
   const kind = /^Task: workflow (\w+)\./.exec(system)?.[1];
+  // A real model reads through the data delimiters (`providers/untrusted.ts`); the rules below read the words.
+  const text = delimited.replace(/<data\b[^>]*>\n?|\n?<\/data>/g, "");
   const first = text.split(/(?<=[.!?])\s+|\n+/).find((s) => s.trim().length > 0)?.trim() ?? "";
   switch (kind) {
     case "summarize":
@@ -279,7 +283,7 @@ function simulatedCopilot(context: string) {
  */
 function simulatedImport(prompt: string) {
   const items: Record<string, unknown>[] = [];
-  for (const [, n, body] of prompt.matchAll(/^Item (\d+) — [^\n]*\n<<<\n([\s\S]*?)\n>>>/gm)) {
+  for (const [, n, body] of prompt.matchAll(/^Item (\d+) — [^\n]*\n<data\b[^>]*>\n([\s\S]*?)\n<\/data>/gm)) {
     const sentences = body
       .split(/(?<=[.!?])\s+|\n+/)
       .map((s) => s.trim())

@@ -13,6 +13,7 @@ import { computeCharge } from "@/modules/usage/credits";
 import { getMyQuota } from "@/modules/usage/server/quota";
 import { logBlockedRequest, recordUsage, webSearchRate } from "@/modules/usage/server/record";
 import { buildChatContext, contextBudget, IMAGE_LOOKBACK_MESSAGES, type HistoryAttachment, type HistoryMessage } from "../context";
+import { HISTORY_MAX_CHARS, modelChars, readNewestFirst, type PageQuery } from "../history-window";
 import { buildSystemPrompt } from "../system-prompt";
 import type { ChatRequestError, ChatStreamEvent, RoutingInfo } from "../stream-events";
 import { createAssistantMessage, finishAssistantMessage, isStopRequested, saveGeneratedImage, saveMessageSources, supersedeMessage } from "./assistant-writer";
@@ -142,14 +143,41 @@ export async function prepareChatTurn(ctx: MemberContext, input: ChatRequestInpu
   const participants = participantRows ?? [];
   const group = participants.length > 1;
 
-  const { data: rows } = await supabase
-    .from("messages")
-    .select(
-      "id, seq, author_type, author_id, content, masked_content, hide_modes, status, superseded_at, attachments:conversation_attachments!conversation_attachments_message_id_conversation_id_fkey(id, filename, kind, mime_type, storage_path, extracted_text, text_truncated, masked_text, media, generated)",
-    )
-    .eq("conversation_id", conversation.id)
-    .order("seq");
-  const visible = (rows ?? []).filter((r) => !r.superseded_at);
+  // The most recent history only, bounded in messages and characters (R2: an unranged read returned
+  // the 1,000 oldest rows). Confronter on an older question reads the window that ends with it.
+  const readWindow = (uptoSeq: number | null) =>
+    readNewestFirst(
+      ({ before, limit }: PageQuery) => {
+        let query = supabase
+          .from("messages")
+          .select(
+            "id, seq, author_type, author_id, content, masked_content, hide_modes, status, superseded_at, attachments:conversation_attachments!conversation_attachments_message_id_conversation_id_fkey(id, filename, kind, mime_type, storage_path, extracted_text, text_truncated, masked_text, media, generated)",
+          )
+          .eq("conversation_id", conversation.id)
+          .is("superseded_at", null);
+        if (uptoSeq !== null) query = query.lte("seq", uptoSeq);
+        if (before !== null) query = query.lt("seq", before);
+        return query.order("seq", { ascending: false }).limit(limit);
+      },
+      { maxChars: HISTORY_MAX_CHARS, charsOf: modelChars, mustReach: (r) => r.author_type === "user" },
+    );
+  let latest = await readWindow(null);
+  if (input.confront && !latest.rows.some((r) => r.id === input.confront!.messageId)) {
+    const { data: asked } = await supabase
+      .from("messages")
+      .select("seq")
+      .eq("id", input.confront.messageId)
+      .eq("conversation_id", conversation.id)
+      .is("superseded_at", null)
+      .maybeSingle();
+    if (asked) latest = await readWindow(asked.seq);
+  }
+  const visible = latest.rows;
+  // How many older messages were not read (the model is told): counted while the turn is prepared.
+  const unreadCount =
+    latest.complete || visible.length === 0
+      ? Promise.resolve(0)
+      : countOlder(supabase, conversation.id, visible[0].seq, group ? Math.max(...participants.map((p) => p.visible_from_seq)) : 1).catch(() => 0);
 
   // What is being answered: a new message, or the same question again (Regenerate).
   let base = visible;
@@ -299,7 +327,12 @@ export async function prepareChatTurn(ctx: MemberContext, input: ChatRequestInpu
     : (lastUser?.hide_modes ?? []).filter(isHideMode);
   const autoCategories = new Set(hideSettings.autoCategories);
   let masker: Masker | null = null;
-  if (hideModes.length > 0 || base.some((r) => r.masked_content !== null)) {
+  // Whatever Hide protected in this conversation stays protected, also when it was said before the window read.
+  if (
+    hideModes.length > 0 ||
+    base.some((r) => r.masked_content !== null) ||
+    (!latest.complete && visible.length > 0 && (await hasMaskedBefore(supabase, conversation.id, visible[0].seq)))
+  ) {
     if (!hideConfigured()) return fail("hide_unavailable", 503);
     masker = await createConversationMasker(conversation.id, await loadDetectionLists(supabase, ctx));
   }
@@ -560,7 +593,8 @@ export async function prepareChatTurn(ctx: MemberContext, input: ChatRequestInpu
     webSearch,
     tool: agent ? { name: agent.name, instructions: promptFacts.toolInstructions ?? agent.instructions, format: outputFormatInstruction(agent.outputFormat) } : null,
   });
-  const context = buildChatContext({ system, history, budgetTokens: contextBudget(models.allowed) });
+  // Older messages than the window read are left out like those the budget drops, and counted the same way.
+  const context = buildChatContext({ system, history, budgetTokens: contextBudget(models.allowed), omittedBefore: await unreadCount });
   // In a group, only values the model was shown are put back: a placeholder it invents can never
   // reveal a value from history that some participants cannot see.
   const shownPlaceholders = group ? contextPlaceholders(context) : undefined;
@@ -918,6 +952,28 @@ async function* runImageTurn(p: {
     learningJobId: null,
     images: [file],
   };
+}
+
+/** A message older than `seq` was masked by Hide (the conversation masker is then needed). */
+async function hasMaskedBefore(supabase: UserClient, conversationId: string, seq: number): Promise<boolean> {
+  const { data } = await supabase
+    .from("messages")
+    .select("id")
+    .eq("conversation_id", conversationId)
+    .is("superseded_at", null)
+    .lt("seq", seq)
+    .not("masked_content", "is", null)
+    .limit(1);
+  return Boolean(data?.length);
+}
+
+/**
+ * Messages older than `seq` the model could have been given (from `fromSeq`: a group's shared history).
+ * Counted by an RPC that checks access once: through the table every row pays the row-level checks.
+ */
+async function countOlder(supabase: UserClient, conversationId: string, seq: number, fromSeq: number): Promise<number> {
+  const { data } = await supabase.rpc("conversation_older_messages", { p_conversation: conversationId, p_before: seq, p_from: fromSeq });
+  return data ?? 0;
 }
 
 function contextPlaceholders(context: ReturnType<typeof buildChatContext>): Set<string> {

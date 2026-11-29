@@ -71,7 +71,7 @@ export function compositionCsp(mode: "preview" | "render"): string {
   ].join("; ");
 }
 
-const inlineScript = (code: string) => `<script>${code.replace(/<\/script/gi, "<\\/script")}</script>`;
+const inlineScript = (code: string, nonce?: string | null) => `<script${nonce ? ` nonce="${nonce}"` : ""}>${code.replace(/<\/script/gi, "<\\/script")}</script>`;
 
 export type PrepareOptions = {
   mode: "preview" | "render";
@@ -83,6 +83,13 @@ export type PrepareOptions = {
   fontCss: string;
   /** Where a named asset is read from (preview: a data URL; render: the file copied next to the composition). */
   assetUrl: (name: string) => string | null;
+  /**
+   * Preview only: the page's script nonce. The preview's frame is built from text (srcdoc), so it is
+   * also bound by the page's policy (src/lib/csp.ts), which runs only scripts carrying the nonce: every
+   * script of the composition gets it. It cannot use it elsewhere: the frame has an opaque origin and
+   * its own policy blocks every request.
+   */
+  nonce?: string;
 };
 
 /**
@@ -90,6 +97,7 @@ export type PrepareOptions = {
  * policy, fonts and libraries placed first in the page, and asset names replaced by their files.
  */
 export function prepareComposition(html: string, options: PrepareOptions): string {
+  const nonce = options.mode === "preview" && options.nonce && /^[A-Za-z0-9+/=]{8,64}$/.test(options.nonce) ? options.nonce : null;
   let doc = html
     .replace(/<script\b[^>]*\bsrc\s*=[^>]*>\s*<\/script\s*>/gi, "")
     .replace(/<meta\b[^>]*http-equiv[^>]*>/gi, "")
@@ -102,9 +110,11 @@ export function prepareComposition(html: string, options: PrepareOptions): strin
   const head = [
     `<meta http-equiv="Content-Security-Policy" content="${compositionCsp(options.mode)}">`,
     `<style>${options.fontCss}</style>`,
-    options.mode === "preview" ? inlineScript(options.gsap ?? "") : `<script src="gsap.min.js"></script>`,
-    ...(options.mode === "preview" && options.runtime ? [inlineScript(options.runtime)] : []),
+    options.mode === "preview" ? inlineScript(options.gsap ?? "", nonce) : `<script src="gsap.min.js"></script>`,
+    ...(options.mode === "preview" && options.runtime ? [inlineScript(options.runtime, nonce)] : []),
   ].join("");
+  // The composition's own scripts (written first: an existing nonce attribute comes after ours and is ignored).
+  if (nonce) doc = doc.replace(/<script\b/gi, `<script nonce="${nonce}"`);
   if (/<head\b[^>]*>/i.test(doc)) return doc.replace(/<head\b[^>]*>/i, (tag) => `${tag}${head}`);
   if (/<html\b[^>]*>/i.test(doc)) return doc.replace(/<html\b[^>]*>/i, (tag) => `${tag}<head>${head}</head>`);
   return `<!doctype html><html><head>${head}</head><body>${doc}</body></html>`;

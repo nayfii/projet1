@@ -141,13 +141,13 @@ test("Olivier adds Nathalie from the suggestion, sharing history from a chosen m
   await shot(olivierPage, "62-add-people-history");
   await dialog.getByRole("button", { name: "Ajouter", exact: true }).click();
   await expect(olivierPage.getByText("Collègue ajouté(e).")).toBeVisible();
-  await expect(olivierPage.getByRole("link", { name: /Quel est le budget annuel du Client A/ })).toBeVisible();
+  await expect(olivierPage.getByRole("link", { name: /Quel est le budget annuel du (Client A|\[CLIENT_\d+\])/ })).toBeVisible();
   await expect(groupComposer(olivierPage)).toBeVisible();
 });
 
 test("real time: the conversation appears for Nathalie, from the shared message on; they talk without the AI", async () => {
   // Her sidebar updates without reloading.
-  const link = nathaliePage.getByRole("link", { name: /Quel est le budget annuel du Client A/ });
+  const link = nathaliePage.getByRole("link", { name: /Quel est le budget annuel du (Client A|\[CLIENT_\d+\])/ });
   await expect(link).toBeVisible({ timeout: 15_000 });
   await link.click();
   await expect(groupComposer(nathaliePage)).toBeVisible();

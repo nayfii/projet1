@@ -115,6 +115,8 @@ type Props = {
     clientId: string | null;
     modelChoice: string;
     messages: TimelineMessage[];
+    /** Messages older than the newest ones loaded (a very long conversation): counted, not shown. */
+    olderNotLoaded?: number;
     lastHideModes?: HideMode[];
     /** "Do not feed the memory" when false (automatic client memory, CLAUDE.md §11). */
     feedMemory?: boolean;
@@ -170,6 +172,8 @@ export function ChatView(props: Props) {
   const [attachments, setAttachments] = React.useState<PendingAttachment[]>([]);
   const [quota, setQuota] = React.useState(props.quota);
   const [requestError, setRequestError] = React.useState<ChatRequestError | null>(null);
+  // "rate_limited": the seconds to wait, as the server said.
+  const [retryAfter, setRetryAfter] = React.useState(0);
   const [renaming, setRenaming] = React.useState(false);
   const [suggesting, setSuggesting] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
@@ -207,6 +211,8 @@ export function ChatView(props: Props) {
   const participantIds = new Set(participants.map((p) => p.userId));
   // The answer this browser is streaming: real-time reloads leave it alone.
   const liveRef = React.useRef<string | null>(null);
+  // With Hide on, a new conversation's provisional title waits for what the model received (below).
+  const provisionalTitle = React.useRef<{ id: string; text: string; clientId: string | null; clientName: string | null } | null>(null);
   // Confronter: the question being confirmed, and live progress of running confrontations.
   const [confrontTarget, setConfrontTarget] = React.useState<{ conversationId: string; messageId: string; excerpt: string } | null>(null);
   const [confrontProgress, setConfrontProgress] = React.useState<Record<string, ConfrontationProgress>>({});
@@ -637,6 +643,17 @@ export function ChatView(props: Props) {
     return ok;
   }
 
+  /** The provisional title of a new conversation with Hide on: from the masked message (or the text when nothing was masked). */
+  function applyProvisionalTitle(saved: { masked: { content: string | null } | null }) {
+    const pending = provisionalTitle.current;
+    if (!pending) return;
+    provisionalTitle.current = null;
+    const derived = titleFromMessage(saved.masked?.content ?? pending.text);
+    if (!derived) return;
+    setTitle((current) => current ?? derived);
+    chatList.upsert({ id: pending.id, title: derived, clientId: pending.clientId, clientName: pending.clientName });
+  }
+
   async function stream(payload: Record<string, unknown>, options: { replaced?: TimelineMessage; onRefused?: () => void; confrontation?: Confrontation } = {}) {
     setBusy(true);
     setRequestError(null);
@@ -658,8 +675,9 @@ export function ChatView(props: Props) {
         signal: controller.signal,
       });
       if (!response.ok || !response.body || !response.headers.get("content-type")?.includes("ndjson")) {
-        const body = (await response.json().catch(() => ({}))) as { error?: string };
+        const body = (await response.json().catch(() => ({}))) as { error?: string; retryAfter?: number };
         const code = (CHAT_REQUEST_ERRORS as readonly string[]).includes(body.error ?? "") ? (body.error as ChatRequestError) : "server_error";
+        setRetryAfter(Math.max(1, Math.round(Number(body.retryAfter) || 0)));
         setRequestError(code);
         if (code === "quota_exceeded_user" || code === "quota_exceeded_company") {
           setQuota({ state: "blocked", scope: code === "quota_exceeded_user" ? "user" : "company", ratio: 1 });
@@ -691,8 +709,10 @@ export function ChatView(props: Props) {
             setMessages((list) => list.map((m) => (m.id === id ? { ...m, confrontation: event.confrontation } : m)));
           } else if (event.type === "posted") {
             // Group conversation without a mention: posted for the others, no answer.
+            applyProvisionalTitle(event.userMessage);
             setMessages((list) => confirmPending(list, event.userMessage));
           } else if (event.type === "meta") {
+            if (event.userMessage) applyProvisionalTitle(event.userMessage);
             currentLive = event.assistantMessage.id;
             liveRef.current = currentLive;
             setLiveId(currentLive);
@@ -873,9 +893,14 @@ export function ChatView(props: Props) {
       },
     ]);
     if (!title && text) {
-      const derived = titleFromMessage(text);
-      setTitle(derived);
-      chatList.upsert({ id, title: derived, clientId, clientName });
+      // Like the database's provisional title: with Hide on, it is made from what the model receives
+      // (placeholders, once the server answers), so a protected value never shows in the menu or header.
+      if (hideChoices.modes.length > 0) provisionalTitle.current = { id, text, clientId, clientName };
+      else {
+        const derived = titleFromMessage(text);
+        setTitle(derived);
+        chatList.upsert({ id, title: derived, clientId, clientName });
+      }
     }
 
     await stream(
@@ -889,6 +914,7 @@ export function ChatView(props: Props) {
       {
         // Refused before anything was saved: give the user their text and files back.
         onRefused: () => {
+          provisionalTitle.current = null;
           setMessages((list) => list.filter((m) => m.id !== "pending-user"));
           setInput(text);
           setAttachments(ready);
@@ -1350,6 +1376,7 @@ export function ChatView(props: Props) {
               myToken={myToken}
               editable={!group && !readOnly && !props.agent}
               actions={timelineActions}
+              olderNotLoaded={props.conversation?.olderNotLoaded ?? 0}
             />
           )}
         </div>
@@ -1361,7 +1388,7 @@ export function ChatView(props: Props) {
           <QuotaBanner quota={quota} />
           {requestError && !requestError.startsWith("quota_") ? (
             <p role="alert" className="rounded-lg bg-destructive-soft px-3 py-2 text-[13px] text-destructive">
-              {t(`requestErrors.${requestError}`)}
+              {requestError === "rate_limited" ? t("requestErrors.rate_limited", { seconds: retryAfter }) : t(`requestErrors.${requestError}`)}
             </p>
           ) : null}
           {readOnly ? (
@@ -2005,6 +2032,7 @@ const ChatTimeline = React.memo(function ChatTimeline({
   myToken,
   editable,
   actions,
+  olderNotLoaded,
 }: {
   messages: TimelineMessage[];
   liveId: string | null;
@@ -2022,6 +2050,7 @@ const ChatTimeline = React.memo(function ChatTimeline({
   myToken: PersonToken | null;
   editable: boolean;
   actions: TimelineActions;
+  olderNotLoaded: number;
 }) {
   const t = useTranslations("chat");
   const participantIds = new Set(participantKey ? participantKey.split(",") : []);
@@ -2040,6 +2069,11 @@ const ChatTimeline = React.memo(function ChatTimeline({
   }
   return (
     <div className="space-y-8">
+      {start === 0 && olderNotLoaded > 0 ? (
+        <p className="text-center text-xs text-muted-foreground" data-testid="older-not-loaded">
+          {t("olderNotLoaded", { count: olderNotLoaded })}
+        </p>
+      ) : null}
       {start > 0 ? (
         <div className="flex justify-center">
           <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setShownFrom(Math.max(0, start - TIMELINE_STEP))}>

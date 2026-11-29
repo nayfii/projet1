@@ -47,6 +47,7 @@ export const ERROR_CODES = [
   "wrong_password",
   "same_password",
   "conflict",
+  "rate_limited",
   "unknown",
 ] as const;
 

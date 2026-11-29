@@ -22,7 +22,7 @@ const TICK_MS = 60;
 /** A shortcut held at least this long is push-to-talk; a quick press leaves the microphone on. */
 const HOLD_MS = 400;
 /** Errors after which the rest of the recording cannot be transcribed either. */
-const FATAL: readonly DictationError[] = ["quota", "disabled", "forbidden", "not_configured"];
+const FATAL: readonly DictationError[] = ["quota", "disabled", "forbidden", "not_configured", "rate_limited"];
 /** One part's transcription gives up after this (a stalled connection never leaves the person waiting). */
 const PART_TIMEOUT_MS = 45_000;
 /** A second try, after a short wait, when a part fails on the way. */
@@ -55,6 +55,8 @@ type Session = {
   startedAt: number;
   outcome: Outcome | null;
   fatal: DictationError | null;
+  /** "rate_limited": the seconds to wait, as the server said. */
+  retryAfter: number;
   lost: boolean;
   /** Started with the keyboard shortcut (focus stays in the message box). */
   viaKey: boolean;
@@ -164,7 +166,7 @@ export function DictationButton({
     [releaseDevices],
   );
 
-  const fail = (code: Problem) => toast.error(t(`errors.${code}`));
+  const fail = (code: Problem, seconds = 0) => toast.error(code === "rate_limited" ? t("errors.rate_limited", { seconds: Math.max(1, Math.round(seconds)) }) : t(`errors.${code}`));
 
   const errorCode = (value: unknown): DictationError => ((DICTATION_ERRORS as readonly string[]).includes(String(value)) ? (value as DictationError) : "failed");
 
@@ -195,7 +197,7 @@ export function DictationButton({
       form.append("locale", locale);
       if (s.language) form.append("language", s.language);
       const response = await fetch("/api/dictation", { method: "POST", body: form, signal: partSignal(s) }).catch(() => null);
-      const body = response ? ((await response.json().catch(() => null)) as { ok?: boolean; text?: string; error?: string } | null) : null;
+      const body = response ? ((await response.json().catch(() => null)) as { ok?: boolean; text?: string; error?: string; retryAfter?: number } | null) : null;
       if (response?.ok && body?.ok && typeof body.text === "string") {
         const others = s.parts.filter((p, i): p is string => i !== index && Boolean(p));
         // What models invent on silence, or a few words in another language than the rest, is left out.
@@ -212,6 +214,7 @@ export function DictationButton({
       if (code && FATAL.includes(code)) {
         s.parts[index] = null;
         s.fatal = code;
+        if (code === "rate_limited") s.retryAfter = Number(body?.retryAfter) || 0;
         // Nothing more can be transcribed: the recording stops, what was already written is kept.
         if (!s.outcome) finish("review");
         return;
@@ -353,6 +356,7 @@ export function DictationButton({
       startedAt: Date.now(),
       outcome: null,
       fatal: null,
+      retryAfter: 0,
       lost: false,
       viaKey: via === "key",
       heard: false,
@@ -436,7 +440,7 @@ export function DictationButton({
     const original = joinSegments(s.parts.filter((p): p is string => Boolean(p)));
     if (!original) {
       close(s);
-      if (s.fatal) return fail(s.fatal);
+      if (s.fatal) return fail(s.fatal, s.retryAfter);
       if (s.lost) return fail("failed");
       return (Date.now() - s.startedAt) / 1000 < 1.5 ? void toast(t("tooShort")) : fail("empty");
     }
@@ -454,7 +458,7 @@ export function DictationButton({
     }
     parent.current.onText(text);
     markDictation("text");
-    if (s.fatal) return fail(s.fatal);
+    if (s.fatal) return fail(s.fatal, s.retryAfter);
     if (s.lost) return void toast.error(t("partLost"));
     if (!parent.current.onReplace || text === original) return;
     toast(t("cleaned"), {

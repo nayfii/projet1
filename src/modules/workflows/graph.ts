@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { asData } from "@/modules/providers/untrusted";
 import { NODES, nodeDef, WORKFLOW_LIMITS, type Sensitivity } from "./nodes";
 
 /** A workflow as stored (draft or version) and edited: nodes with settings, and the links between them. */
@@ -132,6 +133,16 @@ export function fill(template: unknown, scope: RunScope): unknown {
 
 export function fillText(template: unknown, scope: RunScope): string {
   return asText(fill(template, scope));
+}
+
+/**
+ * A template as an AI step reads it: the author's own words stay as written (they are the step's
+ * instructions); every value put in from the run — the trigger (a webhook, an e-mail), an app, the
+ * memory, an earlier AI step, a variable — is delimited as data, never to be followed as instructions.
+ */
+export function fillForModel(template: unknown, scope: RunScope): string {
+  if (typeof template !== "string") return asData(asText(template), { source: "workflow_step" });
+  return template.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, path: string) => asData(asText(lookup(scope, path)), { source: "workflow_step", from: path }));
 }
 
 /** The variables a text uses (to show and check them in the editor). */

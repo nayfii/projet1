@@ -8,6 +8,7 @@ import { autoSpans, neutralizePlaceholders, restorePlaceholders } from "@/module
 import { hideConfigured } from "@/modules/hide/server/crypto";
 import { conversationValues, createEphemeralMasker, getHideSettings, loadDetectionLists } from "@/modules/hide/server/masker";
 import { HANDOVER_SECTIONS, type HandoverSections } from "../handover-sections";
+import { recentMessages } from "@/modules/conversations/server/transcript";
 
 /**
  * Smart Handover (CLAUDE.md §4.4): when a conversation or a restricted client is transferred, the
@@ -38,12 +39,13 @@ function toSections(text: string, restore: (value: string) => string): HandoverS
 
 /** Draft for a conversation, from the messages the sender can see (as the models received them). */
 export async function draftConversationHandover(supabase: UserClient, ctx: MemberContext, conversationId: string): Promise<HandoverSections | null> {
-  const [{ data: conversation }, { data: messages }, { data: files }] = await Promise.all([
+  const [{ data: conversation }, messages, { count: fileCount }] = await Promise.all([
     supabase.from("conversations").select("title, model_choice").eq("id", conversationId).eq("company_id", ctx.active.companyId).maybeSingle(),
-    supabase.from("messages").select("author_type, author_id, content, masked_content, status").eq("conversation_id", conversationId).is("superseded_at", null).order("seq"),
-    supabase.from("conversation_attachments").select("filename").eq("conversation_id", conversationId).not("message_id", "is", null),
+    // The end of the conversation (what the transcript below keeps), however long it is.
+    recentMessages(supabase, conversationId, MAX_MATERIAL),
+    supabase.from("conversation_attachments").select("id", { count: "exact", head: true }).eq("conversation_id", conversationId).not("message_id", "is", null),
   ]);
-  if (!conversation || !messages?.length) return null;
+  if (!conversation || !messages.length) return null;
   // People are numbered rather than named; Hide placeholders stay as the models already saw them.
   const people = new Map<string, number>();
   const label = (authorId: string | null) => {
@@ -56,7 +58,7 @@ export async function draftConversationHandover(supabase: UserClient, ctx: Membe
     .map((m) => `${m.author_type === "assistant" ? "Assistant" : label(m.author_id)}: ${m.masked_content ?? m.content}`)
     .join("\n\n")
     .slice(-MAX_MATERIAL);
-  const material = [`Conversation: ${conversation.title ?? "(untitled)"}`, files?.length ? `Attached files: ${files.length}` : "", "", transcript].join("\n");
+  const material = [`Conversation: ${conversation.title ?? "(untitled)"}`, fileCount ? `Attached files: ${fileCount}` : "", "", transcript].join("\n");
 
   const result = await runMemoryTask(supabase, ctx, { system: HANDOVER_SYSTEM, user: material, modelChoice: conversation.model_choice, feature: "handover" });
   if (!result.ok) return null;

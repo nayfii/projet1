@@ -1,6 +1,7 @@
 import "server-only";
 import type { MemberContext } from "@/lib/auth/guards";
 import type { UserClient } from "@/lib/supabase/server";
+import { readPages } from "@/lib/supabase/pages";
 import {
   AUTO_CATEGORIES,
   DEFAULT_AUTO_CATEGORIES,
@@ -31,8 +32,8 @@ export async function getHideSettings(supabase: UserClient, companyId: string): 
 
 /** Lists used for detection, for this person: clients they cannot access are masked as plain terms. */
 export async function loadDetectionLists(supabase: UserClient, ctx: MemberContext): Promise<DetectionLists> {
-  const { data: accessible } = await supabase.from("clients").select("id").eq("company_id", ctx.active.companyId);
-  return loadCompanyLists(ctx.active.companyId, new Set((accessible ?? []).map((c) => c.id)));
+  const accessible = await readPages((from, to) => supabase.from("clients").select("id").eq("company_id", ctx.active.companyId).order("id").range(from, to));
+  return loadCompanyLists(ctx.active.companyId, new Set(accessible.map((c) => c.id)));
 }
 
 export type MaskItem = { text: string; spans: Span[] };

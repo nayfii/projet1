@@ -2,6 +2,7 @@ import "server-only";
 import type { MemberContext } from "@/lib/auth/guards";
 import { createClient } from "@/lib/supabase/server";
 import { myMemorySpaces, ownerNamesOf, type MemorySpace } from "./retrieval";
+import { DOCUMENT_LEASE_MINUTES } from "@/modules/lifecycle/rules";
 
 const KIND_ORDER = { company: 0, team: 1, project: 2, client: 3 } as const;
 
@@ -25,6 +26,23 @@ export async function listMemorySpaces(ctx: MemberContext): Promise<SpaceSummary
     .sort((a, b) => (a.kind === b.kind ? (a.clientName ?? "").localeCompare(b.clientName ?? "") : KIND_ORDER[a.kind] - KIND_ORDER[b.kind]));
 }
 
+/**
+ * A memory page shows at most this many entries and documents (newest first), and says how many there
+ * are in all: one database request returns at most 1,000 rows, and drawing thousands of cards would not
+ * help anyone (docs/ARCHITECTURE.md §A6 R2). Search and the AI use the whole memory.
+ */
+export const MEMORY_LIST_LIMIT = 500;
+
+/** How many current entries and documents a memory holds (asked only when a list reached its limit). */
+export async function memoryTotals(spaceId: string, which: { entries: boolean; documents: boolean }) {
+  const supabase = await createClient();
+  const [entries, documents] = await Promise.all([
+    which.entries ? supabase.from("memory_entries").select("id", { count: "exact", head: true }).eq("space_id", spaceId).eq("status", "active") : Promise.resolve({ count: null }),
+    which.documents ? supabase.from("documents").select("id", { count: "exact", head: true }).eq("space_id", spaceId) : Promise.resolve({ count: null }),
+  ]);
+  return { entries: entries.count ?? null, documents: documents.count ?? null };
+}
+
 export async function listEntries(spaceId: string) {
   const supabase = await createClient();
   const { data } = await supabase
@@ -35,7 +53,9 @@ export async function listEntries(spaceId: string) {
     .eq("space_id", spaceId)
     // Current facts; replaced versions are listed as history.
     .eq("status", "active")
-    .order("updated_at", { ascending: false });
+    .order("updated_at", { ascending: false })
+    .order("id")
+    .limit(MEMORY_LIST_LIMIT);
   return (data ?? []).map((e) => ({
     id: e.id,
     title: e.title,
@@ -55,9 +75,11 @@ export async function listDocuments(spaceId: string) {
   const supabase = await createClient();
   const { data } = await supabase
     .from("documents")
-    .select("id, filename, status, error_code, size_bytes, page_count, chunk_count, text_truncated, created_at, uploader:profiles!documents_uploaded_by_fkey(full_name, email)")
+    .select("id, filename, status, error_code, size_bytes, page_count, chunk_count, text_truncated, created_at, processing_started_at, uploader:profiles!documents_uploaded_by_fkey(full_name, email)")
     .eq("space_id", spaceId)
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: false })
+    .order("id")
+    .limit(MEMORY_LIST_LIMIT);
   return (data ?? []).map((d) => ({
     id: d.id,
     filename: d.filename,
@@ -68,6 +90,8 @@ export async function listDocuments(spaceId: string) {
     chunkCount: d.chunk_count,
     truncated: d.text_truncated,
     createdAt: d.created_at,
+    /** Still "processing" past its lease: its reading was interrupted (our maintenance reads it again). */
+    readingAbandoned: d.status === "processing" && Date.now() - Date.parse(d.processing_started_at ?? d.created_at) > DOCUMENT_LEASE_MINUTES * 60_000,
     uploader: d.uploader?.full_name ?? d.uploader?.email ?? null,
   }));
 }
@@ -81,7 +105,8 @@ export async function listSuggestions(spaceId: string) {
     .select("id, kind, title, content, created_at, source_space_id, proposer:profiles!memory_suggestions_proposed_by_fkey(full_name, email)")
     .eq("space_id", spaceId)
     .eq("status", "pending")
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: false })
+    .limit(MEMORY_LIST_LIMIT);
   return (data ?? []).map((s) => ({
     id: s.id,
     kind: s.kind as "new_entry" | "promotion",

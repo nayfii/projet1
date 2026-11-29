@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { contentSecurityPolicy, createNonce } from "@/lib/csp";
 
 // "/api/version": the running version, read by the launch and check workflows (no data).
 // "/api/health": up or not, for uptime checks (no data).
@@ -14,8 +15,19 @@ const GUARDED_TABLES = { chat: "conversations", clients: "clients", memory: "mem
  * Runs before every page: refreshes the Supabase session cookie and sends signed-out
  * visitors to the sign-in page. Authorisation itself is checked again in every page,
  * server action and route handler (see src/lib/auth/guards.ts) and by RLS.
+ * It also gives every response its Content Security Policy with a fresh nonce (src/lib/csp.ts):
+ * the request carries it to the rendering (Next.js and the root layout put it on their scripts).
  */
 export async function proxy(request: NextRequest) {
+  const nonce = createNonce();
+  const policy = contentSecurityPolicy(nonce, { dev: process.env.NODE_ENV !== "production" });
+  request.headers.set("x-nonce", nonce);
+  request.headers.set("content-security-policy", policy);
+  const secured = <T extends NextResponse>(res: T): T => {
+    res.headers.set("Content-Security-Policy", policy);
+    return res;
+  };
+
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(
@@ -54,20 +66,20 @@ export async function proxy(request: NextRequest) {
       .select("id")
       .eq("id", guarded[2])
       .maybeSingle();
-    if (!visible) return NextResponse.rewrite(new URL("/_not-found", request.url), { status: 404 });
+    if (!visible) return secured(NextResponse.rewrite(new URL("/_not-found", request.url), { status: 404, request }));
   }
 
   if (!user && !isPublic) {
     if (pathname.startsWith("/api/")) {
-      return NextResponse.json({ error: "not_authenticated" }, { status: 401 });
+      return secured(NextResponse.json({ error: "not_authenticated" }, { status: 401 }));
     }
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     url.search = pathname === "/" ? "" : `?next=${encodeURIComponent(pathname + search)}`;
-    return NextResponse.redirect(url);
+    return secured(NextResponse.redirect(url));
   }
 
-  return response;
+  return secured(response);
 }
 
 export const config = {

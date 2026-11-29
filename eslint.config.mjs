@@ -31,15 +31,32 @@ const eslintConfig = defineConfig([
       "src/modules/agents/server/builtin-sync.ts",
       "src/modules/providers/server/catalog-store.ts",
       "src/modules/integrations/server/store.ts",
-      "src/modules/workflows/server/runtime.ts",
+      // Workflows (risk R5): the run's data door, bound to one company and one actor; the queue.
+      "src/modules/workflows/server/run-data.ts",
       "src/modules/workflows/server/engine.ts",
       "src/modules/workflows/server/control.ts",
       "src/modules/platform/server/operations.ts",
+      // Data lifecycle (Mission 07): interrupted document readings, retention sweeps, called by our clock.
+      "src/modules/lifecycle/server/maintenance.ts",
     ],
     rules: {
       "no-restricted-imports": [
         "error",
         { paths: [{ name: "@/lib/supabase/admin", message: "Service-role access is restricted to audited modules (docs/ARCHITECTURE.md §5)." }] },
+      ],
+    },
+  },
+  {
+    // Risk R5 (docs/WORKFLOWS.md): code written for a session-bound client never receives our server's
+    // key in disguise. A workflow reaches data through its run's data door (run-data.ts), never a cast.
+    files: ["src/modules/workflows/**/*.ts", "src/modules/workflows/**/*.tsx"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "TSAsExpression[typeAnnotation.typeName.name='UserClient']",
+          message: "No client cast to UserClient in workflows: use the run's data door (src/modules/workflows/server/run-data.ts).",
+        },
       ],
     },
   },

@@ -4,6 +4,7 @@ import type { UserClient } from "@/lib/supabase/server";
 import { defaultChoice, getCompanyModels, resolveModelAvoiding } from "@/modules/providers/server/models";
 import { getProvider } from "@/modules/providers/server/registry";
 import type { ChatUsage } from "@/modules/providers/types";
+import { asData, DATA_RULE, type DataSource } from "@/modules/providers/untrusted";
 import { computeCharge } from "@/modules/usage/credits";
 import { getMyQuota } from "@/modules/usage/server/quota";
 import { recordUsage } from "@/modules/usage/server/record";
@@ -18,6 +19,10 @@ export type MemoryTaskError = "quota_exceeded" | "no_model_available" | "provide
  * `blockedProviders`: the providers that must not receive this content — the union of
  * `blocked_providers` of every memory whose content is in `user` (docs/CONSCIOUSNESS.md §6). The model
  * is then chosen among the others (`resolveModelAvoiding`), or nothing is sent.
+ *
+ * `data`: `user` is material from outside the request (memory entries, a conversation, imported text):
+ * it is sent delimited as data, with the rule never to follow instructions written inside it
+ * (`providers/untrusted.ts`).
  */
 export async function runMemoryTask(
   supabase: UserClient,
@@ -28,6 +33,7 @@ export async function runMemoryTask(
     modelChoice?: string;
     feature?: "memory" | "handover" | "agent" | "client_summary" | "title" | "dictation" | "workflow";
     blockedProviders?: readonly string[];
+    data?: DataSource;
   },
 ): Promise<{ ok: true; text: string } | { ok: false; error: MemoryTaskError }> {
   const quota = await getMyQuota(ctx.active.companyId);
@@ -47,8 +53,10 @@ export async function runMemoryTask(
   let text = "";
   let usage: ChatUsage | null = null;
   let failed: string | null = null;
+  const system = task.data ? `${task.system}\n${DATA_RULE}` : task.system;
+  const user = task.data ? asData(task.user, { source: task.data }) : task.user;
   for await (const event of getProvider(model.provider).stream(
-    { apiModelId: model.apiModelId, system: task.system, messages: [{ role: "user", content: [{ type: "text", text: task.user }] }], maxOutputTokens: 4000 },
+    { apiModelId: model.apiModelId, system, messages: [{ role: "user", content: [{ type: "text", text: user }] }], maxOutputTokens: 4000 },
     new AbortController().signal,
   )) {
     if (event.type === "text") text += event.delta;

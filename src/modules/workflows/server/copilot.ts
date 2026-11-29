@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import type { ActionResult } from "@/lib/errors";
 import { runMemoryTask, type MemoryTaskError } from "@/modules/memory/server/ai-tasks";
 import { getCompanyModels } from "@/modules/providers/server/models";
+import { rateLimitedResult, takeRateLimit } from "@/modules/usage/server/rate-limit";
 import { graphSchema, type WfGraph } from "../graph";
 import { NODES } from "../nodes";
 import { applyOps, compactGraph, opSchema, opsAreSensitive, type GraphOp } from "../ops";
@@ -47,7 +48,11 @@ export async function copilotAction(input: { workflowId: string; graph: unknown;
     .safeParse(input);
   if (!parsed.success) return { ok: false, error: "validation" };
   const supabase = await createClient();
-  const { data: wf } = await supabase.from("workflows").select("id").eq("id", parsed.data.workflowId).maybeSingle();
+  const [{ data: wf }, limit] = await Promise.all([
+    supabase.from("workflows").select("id").eq("id", parsed.data.workflowId).maybeSingle(),
+    takeRateLimit("copilot", { companyId: ctx.active.companyId, userId: ctx.user.id }, supabase),
+  ]);
+  if (!limit.ok) return rateLimitedResult(limit.retryAfter);
   if (!wf) return { ok: false, error: "not_found" };
 
   const [context, models] = await Promise.all([editorContext(ctx, parsed.data.workflowId), getCompanyModels(ctx.active.companyId)]);

@@ -81,6 +81,7 @@ export const CHAT_REQUEST_ERRORS = [
   "confront_unavailable",
   "confront_too_expensive",
   "images_disabled",
+  "rate_limited",
   "server_error",
 ] as const;
 export type ChatRequestError = (typeof CHAT_REQUEST_ERRORS)[number];

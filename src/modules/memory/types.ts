@@ -44,6 +44,11 @@ export type SourceProof = {
   chunkId?: string | null;
   charStart: number | null;
   charEnd: number | null;
+  /**
+   * The memory entry or document was deleted after the answer: its quote was removed with it
+   * (docs/CONSCIOUSNESS.md §4b). Title and excerpt are then empty.
+   */
+  removed?: boolean;
 };
 
 /** Context Gateway trace, saved on the answer: exactly what memory the model received (ids only). */

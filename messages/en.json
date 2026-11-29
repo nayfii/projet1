@@ -88,7 +88,9 @@
     "password_mismatch": "The two passwords are not the same.",
     "wrong_password": "Wrong current password.",
     "same_password": "Choose a password different from the current one.",
-    "conflict": "A newer version was saved elsewhere. Reload the page to see it."
+    "conflict": "A newer version was saved elsewhere. Reload the page to see it.",
+    "rate_limited": "Too many requests in a short time. Try again in a moment.",
+    "rate_limited_wait": "Too many requests in a short time. Try again in {seconds} s."
   },
   "auth": {
     "signInTitle": "Sign in",
@@ -457,7 +459,7 @@
       "models_updated": "changed the allowed AI models",
       "quota_default_updated": "changed the per-person credit limit",
       "quota_member_updated": "changed {person}'s credit limit",
-      "ai_request_blocked": "was blocked: {reason, select, quota_user {personal credit limit reached} quota_company {company credit limit reached} model_not_allowed {model not allowed} auto_disabled {Auto mode turned off} quota_video {video credit limit reached} other {company rule}}",
+      "ai_request_blocked": "was blocked: {reason, select, quota_user {personal credit limit reached} quota_company {company credit limit reached} model_not_allowed {model not allowed} auto_disabled {Auto mode turned off} quota_video {video credit limit reached} rate_limited {too many requests in a short time} other {company rule}}",
       "model_created": "added a model to the catalogue",
       "model_updated": "updated a catalogue model",
       "model_deleted": "removed a model from the catalogue",
@@ -838,7 +840,8 @@
       "hide_unavailable": "Data protection is not configured on the server: nothing was sent. Turn protection off for this message or tell your administrator.",
       "confront_unavailable": "Confront is not available for this question (it needs at least two allowed AIs, and a question everyone here can see).",
       "confront_too_expensive": "There are not enough credits left this month for a confrontation.",
-      "images_disabled": "Image creation is switched off in your company."
+      "images_disabled": "Image creation is switched off in your company.",
+      "rate_limited": "Too many requests in a short time. Try again in {seconds} s."
     },
     "removeAttachment": "Remove {name}",
     "placeholder": "Write your message…",
@@ -930,6 +933,7 @@
     "renameTitle": "Rename the conversation",
     "renameHint": "Double-click to rename",
     "earlierMessages": "{count, plural, one {Show the earlier message} other {Show earlier messages (#)}}",
+    "olderNotLoaded": "{count, plural, one {The first message of this conversation is not shown here.} other {The first # messages of this conversation are not shown here.}}",
     "renameNotSaved": "The new name was not saved: the previous one is back.",
     "changeNotSaved": "The change was not saved."
   },
@@ -1149,6 +1153,7 @@
     "citedPassage": "Cited passage",
     "formerMember": "a former member",
     "tabEntries": "Entries",
+    "listBounded": "The {shown} most recent of {total} are shown here; search and the AI use the whole memory.",
     "tabDocuments": "Documents",
     "tabSuggestions": "Suggestions",
     "newEntry": "New entry",
@@ -1255,7 +1260,9 @@
     "dated": "Date: {date}",
     "exactPassage": "Exact passage given to the AI",
     "openDocument": "Open the document at this passage",
-    "openEntry": "Open in the memory"
+    "openEntry": "Open in the memory",
+    "removedTitle": "Deleted source",
+    "removedBody": "This passage was deleted from memory after this answer: it is no longer shown, and the AI no longer uses it."
   },
   "permissions": {
     "title": "Memory permissions",
@@ -2267,7 +2274,8 @@
       "disabled": "Voice dictation is turned off in your company.",
       "forbidden": "Access denied.",
       "empty": "No speech detected.",
-      "noDevice": "No microphone was found. Plug one in, then try again."
+      "noDevice": "No microphone was found. Plug one in, then try again.",
+      "rate_limited": "Too many requests in a short time. Try again in {seconds} s."
     },
     "send": "Send now",
     "recordingTitle": "Dictating"

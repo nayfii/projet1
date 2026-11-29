@@ -9,6 +9,7 @@ import { parseChartSpec } from "@/modules/conversations/chart-spec";
 import { buildSystemPrompt } from "@/modules/conversations/system-prompt";
 import { hasTable, markdownToBlocks, tablesOf } from "@/modules/exports/blocks";
 import { getProvider } from "@/modules/providers/server/registry";
+import { asData } from "@/modules/providers/untrusted";
 import type { KnowledgePassage } from "@/modules/memory/types";
 
 /**
@@ -314,7 +315,8 @@ async function run(key: string, lang: Lang) {
     knowledge,
     tool: { name: launch.name, instructions: agent.instructions, format: outputFormatInstruction(agent.outputFormat) },
   });
-  const files = (example.files ?? []).map((f) => `<attachment name="${f.name}">\n${f.text}\n</attachment>`);
+  // As the chat sends attached files (conversations/context.ts).
+  const files = (example.files ?? []).map((f) => asData(f.text, { source: "attachment", name: f.name }));
   const text = [message, ...files].join("\n\n");
 
   let answer = "";

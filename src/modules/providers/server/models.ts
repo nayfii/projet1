@@ -18,21 +18,29 @@ export type CompanyModels = {
   configured: Set<ProviderId>;
 };
 
-/** The company's settings with the user's session (RLS); the catalogue and its prices from the server. */
-export async function getCompanyModels(companyId: string, client?: Awaited<ReturnType<typeof createClient>>): Promise<CompanyModels> {
-  // `client`: a workflow running on its own (no signed-in session) reads with our server's rights.
-  const supabase = client ?? (await createClient());
-  const [catalogRows, allowedRes, settingsRes] = await Promise.all([
-    readCatalog(),
-    supabase.from("company_allowed_models").select("model_id").eq("company_id", companyId),
-    supabase.from("company_ai_settings").select("auto_enabled, default_model_id").eq("company_id", companyId).maybeSingle(),
-  ]);
+/** The company's two rows of model rules, when the caller read them itself (a workflow run, `run-data.ts`). */
+export type CompanyModelRows = { allowedIds: readonly string[]; settings: { auto_enabled: boolean; default_model_id: string | null } | null };
+
+/**
+ * The company's settings with the user's session (RLS); the catalogue and its prices from the server.
+ * `rows`: a workflow running on its own (no signed-in session) passes the rows its data door read for its
+ * company — no database client written for a session ever receives our server's key.
+ */
+export async function getCompanyModels(companyId: string, rows?: CompanyModelRows): Promise<CompanyModels> {
+  const read = async (): Promise<CompanyModelRows> => {
+    const supabase = await createClient();
+    const [allowedRes, settingsRes] = await Promise.all([
+      supabase.from("company_allowed_models").select("model_id").eq("company_id", companyId),
+      supabase.from("company_ai_settings").select("auto_enabled, default_model_id").eq("company_id", companyId).maybeSingle(),
+    ]);
+    return { allowedIds: (allowedRes.data ?? []).map((r) => r.model_id), settings: settingsRes.data ?? null };
+  };
+  const [catalogRows, own] = await Promise.all([readCatalog(), rows ?? read()]);
   const catalog = catalogRows.filter((r) => r.is_enabled && r.kind === "chat").map(toCatalogModel);
-  const allowedIds = new Set((allowedRes.data ?? []).map((r) => r.model_id));
+  const allowedIds = new Set(own.allowedIds);
   const allowed = catalog.filter((m) => allowedIds.has(m.id));
-  const autoEnabled = settingsRes.data?.auto_enabled ?? true;
-  const defaultModelId =
-    settingsRes.data?.default_model_id && allowedIds.has(settingsRes.data.default_model_id) ? settingsRes.data.default_model_id : null;
+  const autoEnabled = own.settings?.auto_enabled ?? true;
+  const defaultModelId = own.settings?.default_model_id && allowedIds.has(own.settings.default_model_id) ? own.settings.default_model_id : null;
   return { catalog, allowed, autoEnabled, defaultModelId, configured: configuredProviders() };
 }
 

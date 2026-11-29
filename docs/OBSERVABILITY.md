@@ -35,6 +35,8 @@ cannot call it. Nobody signed in can read `platform_heartbeats`; only our server
 | `workflow.run_finished` | info / warn (failed) | run, workflow, status, mode, trigger, code, ms |
 | `webhook.refused` | warn | workflow, code |
 | `integration.call` | info / warn | provider, capability, kind, outcome, ms |
+| `rate_limit.refused` | info | bucket, user (the first refusal of a window; also in the company's activity log as a blocked request) |
+| `rate_limit.unavailable` | warn | bucket, code (the counter could not be read; the request went on) |
 | `health.database_down` | error | ms |
 
 These come in addition to the older error lines (database insert failures with their codes, sign-in

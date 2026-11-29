@@ -237,7 +237,7 @@ function EditorInner({ workflow, context, canEdit }: { workflow: EditorWorkflow;
       const result = await runAction(() => runWorkflowAction({ id: workflow.id, mode, data: testInput }));
       if (!result) return;
       if (!result.ok) {
-        toast.error(tErrors(result.error));
+        toast.error(result.error === "rate_limited" ? tErrors("rate_limited_wait", { seconds: Number(result.fields?.retryAfter) || 1 }) : tErrors(result.error));
         return;
       }
       const first = await getRunAction({ runId: result.data!.runId }).catch(() => null);

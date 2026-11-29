@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { GeistMono } from "geist/font/mono";
 import "@fontsource-variable/inter/opsz.css";
 import { NextIntlClientProvider } from "next-intl";
@@ -9,6 +9,7 @@ import { MotionProvider } from "@/components/motion/motion-provider";
 import { Toaster } from "@/components/ui/toaster";
 import { AmbientBackground } from "@/components/shell/ambient-background";
 import { AppearanceProvider } from "@/components/appearance/appearance-provider";
+import { BrowserConfig } from "@/components/runtime/browser-config";
 import { paletteStyles } from "@/lib/ambient/css";
 import {
   AMBIENT_COOKIE,
@@ -77,6 +78,8 @@ export async function generateViewport(): Promise<Viewport> {
 export default async function RootLayout({ children }: LayoutProps<"/">) {
   const locale = await getLocale();
   const initial = await appearance();
+  // The response's script nonce (src/proxy.ts, src/lib/csp.ts): the only inline script of the page carries it.
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   const { theme, ambient, motion, sidebar, glassTone, sidebarWidth: width } = initial;
   return (
     // data-scheme is corrected before the first paint by SCHEME_SCRIPT when following the device.
@@ -93,10 +96,11 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       suppressHydrationWarning
     >
       <head>
-        <script dangerouslySetInnerHTML={{ __html: SCHEME_SCRIPT }} />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: SCHEME_SCRIPT }} />
         <style dangerouslySetInnerHTML={{ __html: paletteStyles() }} />
       </head>
       <body className="min-h-full font-sans">
+        <BrowserConfig />
         <AmbientBackground />
         <NextIntlClientProvider>
           <AppearanceProvider initial={initial}>

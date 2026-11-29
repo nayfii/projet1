@@ -3,40 +3,9 @@ import createNextIntlPlugin from "next-intl/plugin";
 
 const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 
-// Content Security Policy: our own scripts, and network access only to our site and our Supabase
-// project (database, storage, real time). Images, sound and video from elsewhere are refused, so a
-// planted instruction cannot make a page send data to an outside server.
-const supabaseOrigin = process.env.NEXT_PUBLIC_SUPABASE_URL ? new URL(process.env.NEXT_PUBLIC_SUPABASE_URL).origin : "";
-// The knowledge import's tutorial video (IMPORT_TUTORIAL_VIDEO_URL): only its own host is let in.
-const tutorialVideo = (() => {
-  try {
-    const url = new URL(process.env.IMPORT_TUTORIAL_VIDEO_URL ?? "");
-    if (url.protocol !== "https:") return { media: "", frame: "" };
-    if (/(^|\.)(youtube\.com|youtu\.be)$/.test(url.hostname)) return { media: "", frame: " https://www.youtube-nocookie.com" };
-    if (/(^|\.)vimeo\.com$/.test(url.hostname)) return { media: "", frame: " https://player.vimeo.com" };
-    return { media: ` ${url.origin}`, frame: "" };
-  } catch {
-    return { media: "", frame: "" };
-  }
-})();
-const contentSecurityPolicy = [
-  "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === "production" ? "" : " 'unsafe-eval'"}`,
-  "style-src 'self' 'unsafe-inline'",
-  `img-src 'self' data: blob: ${supabaseOrigin}`,
-  "font-src 'self' data:",
-  `connect-src 'self' ${supabaseOrigin} ${supabaseOrigin.replace(/^http/, "ws")}`,
-  `media-src 'self' blob: ${supabaseOrigin}${tutorialVideo.media}`,
-  `frame-src 'self' blob: data:${tutorialVideo.frame}`,
-  "worker-src 'self' blob:",
-  "object-src 'none'",
-  "base-uri 'self'",
-  "form-action 'self'",
-  "frame-ancestors 'none'",
-].join("; ");
-
+// Content Security Policy: sent by the proxy with a nonce made for each response (src/lib/csp.ts,
+// src/proxy.ts), so that no inline script runs unless our server wrote it.
 const securityHeaders = [
-  { key: "Content-Security-Policy", value: contentSecurityPolicy },
   { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
   { key: "X-Frame-Options", value: "DENY" },
   { key: "X-Content-Type-Options", value: "nosniff" },
