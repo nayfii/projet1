@@ -15,6 +15,9 @@ test.describe.configure({ mode: "serial" });
 
 let context: BrowserContext;
 let page: Page;
+/** The test apps could be connected (the server under test has INTEGRATIONS_ENCRYPTION_KEY). */
+let connected = false;
+const NO_KEY = "INTEGRATIONS_ENCRYPTION_KEY is not set on the server under test: the test apps cannot be connected.";
 
 test.beforeAll(async ({ browser }: { browser: Browser }) => {
   context = await browser.newContext({ locale: "fr-FR" });
@@ -58,7 +61,7 @@ test("the catalogue: categories, permissions in plain words, honest statuses, an
   const test_ = main.getByTestId("provider-simulated");
   await expect(main.getByTestId("test-plugins")).toContainText("Mode test (jamais visible par les clients)");
   if (!(await test_.getByText("Prêt à connecter").isVisible())) {
-    test.skip(true, "INTEGRATIONS_ENCRYPTION_KEY is not set on the server under test: the test apps cannot be connected.");
+    test.skip(true, NO_KEY);
   }
   await shot(page, "72-plugins-catalogue");
   await test_.getByRole("button", { name: "Connecter", exact: true }).click();
@@ -69,9 +72,11 @@ test("the catalogue: categories, permissions in plain words, honest statuses, an
   await expect(test_).toHaveAttribute("data-state", "connected");
   await expect(test_.getByTestId("connections")).toContainText("test@cendr.local");
   await expect(test_.getByTestId("connections")).toContainText("pas encore utilisé");
+  connected = true;
 });
 
 test("the chat reads a connected app: what was read is cited and can be opened", async () => {
+  test.skip(!connected, NO_KEY);
   await page.goto("/chat");
   await send("Résume mes derniers e-mails [[plugin]]");
   const answer = answers().last();
@@ -91,6 +96,7 @@ test("the chat reads a connected app: what was read is cited and can be opened",
 });
 
 test("a write is only proposed: nothing is sent until the person confirms the card", async () => {
+  test.skip(!connected, NO_KEY);
   await send('Publie le point d\'étape sur le canal [[plugin:sim_chat.post {"channel":"C-general","text":"Point d\'étape : maquettes prêtes lundi"}]]');
   const answer = answers().last();
   const card = answer.getByTestId("app-action");
@@ -120,6 +126,7 @@ test("a write is only proposed: nothing is sent until the person confirms the ca
 });
 
 test("a plugin the Owner switches off is no longer offered to the AI; the card shows the last synchronisation", async () => {
+  test.skip(!connected, NO_KEY);
   await page.goto("/integrations");
   const card = page.getByRole("main").getByTestId("provider-simulated");
   await expect(card.getByTestId("connections")).toContainText("dernière synchronisation");
