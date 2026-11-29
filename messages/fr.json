@@ -3698,22 +3698,22 @@
     "provider": {
       "google": {
         "body": "Gmail, Agenda, Drive (y compris Docs et Sheets).",
-        "tagline": "Lire vos e-mails, votre agenda et vos fichiers Drive, Docs et Sheets ; envoyer des e-mails depuis vos workflows.",
+        "tagline": "Lire vos e-mails, votre agenda et vos fichiers Drive, Docs et Sheets dans le chat et vos workflows ; envoyer des e-mails après votre confirmation.",
         "limits": "Gmail et Drive sont des permissions « restreintes » chez Google : l'application Cendr doit passer la vérification de sécurité de Google avant d'être ouverte à tous. Les Docs et Sheets sont lus en texte (mise en forme non conservée) ; Cendr ne les modifie pas."
       },
       "microsoft": {
         "body": "Outlook (e-mails et agenda), OneDrive et SharePoint (fichiers Word, Excel, PowerPoint), Teams.",
-        "tagline": "Outlook, agenda, OneDrive et SharePoint, Teams : lire vos e-mails et fichiers, publier dans un canal.",
+        "tagline": "Outlook, agenda, OneDrive et SharePoint, Teams : lire vos e-mails et fichiers dans le chat, publier dans un canal après votre confirmation.",
         "limits": "Publier dans Teams demande souvent l'accord d'un administrateur Microsoft 365. Les fichiers PowerPoint ne sont pas lus en texte ; Word, Excel, PDF et texte le sont. Microsoft ne permet pas d'annuler un accès à distance : Cendr efface ses clés, et la personne peut retirer Cendr de son compte Microsoft."
       },
       "slack": {
         "body": "Lire les canaux publics où Cendr est invité, y publier des messages.",
-        "tagline": "Lire les canaux publics où Cendr est invité et y publier des messages depuis vos workflows.",
+        "tagline": "Lire les canaux publics où Cendr est invité et y publier des messages, depuis le chat (après votre confirmation) et vos workflows.",
         "limits": "Cendr ne lit que les canaux publics où son application a été ajoutée. Pas de messages privés."
       },
       "notion": {
         "body": "Rechercher et lire des pages, en créer.",
-        "tagline": "Retrouver et lire vos pages pour nourrir la Conscience, en créer depuis vos workflows.",
+        "tagline": "Retrouver et lire vos pages dans le chat et pour nourrir la Conscience ; en créer après votre confirmation.",
         "limits": "Cendr n'accède qu'aux pages que vous lui partagez au moment de la connexion (ou plus tard dans Notion). Le texte est lu sans les bases de données imbriquées."
       },
       "canva": {

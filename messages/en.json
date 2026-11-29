@@ -3698,22 +3698,22 @@
     "provider": {
       "google": {
         "body": "Gmail, Calendar, Drive (Docs and Sheets included).",
-        "tagline": "Read your e-mails, calendar and Drive, Docs and Sheets files; send e-mails from your workflows.",
+        "tagline": "Read your e-mails, calendar and Drive, Docs and Sheets files in the chat and your workflows; send e-mails after your confirmation.",
         "limits": "Gmail and Drive are \"restricted\" permissions at Google: the Cendr app must pass Google's security verification before it is open to everyone. Docs and Sheets are read as text (formatting not kept); Cendr does not edit them."
       },
       "microsoft": {
         "body": "Outlook (mail and calendar), OneDrive and SharePoint (Word, Excel, PowerPoint files), Teams.",
-        "tagline": "Outlook, calendar, OneDrive and SharePoint, Teams: read your e-mails and files, post in a channel.",
+        "tagline": "Outlook, calendar, OneDrive and SharePoint, Teams: read your e-mails and files in the chat, post in a channel after your confirmation.",
         "limits": "Posting in Teams often needs a Microsoft 365 administrator's consent. PowerPoint files are not read as text; Word, Excel, PDF and text are. Microsoft offers no remote revocation for one app: Cendr deletes its keys, and the person can remove Cendr from their Microsoft account."
       },
       "slack": {
         "body": "Read the public channels Cendr is invited to, post messages there.",
-        "tagline": "Read the public channels Cendr is invited to and post messages there from your workflows.",
+        "tagline": "Read the public channels Cendr was invited to and post messages there, from the chat (after your confirmation) and your workflows.",
         "limits": "Cendr only reads public channels its app was added to. No private messages."
       },
       "notion": {
         "body": "Search and read pages, create pages.",
-        "tagline": "Find and read your pages to feed Consciousness, create pages from your workflows.",
+        "tagline": "Find and read your pages in the chat and to feed Consciousness; create pages after your confirmation.",
         "limits": "Cendr only reaches the pages you share with it when connecting (or later in Notion). Text is read without nested databases."
       },
       "canva": {
