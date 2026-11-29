@@ -949,7 +949,38 @@
     "olderNotLoaded": "{count, plural, one {The first message of this conversation is not shown here.} other {The first # messages of this conversation are not shown here.}}",
     "renameNotSaved": "The new name was not saved: the previous one is back.",
     "changeNotSaved": "The change was not saved.",
-    "fallbackNote": "{from} was unavailable: answered by {to}."
+    "fallbackNote": "{from} was unavailable: answered by {to}.",
+    "blocks": {
+      "close": "Close",
+      "diagram": {
+        "label": "Diagram ({kind})",
+        "labelTitled": "Diagram ({kind}): {title}",
+        "drawing": "Preparing the diagram…",
+        "showCode": "View code",
+        "showDiagram": "View diagram",
+        "enlarge": "Enlarge",
+        "download": "Download (SVG)",
+        "kind": {
+          "flowchart": "Flowchart",
+          "sequence": "Sequence diagram",
+          "mindmap": "Mind map",
+          "gantt": "Gantt chart",
+          "timeline": "Timeline",
+          "class": "Class diagram",
+          "state": "State diagram",
+          "er": "Data model",
+          "journey": "Journey",
+          "pie": "Pie chart",
+          "quadrant": "Matrix",
+          "git": "Git history",
+          "chart": "Chart",
+          "other": "Diagram"
+        }
+      },
+      "formula": {
+        "drawing": "Preparing the formula…"
+      }
+    }
   },
   "quota": {
     "warningUser": "You have used {percent}% of your AI credits this month.",

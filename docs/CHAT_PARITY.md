@@ -30,7 +30,7 @@ interface is reused (CLAUDE.md §13).
 
 ## Summary
 
-48 capabilities compared: **14 Done** (2 of them blocked by keys or credit), **11 Partial**, **23 Missing** (after steps 14.1, 14.2 and 16.1, 2026-11-29; 11 / 13 / 24 when written).
+48 capabilities compared: **17 Done** (2 of them blocked by keys or credit), **11 Partial**, **20 Missing** (after steps 14.1, 14.2, 16.1 and 15.1, 2026-11-29; 11 / 13 / 24 when written).
 Already at parity: answers in Markdown with tables and code, documents in the right panel with versions and
 downloads, ready-to-send cards, image analysis, file text analysis, dictation, downloads in PDF / Word / Excel / CSV,
 creating a reusable tool from a conversation, custom assistants and project spaces; image creation and web search are
@@ -58,10 +58,10 @@ Sources are numbered `[O…]` OpenAI (ChatGPT), `[A…]` Anthropic (Claude), `[G
 | # | Capability | Reference (source) | State in Cendr (proof) | How Cendr does it natively, provider-independent | P | M | Dependency / blocker |
 |---|---|---|---|---|---|---|---|
 | CP-05 | Markdown, tables, code blocks with copy | Code blocks [O2]; all products | **Done**: `conversations/ui/markdown.tsx` (raw HTML never rendered; images in answers never loaded) | — | — | — | — |
-| CP-06 | Syntax highlighting in code | Code blocks [O2] | **Missing**: `CodeBlock` is a plain `<pre>` | highlight.js core + ~15 common languages (BSD-3-Clause), loaded on demand, applied once the block is closed · no server cost | P1 | 15 | — |
-| CP-07 | Math formulas | LaTeX rendering [A8]; `\( \)` and `\[ \]` delimiters [O12] | **Missing**: `$$…$$` shows as raw text | remark-math + rehype-katex + KaTeX (all MIT), loaded only for an answer holding `$$`, `\(` or `\[`; single `$` off so amounts ("15 $") never turn into math; MathML output for screen readers · no server cost | P1 | 15 | — |
+| CP-06 | Syntax highlighting in code | Code blocks [O2] | **Done** (15.1, 2026-11-29): `CodeBlock` (`conversations/ui/blocks/code-block.tsx`) highlights a closed block that names its language, after the answer's end, in idle time, with highlight.js 11.12.0 (core + 25 languages, `ui/blocks/highlight.ts`, colours `--code-*` in `appearance.css`, `highlight.css`) loaded on demand (37 KB gzip); u:answer-render; e:answer-blocks | highlight.js core + ~15 common languages (BSD-3-Clause), loaded on demand, applied once the block is closed · no server cost | P1 | 15 | — |
+| CP-07 | Math formulas | LaTeX rendering [A8]; `\( \)` and `\[ \]` delimiters [O12] | **Done** (15.1, 2026-11-29): `conversations/blocks/math.ts` (formulas outside code; `\(…\)`, `\[…\]` and lone `$$` lines normalised; a single `$` never maths), `ui/blocks/math-view.tsx` (remark-math 6.0.0 + KaTeX 0.16.47, `trust: false`, MathML; loaded when an answer holds `$$`, `\(` or `\[`; ```` ```math ```` too), exports as LaTeX in code; u:answer-render; e:answer-blocks. rehype-katex not used: KaTeX is called per formula and memoised by its text | remark-math + rehype-katex + KaTeX (all MIT), loaded only for an answer holding `$$`, `\(` or `\[`; single `$` off so amounts ("15 $") never turn into math; MathML output for screen readers · no server cost | P1 | 15 | — |
 | CP-08 | Charts in answers | Interactive bar, line, pie, scatter charts [O3]; charts inside answers [A2]; charts from data [L2] | **Partial**: line and bar, ≤ 3 series, with a data table (`conversations/chart-spec.ts`, `conversations/ui/chart.tsx`, CHAT-20) | Same SVG renderer extended: area, stacked bar, scatter, donut ≤ 5 parts; check the chart against the answer's table (CHAT-20 gap); colours from `--chart-*` tokens. No library · no server cost | P2 | 15 | — |
-| CP-09 | Diagrams and schemas: flowcharts, sequence diagrams, mind maps, org charts, Gantt, timelines | "Diagrams and flowcharts" [A1]; diagrams inside answers [A2] | **Missing** | ` ```mermaid ` blocks drawn by Mermaid (MIT; it bundles DOMPurify, Apache-2.0 / MPL-2.0 dual — used under Apache-2.0), loaded on demand, `securityLevel: "strict"`; an org chart is a top-down flowchart; large diagrams open in the right panel; SVG / PNG download made in the browser · no server cost | P0 | 15 | — |
+| CP-09 | Diagrams and schemas: flowcharts, sequence diagrams, mind maps, org charts, Gantt, timelines | "Diagrams and flowcharts" [A1]; diagrams inside answers [A2] | **Done** (15.1, 2026-11-29): registry entry `mermaid` (`conversations/blocks/diagram.ts`: known diagram types, ≤ 20,000 characters, directives and front-matter settings removed), view `ui/blocks/diagram-view.tsx` + `ui/blocks/mermaid.ts` (Mermaid 11.17.2, strict, colours from the theme's tokens, drawn again on a theme change, SVG kept per text and colours, name for screen readers, "Voir le code", "Agrandir", SVG download); a diagram Mermaid refuses stays code; u:answer-render; e:answer-blocks, csp. Not done: PNG download, "Ouvrir à droite" | ` ```mermaid ` blocks drawn by Mermaid (MIT; it bundles DOMPurify, Apache-2.0 / MPL-2.0 dual — used under Apache-2.0), loaded on demand, `securityLevel: "strict"`; an org chart is a top-down flowchart; large diagrams open in the right panel; SVG / PNG download made in the browser · no server cost | P0 | 15 | — |
 | CP-10 | A custom interactive visual made for one question | Interactive visuals in the chat [A2]; dynamic view [G9] | **Missing** | Small ` ```html ` blocks shown inline in the same sandboxed frame as CP-20 (height through the frame's message bridge); native components (CP-11 to CP-16) preferred whenever one fits · no server cost | P2 | 15 | after CP-20 |
 
 ### C. Interactive components (Mission 15)
@@ -284,6 +284,28 @@ FEATURE_MATRIX, ARCHITECTURE §A3 (artifact engine row), SECURITY.md (new data f
 ### Mission 15 — Interactive response engine
 
 **15.1 — Diagrams, formulas and code highlighting, on demand** · CP-09, CP-07, CP-06 · P0 / P1
+- *State*: **done 2026-11-29**. Registry entries `mermaid` (`blocks/diagram.ts`) and `math` (`blocks/math.ts`), both
+  drawn once closed (`fenceClosed` now also closes a `$$` block); lazy views with a shimmer that reserves the block's
+  height (`lazyBlock(…, { placeholder })`, `BlockPlaceholder`); `ui/blocks/idle.ts` (`whenIdle`, a small memo).
+  **Diagrams**: Mermaid 11.17.2 (`ui/blocks/mermaid.ts`): imported on the first diagram, one at a time, `securityLevel:
+  "strict"`, `secure` locking the security level, theme, styles, fonts, layout and limits; theme `base` with the
+  colours of `--card`, `--foreground`, `--border`, `--muted*`, `--accent`, `--chart-1..3` read through a canvas (any
+  CSS colour → hex), redrawn on a change of `data-scheme` / `data-theme` / `data-ambient` / `data-glass-tone`
+  (the previous drawing stays until the new one is ready); drawn after the answer's end, in idle time; SVG kept per
+  (text, colours); Mermaid's own name replaced by ours ("Diagramme (Logigramme) : …"); a diagram Mermaid refuses
+  stays code and Mermaid leaves nothing in the page. **Formulas**: remark-math 6.0.0 and KaTeX 0.16.47 in one lazy
+  chunk loaded when an answer holds `$$`, `\(` or `\[`; `normaliseMath` gives remark-math one form outside code
+  (`singleDollarTextMath: false`); KaTeX `trust: false`, `throwOnError: false`, `maxSize`, `maxExpand`,
+  `htmlAndMathml`, memoised by text. **Code**: highlight.js 11.12.0 (core + 25 languages) on closed blocks that name
+  their language, after the answer's end, in idle time. Rules: `DIAGRAM_RULES` in the cached system prompt (+3 lines,
+  522 characters ≈ +150 tokens). Exports: a diagram as its source, a formula as its LaTeX in code (`mathAsCode`).
+  Simulated provider: `[[diagram]]`, `[[diagrams]]` (sequence, mind map, org chart, Gantt), `[[diagram-invalid]]`,
+  `[[math]]`, `[[code]]`. **Bundle** (KB = 1,024 B, gzip 6): chat first load 468.6 → 470.2 KB (+1.6), shared chunk
+  227.6 KB unchanged; on demand: Mermaid's core 157 KB + each diagram type's chunk, KaTeX 78 KB + 4 KB CSS (fonts
+  as needed), highlight.js 37 KB. remark-gfm stays in `markdown.tsx` only: imported from the maths chunk too, it was
+  split out of the Markdown chunk (+19 KB raw, measured). Tests: u:answer-render (13), blocks; e:answer-blocks (6),
+  csp (+1: every block on screen, nothing refused). Not done: PNG download, "Ouvrir à droite" (CP-09); timings to
+  re-measure on a quiet machine.
 - *Extends*: the registry of 14.1 with ` ```mermaid ` (Mermaid, `securityLevel: "strict"`, `startOnLoad: false`,
   diagram text size capped, configuration directives limited to the theme, colours from the theme tokens and drawn
   again when the theme changes, "Voir le code", zoom, SVG / PNG download, "Ouvrir à droite"); a Markdown variant with

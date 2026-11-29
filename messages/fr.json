@@ -949,7 +949,38 @@
     "olderNotLoaded": "{count, plural, one {Le premier message de cette conversation n'est pas affiché ici.} other {Les # premiers messages de cette conversation ne sont pas affichés ici.}}",
     "renameNotSaved": "Le nouveau nom n'a pas été enregistré : l'ancien est revenu.",
     "changeNotSaved": "Le changement n'a pas été enregistré.",
-    "fallbackNote": "{from} indisponible : réponse par {to}."
+    "fallbackNote": "{from} indisponible : réponse par {to}.",
+    "blocks": {
+      "close": "Fermer",
+      "diagram": {
+        "label": "Diagramme ({kind})",
+        "labelTitled": "Diagramme ({kind}) : {title}",
+        "drawing": "Diagramme en préparation…",
+        "showCode": "Voir le code",
+        "showDiagram": "Voir le diagramme",
+        "enlarge": "Agrandir",
+        "download": "Télécharger (SVG)",
+        "kind": {
+          "flowchart": "Logigramme",
+          "sequence": "Diagramme de séquence",
+          "mindmap": "Carte mentale",
+          "gantt": "Diagramme de Gantt",
+          "timeline": "Frise chronologique",
+          "class": "Diagramme de classes",
+          "state": "Diagramme d'états",
+          "er": "Modèle de données",
+          "journey": "Parcours",
+          "pie": "Camembert",
+          "quadrant": "Matrice",
+          "git": "Historique Git",
+          "chart": "Graphique",
+          "other": "Schéma"
+        }
+      },
+      "formula": {
+        "drawing": "Formule en préparation…"
+      }
+    }
   },
   "quota": {
     "warningUser": "Vous avez utilisé {percent} % de vos crédits IA ce mois-ci.",

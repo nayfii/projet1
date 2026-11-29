@@ -1,11 +1,13 @@
 import { ARTIFACT_KINDS, readArtifact, type ArtifactKind } from "@/modules/artifacts/parse";
 import { parseChartSpec, type ChartSpec } from "../chart-spec";
+import { readDiagram, type Diagram } from "./diagram";
+import { readFormula } from "./math";
 import { readResult, resultForModel, RESULT_LANGUAGE, type BlockResult } from "./result";
 
 /**
  * Answer blocks (docs/CHAT_PARITY.md CP-01): the fenced blocks of a message that Cendr reads as something other
  * than code — a chart, an artifact card, a ready-to-send card, a Motion Design composition, a Video Editor plan,
- * and a block's result posted by a person (`result.ts`, 14.2). ONE registry, read by the chat's Markdown
+ * a diagram and a display formula (15.1), and a block's result posted by a person (`result.ts`, 14.2). ONE registry, read by the chat's Markdown
  * (`ui/blocks/answer-block.tsx`), the exports (`exports/blocks.ts`) and the message parts (`conversations/parts.ts`).
  * A new kind of block is one entry here (its fence languages, its validator, its export form) and one view in
  * `ui/blocks/answer-block.tsx`.
@@ -27,6 +29,10 @@ export type BlockData = {
   hyperframes: { text: string };
   /** A JSON object; the full plan is checked by its view (zod, loaded on demand). */
   editplan: { text: string };
+  /** A Mermaid diagram (15.1): its text without configuration, its kind and title; Mermaid's own parse runs in the view. */
+  mermaid: Diagram;
+  /** A display formula (15.1): ```math, and `$$` blocks once the maths renderer reads the answer. */
+  math: { tex: string };
   /** What a person did with an interactive block (a quiz's score…), posted as their message. */
   result: BlockResult;
 };
@@ -100,6 +106,21 @@ const ENTRIES: { [K in BlockId]: Entry<K> } = {
     read: (text) => (isJsonObject(text) ? { text } : null),
     whileWriting: "code",
     exported: asCode,
+  },
+  mermaid: {
+    languages: ["mermaid"],
+    read: (text) => readDiagram(text),
+    // Drawn from its whole text, once the answer is written (heavy: in idle time, `ui/blocks/diagram-view.tsx`).
+    whileWriting: "code",
+    // A diagram exports as its source (Word and PDF draw no diagram).
+    exported: (diagram) => ({ as: "code", text: diagram.text }),
+  },
+  math: {
+    languages: ["math"],
+    read: (text) => readFormula(text),
+    whileWriting: "code",
+    // A formula exports as its LaTeX.
+    exported: ({ tex }) => ({ as: "code", text: tex }),
   },
   result: {
     languages: [RESULT_LANGUAGE],

@@ -175,6 +175,19 @@ test("an app written by the AI runs in its sandbox: no cookie, storage, request,
   await page.evaluate(() => ((window as unknown as { __csp?: string[] }).__csp = []));
 });
 
+test("diagrams (Mermaid, strict), formulas (KaTeX) and highlighted code in an answer: drawn, nothing refused", async () => {
+  await page.getByRole("textbox", { name: "Écrivez votre message…" }).fill("Schémas, formules et code [[diagram]] [[diagrams]] [[math]] [[code]]");
+  await page.getByRole("button", { name: "Envoyer" }).click();
+  const answer = page.getByRole("main").locator("article").last();
+  await expect(answer.getByRole("img", { name: /Processus de commande/ })).toBeVisible({ timeout: 30_000 });
+  for (const kind of ["Diagramme de séquence", "Carte mentale", "Diagramme de Gantt"]) await expect(answer.getByRole("img", { name: new RegExp(kind) })).toBeVisible();
+  await expect(answer.locator(".katex-display").first()).toBeVisible();
+  await expect(answer.locator("code.hljs .hljs-keyword").first()).toBeVisible();
+  // Drawn without eval and without a script of their own: the page's policy refused nothing.
+  expect(await page.evaluate(() => document.querySelectorAll("main svg script, main [onclick], main [onerror]").length)).toBe(0);
+  expect(await refusals(page)).toEqual([]);
+});
+
 test("the workflow editor (canvas, copilot, test run): nothing refused", async () => {
   await page.goto("/workflows");
   await page.getByTestId("template-meeting_minutes").click();

@@ -161,6 +161,14 @@ export function createFakeProvider(id: ProviderId): ChatProvider {
         ...(text.includes("[[sheet]]") ? ["", ...SAMPLE_SHEET] : []),
         // "[[app]]": a small HTML app (an artifact run in its sandboxed frame), with what the frame must refuse.
         ...(text.includes("[[app]]") ? ["", ...SAMPLE_APP] : []),
+        // Diagrams, formulas and code (CHAT_PARITY 15.1): "[[diagram]]" one flowchart, "[[diagrams]]" one of each kind
+        // (sequence, mind map, org chart, Gantt), "[[diagram-invalid]]" one Mermaid refuses, "[[math]]" formulas next to
+        // amounts in dollars, "[[code]]" code blocks naming their language.
+        ...(text.includes("[[diagram]]") ? ["", ...SAMPLE_FLOWCHART] : []),
+        ...(text.includes("[[diagrams]]") ? ["", ...SAMPLE_DIAGRAMS] : []),
+        ...(text.includes("[[diagram-invalid]]") ? ["", "```mermaid", "flowchart TD", "  A[Début] --> --> ((", "```"] : []),
+        ...(text.includes("[[math]]") ? ["", ...SAMPLE_MATH] : []),
+        ...(text.includes("[[code]]") ? ["", ...SAMPLE_CODE] : []),
         // Tools that ask for a table or a chart get sample ones, so exports and charts can be tested.
         ...(tool && /Present the result as a Markdown table/.test(request.system) ? ["", ...SAMPLE_TABLE] : []),
         ...(/```chart|language is `chart`/.test(request.system) ? ["", ...SAMPLE_CHART] : []),
@@ -510,6 +518,93 @@ const SAMPLE_APP = [
   "</body>",
   "</html>",
   "````",
+];
+
+const SAMPLE_FLOWCHART = [
+  "[TEST] Voici le processus.",
+  "",
+  "```mermaid",
+  "flowchart LR",
+  "  accTitle: Processus de commande",
+  "  A[Commande reçue] --> B{Stock disponible ?}",
+  "  B -- Oui --> C[Expédition]",
+  "  B -- Non --> D[Commande fournisseur]",
+  "  D --> C",
+  "```",
+];
+
+const SAMPLE_DIAGRAMS = [
+  "[TEST] Échanges :",
+  "",
+  "```mermaid",
+  "sequenceDiagram",
+  "  participant Client",
+  "  participant Équipe",
+  "  Client->>Équipe: Demande de devis",
+  "  Équipe-->>Client: Devis sous 48 h",
+  "```",
+  "",
+  "[TEST] Idées :",
+  "",
+  "```mermaid",
+  "mindmap",
+  "  root((Lancement))",
+  "    Communication",
+  "      Réseaux sociaux",
+  "    Ventes",
+  "      Salons",
+  "```",
+  "",
+  "[TEST] Organigramme :",
+  "",
+  "```mermaid",
+  "flowchart TD",
+  "  accTitle: Organigramme",
+  "  D[Direction] --> V[Ventes]",
+  "  D --> F[Finance]",
+  "  V --> O[Olivier]",
+  "  F --> N[Nathalie]",
+  "```",
+  "",
+  "[TEST] Planning :",
+  "",
+  "```mermaid",
+  "gantt",
+  "  title Planning du lancement",
+  "  dateFormat YYYY-MM-DD",
+  "  section Préparation",
+  "    Cadrage :a1, 2026-12-01, 5d",
+  "    Maquettes :after a1, 7d",
+  "  section Lancement",
+  "    Annonce :2026-12-15, 2d",
+  "```",
+];
+
+const SAMPLE_MATH = [
+  "[TEST] La marge se calcule ainsi : \\( m = \\frac{p - c}{p} \\), soit 25 % ici.",
+  "",
+  "$$",
+  "\\text{TTC} = \\text{HT} \\times (1 + t)",
+  "$$",
+  "",
+  "\\[ \\sum_{i=1}^{n} x_i = 42 \\]",
+  "",
+  "[TEST] Le prix passe de 15 $ à 20 $ (et 3 $ de frais).",
+];
+
+const SAMPLE_CODE = [
+  "[TEST] En TypeScript :",
+  "",
+  "```ts",
+  "export function total(lines: { qty: number; price: number }[]): number {",
+  "  // Somme des lignes",
+  '  return lines.reduce((sum, l) => sum + l.qty * l.price, 0);',
+  "}",
+  "```",
+  "",
+  "```sql",
+  "select client, sum(amount) as total from invoices group by client;",
+  "```",
 ];
 
 const SAMPLE_SHEET = [
