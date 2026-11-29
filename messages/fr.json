@@ -2095,7 +2095,8 @@
     "sheet": "Tableau {number}",
     "noTable": "Aucun tableau à exporter dans cette réponse.",
     "failed": "Le fichier n'a pas pu être préparé. Réessayez dans un instant.",
-    "notDownloaded": "Le fichier n'a pas été téléchargé."
+    "notDownloaded": "Le fichier n'a pas été téléchargé.",
+    "tooMany": "Beaucoup de fichiers demandés d'un coup : réessayez dans une minute."
   },
   "render": {
     "previewLabel": "Aperçu de l'animation",
@@ -3147,7 +3148,8 @@
       "xlsx": "Excel (.xlsx)",
       "csv": "CSV",
       "code": "Fichier de code",
-      "html": "Page HTML (.html)"
+      "html": "Page HTML (.html)",
+      "pptx": "PowerPoint (.pptx)"
     },
     "close": "Fermer l'espace de travail",
     "updating": "L'IA écrit une nouvelle version…",
@@ -3177,7 +3179,43 @@
     },
     "frameTitle": "Aperçu : {title}",
     "htmlTooLarge": "Trop grande pour l'aperçu : téléchargez-la pour l'ouvrir.",
-    "htmlIsolated": "Exécutée à part : sans accès à internet ni au reste de Cendr."
+    "htmlIsolated": "Exécutée à part : sans accès à internet ni au reste de Cendr.",
+    "editPassage": "Modifier ce passage",
+    "passageAsk": "Que faut-il changer dans ce passage ?",
+    "passagePlaceholder": "Ex. : plus court, plus formel, corrige le montant…",
+    "passageSend": "Envoyer",
+    "passageNotFound": "Ce passage n'a pas été retrouvé dans le document : sélectionnez-le à nouveau.",
+    "passageTooLong": "Passage trop long ({max} caractères au plus) : demandez la modification dans la conversation.",
+    "passageWriting": "Réécriture du passage…",
+    "passageKept": "Passage proposé : le document n'a pas pu être mis à jour.",
+    "selectedPassage": "Passage sélectionné",
+    "passageOf": "Passage de « {title} »",
+    "openPassage": "Ouvrir « {title} » dans l'espace de travail",
+    "restore": "Restaurer cette version",
+    "undo": "Annuler la dernière modification",
+    "redo": "Rétablir",
+    "compare": "Comparer",
+    "compareClose": "Fermer la comparaison",
+    "compareFrom": "De la",
+    "compareTo": "à la",
+    "versionShort": "version {version}",
+    "compareCounts": "{added, plural, =0 {rien d'ajouté} one {# {unit, select, line {ligne ajoutée} other {mot ajouté}}} other {# {unit, select, line {lignes ajoutées} other {mots ajoutés}}}} · {removed, plural, =0 {rien de retiré} one {# {unit, select, line {ligne retirée} other {mot retiré}}} other {# {unit, select, line {lignes retirées} other {mots retirés}}}}",
+    "compareRows": "{added, plural, =0 {} one {# ligne ajoutée · } other {# lignes ajoutées · }}{removed, plural, =0 {} one {# ligne retirée · } other {# lignes retirées · }}{changed, plural, =0 {aucune ligne modifiée} one {# ligne modifiée} other {# lignes modifiées}}",
+    "comparing": "Comparaison en cours…",
+    "compareSame": "Ces deux versions sont identiques.",
+    "compareTooLarge": "Trop long à comparer ici : téléchargez les deux versions pour les comparer.",
+    "rowChange": {
+      "added": "Ligne ajoutée",
+      "removed": "Ligne retirée",
+      "changed": "Ligne modifiée"
+    },
+    "restored": "Version {version} restaurée : c'est la nouvelle version.",
+    "undone": "Dernière modification annulée : retour à la version {version}.",
+    "alreadyLatest": "Cette version est déjà la dernière.",
+    "restoreIntro": "J'ai restauré la version {version} de « {title} ».",
+    "present": "Présenter",
+    "presenting": "Présentation : {title}",
+    "stopPresenting": "Quitter (Échap)"
   },
   "studio": {
     "spaces": {

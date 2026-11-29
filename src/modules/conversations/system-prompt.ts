@@ -185,8 +185,46 @@ export function buildSystemPrompt(input: SystemPromptInput): string {
   return sections.join("\n\n");
 }
 
+// ─── The artifact open in the workspace (CHAT_PARITY 16.2) ───────────────────
+
+/**
+ * The artifact the person has open beside the conversation, as the model already read it in the history (its `id`
+ * line and title, masked when Hide masked them). Per turn only: the cached system prompt does not change (R7).
+ */
+export type TurnArtifact = {
+  kind: "document" | "sheet" | "slides" | "code" | "html";
+  id: string;
+  title: string;
+  /** The newest version; otherwise an earlier one the person is looking at. */
+  latest: boolean;
+  /** The person selected one passage of it to change (quoted in their message as data). */
+  selection: boolean;
+};
+
+const ARTIFACT_NOUN: Record<TurnArtifact["kind"], string> = { document: "document", sheet: "spreadsheet", slides: "presentation", code: "code file", html: "app" };
+
+export const OPEN_ARTIFACT_RULES = {
+  change:
+    "- When their message asks for a change without naming another document, it is about this one: write it again in full in a new block with the same id, changing only what they ask and keeping the rest exactly as it is. When they ask something else, answer normally.",
+  passage:
+    "- They selected one passage of it (in their message, inside <data source=\"artifact\"> tags) and ask to change that passage only. Answer with one short sentence, then the new passage alone in a fenced block opened with four backticks and the language `artifact-passage`, closed with four backticks: only the text that replaces the selected passage, in the artifact's own format, never the rest of the artifact. The workspace puts it in place and keeps the result as a new version.",
+};
+
+function openArtifactSection(artifact: TurnArtifact): string {
+  const title = artifact.title ? ` "${dataLabel(artifact.title)}"` : "";
+  const which = artifact.latest ? "its latest version" : "an earlier version they are looking at (newer ones exist): a change starts from this version";
+  return [
+    `## Open in the workspace\nThe person has the ${ARTIFACT_NOUN[artifact.kind]}${title} (id \`${dataLabel(artifact.id)}\`) open beside the conversation: ${which}.`,
+    artifact.selection ? OPEN_ARTIFACT_RULES.passage : OPEN_ARTIFACT_RULES.change,
+  ].join("\n");
+}
+
 /** What `buildTurnContext` reads: this turn's findings, and who asks in a group. */
-export type TurnContextInput = Pick<SystemPromptInput, "knowledge" | "recent" | "colleagues" | "group" | "omittedMessages" | "summarised"> & { user?: { name: string | null } };
+export type TurnContextInput = Pick<SystemPromptInput, "knowledge" | "recent" | "colleagues" | "group" | "omittedMessages" | "summarised"> & {
+  user?: { name: string | null };
+  /** The artifact open in the workspace (16.2). */
+  artifact?: TurnArtifact | null;
+};
 
 /** What changes at every turn, given with the person's new message after the history (null: nothing to add). */
 export function buildTurnContext(input: TurnContextInput): string | null {
@@ -233,5 +271,6 @@ export function buildTurnContext(input: TurnContextInput): string | null {
     );
     sections.push(`## Colleagues who can help\n${WHO_CAN_HELP_RULES}\n\n${list.join("\n")}`);
   }
+  if (input.artifact) sections.push(openArtifactSection(input.artifact));
   return sections.length ? `${TURN_CONTEXT_TITLE}\n\n${sections.join("\n\n")}` : null;
 }

@@ -2095,7 +2095,8 @@
     "sheet": "Table {number}",
     "noTable": "There is no table to export in this answer.",
     "failed": "The file could not be prepared. Please try again in a moment.",
-    "notDownloaded": "The file was not downloaded."
+    "notDownloaded": "The file was not downloaded.",
+    "tooMany": "Many files asked for at once: please try again in a minute."
   },
   "render": {
     "previewLabel": "Animation preview",
@@ -3147,7 +3148,8 @@
       "xlsx": "Excel (.xlsx)",
       "csv": "CSV",
       "code": "Code file",
-      "html": "HTML page (.html)"
+      "html": "HTML page (.html)",
+      "pptx": "PowerPoint (.pptx)"
     },
     "close": "Close the workspace",
     "updating": "The AI is writing a new version…",
@@ -3177,7 +3179,43 @@
     },
     "frameTitle": "Preview: {title}",
     "htmlTooLarge": "Too large to preview: download it to open it.",
-    "htmlIsolated": "Runs on its own: no internet access, no access to the rest of Cendr."
+    "htmlIsolated": "Runs on its own: no internet access, no access to the rest of Cendr.",
+    "editPassage": "Edit this passage",
+    "passageAsk": "What should change in this passage?",
+    "passagePlaceholder": "E.g. shorter, more formal, fix the amount…",
+    "passageSend": "Send",
+    "passageNotFound": "This passage could not be found in the document: select it again.",
+    "passageTooLong": "Passage too long ({max} characters at most): ask for the change in the conversation.",
+    "passageWriting": "Rewriting the passage…",
+    "passageKept": "Suggested passage: the document could not be updated.",
+    "selectedPassage": "Selected passage",
+    "passageOf": "Passage of “{title}”",
+    "openPassage": "Open “{title}” in the workspace",
+    "restore": "Restore this version",
+    "undo": "Undo the last change",
+    "redo": "Redo",
+    "compare": "Compare",
+    "compareClose": "Close the comparison",
+    "compareFrom": "From",
+    "compareTo": "to",
+    "versionShort": "version {version}",
+    "compareCounts": "{added, plural, =0 {nothing added} one {# {unit, select, line {line} other {word}} added} other {# {unit, select, line {lines} other {words}} added}} · {removed, plural, =0 {nothing removed} one {# {unit, select, line {line} other {word}} removed} other {# {unit, select, line {lines} other {words}} removed}}",
+    "compareRows": "{added, plural, =0 {} one {# row added · } other {# rows added · }}{removed, plural, =0 {} one {# row removed · } other {# rows removed · }}{changed, plural, =0 {no row changed} one {# row changed} other {# rows changed}}",
+    "comparing": "Comparing…",
+    "compareSame": "These two versions are the same.",
+    "compareTooLarge": "Too long to compare here: download both versions to compare them.",
+    "rowChange": {
+      "added": "Row added",
+      "removed": "Row removed",
+      "changed": "Row changed"
+    },
+    "restored": "Version {version} restored: it is the new version.",
+    "undone": "Last change undone: back to version {version}.",
+    "alreadyLatest": "This version is already the latest.",
+    "restoreIntro": "I restored version {version} of “{title}”.",
+    "present": "Present",
+    "presenting": "Presentation: {title}",
+    "stopPresenting": "Leave (Esc)"
   },
   "studio": {
     "spaces": {

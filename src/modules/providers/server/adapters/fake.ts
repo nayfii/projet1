@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import type { ChatEvent, ChatMessage, ChatProvider, ChatRequest, ProviderErrorCode, ProviderId } from "../../types";
 import { estimateTokens } from "../../tokens";
+import { artifactKey, artifactsIn, serializeArtifact } from "@/modules/artifacts/parse";
 
 /** First line of the workspace's per-turn context (`conversations/system-prompt.ts` TURN_CONTEXT_TITLE). */
 const TURN_CONTEXT = "[Context for this message, added by the workspace";
@@ -156,6 +157,12 @@ export function createFakeProvider(id: ProviderId): ChatProvider {
       // Block results the person posted (a quiz's score: CHAT_PARITY 15.2), as the workspace gives them to any model (in
       // the people's messages only: this simulated model echoes the last message into its own answers).
       const results = request.messages.filter((m) => m.role === "user").flatMap((m) => m.content.flatMap((p) => (p.type === "text" ? [...p.text.matchAll(/^\[Result posted by the person in the workspace — (.+)\]$/gm)].map((r) => r[1]) : [])));
+      // The chat edits the open artifact (CHAT_PARITY 16.2), with fixed changes a test can check: a selected passage comes
+      // back alone in a passage block, followed by " [TEST] revu"; "[[change]]" writes the open artifact again, one line added.
+      const openId = /^## Open in the workspace\n.*\(id `([^`]+)`\)/m.exec(turnContext)?.[1] ?? null;
+      const selected = /\[Passage the person selected in the workspace, to change\]\n<data [^>]*>\n([\s\S]*?)\n<\/data>/.exec(text)?.[1] ?? null;
+      const passage = selected !== null && turnContext.includes("`artifact-passage`") ? selected : null;
+      const reopened = openId && text.includes("[[change]]") ? latestArtifact(request.messages, openId) : null;
       // Web search (test mode): "[[web]]" in the question makes the model search once and cite a page.
       const searched = Boolean(request.webSearch) && text.includes("[[web]]");
       if (searched) {
@@ -200,6 +207,7 @@ export function createFakeProvider(id: ProviderId): ChatProvider {
         `- Last message as received: «${text.slice(0, 300).replace(/`{3,}/g, "'''")}»`,
         ...(tool ? [`- Tool instructions received: ${tool}`] : []),
         ...(results.length ? [`- Results received: ${results.join(" · ")}`] : []),
+        ...(openId ? [`- Open artifact received: ${openId}`] : []),
         ...(passages > 0 ? [`- Knowledge passages received: ${passages}`, "", "Based on the company memory [S1]."] : []),
         // Ready-to-send content: "[[email]]" asks for an email, written in a copy block like a real model would.
         ...(text.includes("[[email]]") ? ["", "```copy-email", "Objet : [TEST] Lancement", "", "Bonjour,", "", "[TEST] Voici l'annonce du lancement.", "```"] : []),
@@ -210,6 +218,8 @@ export function createFakeProvider(id: ProviderId): ChatProvider {
         ...(text.includes("[[revise]]") ? ["", ...sampleInvoice(true)] : []),
         ...(text.includes("[[slides]]") ? ["", ...SAMPLE_SLIDES] : []),
         ...(text.includes("[[sheet]]") ? ["", ...SAMPLE_SHEET] : []),
+        ...(passage !== null ? ["", "[TEST] Voici le passage modifié.", "", "````artifact-passage", `${passage} [TEST] revu`, "````"] : []),
+        ...(reopened ? ["", "[TEST] Voici la nouvelle version.", "", serializeArtifact({ ...reopened, key: openId!, body: `${reopened.body}\n\n[TEST] Modifié à la demande.` })] : []),
         // "[[app]]": a small HTML app (an artifact run in its sandboxed frame), with what the frame must refuse.
         ...(text.includes("[[app]]") ? ["", ...SAMPLE_APP] : []),
         // Diagrams, formulas and code (CHAT_PARITY 15.1): "[[diagram]]" one flowchart, "[[diagrams]]" one of each kind
@@ -590,6 +600,13 @@ async function* simulated(answer: string): AsyncIterable<ChatEvent> {
   yield { type: "text", delta: answer };
   yield { type: "usage", usage: { inputTokens: 100, outputTokens: estimateTokens(answer), cachedInputTokens: 0 } };
   yield { type: "done", finishReason: "stop" };
+}
+
+/** The newest artifact with this id in what the model received (16.2: "[[change]]" writes it again). */
+function latestArtifact(messages: ChatMessage[], id: string) {
+  const key = artifactKey(id);
+  const found = messages.flatMap((m) => m.content.flatMap((p) => (p.type === "text" ? artifactsIn(p.text) : []))).filter((a) => a.key === key);
+  return found.at(-1) ?? null;
 }
 
 /** A test invoice as an artifact; the revision changes the quantity and the total, same id. */
