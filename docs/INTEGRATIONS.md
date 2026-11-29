@@ -5,6 +5,11 @@ serves, within the person's and the company's rights: **the chat** (the AI reads
 answer and proposes writes the person confirms — Mission 18, below), **Consciousness** (read documents
 into a memory: "Depuis une application" in a memory's Documents tab) and **workflows** (lot 5).
 
+**From a meeting** (Mission 25, docs/MEETINGS.md §11.5): the capabilities marked with the use "meeting" (today the mail
+drafts and sends) are offered on a meeting's follow-up through the person's **own** connection, as the same
+confirmation card (`server/meeting-writes.ts`, `chat_plugin_actions.meeting_id`); a CRM plugin's write would join the
+same way.
+
 **Adding a plugin** (Canva, Slack, a CRM…) is one definition and its executors: its capabilities' descriptors
 appear at once in the Plugins catalogue (permissions in plain words), in the chat (offered to the AI when a
 message needs them) and in the workflows (nodes reference capability ids). See "Adding a provider" below.

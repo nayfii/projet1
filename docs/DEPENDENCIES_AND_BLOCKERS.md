@@ -9,7 +9,7 @@ settings or our console's Plugins page — never in the chat or the repository. 
 
 | # | Service / decision | Unlocks | Status | What the founder does | Settings |
 |---|---|---|---|---|---|
-| 1 | **OpenAI credit** | real chat answers with ChatGPT models, dictation and **meeting transcription** (`gpt-4o-transcribe`; Cendr Meeting keeps recordings and says what is missing until then), images, embeddings (default provider), avatar | key present, **no credit** ("quota exceeded") | add credit on platform.openai.com (billing) | `OPENAI_API_KEY` |
+| 1 | **OpenAI credit** | real chat answers with ChatGPT models, dictation and **meeting transcription with speakers** (`gpt-4o-transcribe-diarize`, Mission 25; Cendr Meeting keeps recordings and says what is missing until then), images, embeddings (default provider), avatar | key present, **no credit** ("quota exceeded") | add credit on platform.openai.com (billing) | `OPENAI_API_KEY`, `MEETING_TRANSCRIPTION_MODEL` |
 | 2 | **Anthropic key** | Claude models for real | absent | create a key on console.anthropic.com, put it in Vercel | `ANTHROPIC_API_KEY` |
 | 3 | **Google AI (Gemini) key** | Gemini models for real | absent | create a key on aistudio.google.com, put it in Vercel | `GOOGLE_GENERATIVE_AI_API_KEY` |
 | 4 | **Database update of the production base** | Plugins setup (`integration_provider_apps`) and anything added since 2026-11-20 | migration ready, not applied | say "yes" to run the database workflow (additive only) | — |
@@ -20,7 +20,8 @@ settings or our console's Plugins page — never in the chat or the repository. 
 | 9 | **Render worker hosting (EU)** | Motion Design and Video Editor for customers (shown "Bientôt" until then); **Cendr Meeting's video and long-audio imports** (FFmpeg extracts and cuts the audio; such imports wait, and say so, until then; `WORKER_QUEUES` lets one worker serve meetings only) | runs locally only | choose an EU container host (paid) | worker env (`SUPABASE_URL`, `SUPABASE_SECRET_KEY`) |
 | 10 | **Repository private** | protects the code (no secret found in history) | public | GitHub → Settings → Change visibility | — |
 | 11 | **Launch V1.1** (and refresh `main`) | production gets everything built since 2026-11-13 | production serves pre-V1.1 code | press "Lancer" in our console once 1–5 are done | `GITHUB_RELEASE_TOKEN` (exists?) |
-| 12 | **Meetings: retention and consent** (founder decisions, Mission 24 step B) | how long recordings and transcripts are kept (today: until the meeting is deleted); the consent text shown before recording (today: one reminder line, "Prévenez les personnes présentes…") and whether consent is recorded; whether linked meetings may feed collective memory | – | decide, then step B implements | – |
+| 12 | **Meetings: retention and consent** (founder decisions, Mission 24 step B — still open after step B, 2026-11-29) | how long recordings and transcripts are kept (today: until the meeting is deleted); the consent text shown before recording (today: one reminder line, "Prévenez les personnes présentes…") and whether consent is recorded; whether linked meetings may feed collective memory (today: never); **whether a meeting may feed the person's own personal memory** ("what the AI knows about me"; today: never); whether recordings need encryption beyond the storage's own disk-level encryption at rest (today: none on top) | – | decide each point; nothing of it is built until then | – |
+| 13 | **Meetings: which speech model after 2027-02-26** (Mission 25) | speaker separation ("Personne 1 / Personne 2") once OpenAI retires `gpt-4o-transcribe` and `gpt-4o-transcribe-diarize` (announced for 2027-02-26); the replacement OpenAI recommends documents no speaker separation yet | today: `gpt-4o-transcribe-diarize` by default (unverified: no credit) | before February 2027: keep OpenAI without speakers (people name passages by hand, which works today), or choose a service that separates speakers with EU processing (Speechmatics, Deepgram EU, Gladia, AssemblyAI EU — a new data processor, paid). No voice biometrics in any case | `MEETING_TRANSCRIPTION_MODEL` |
 
 ## Needed later (by mission, asked only when the mission starts)
 
@@ -31,7 +32,8 @@ settings or our console's Plugins page — never in the chat or the repository. 
 | 19 Integrations at scale | a managed integration layer for P1–P3 apps | keep our framework for P0; evaluate Nango / Composio / Pipedream / MCP servers for the long tail (cost, EU data, security) |
 | 24 Meetings (step A, built) | nothing new: OpenAI credit (#1) for real transcription, the worker hosted (#9) for video imports; **no new package** (recording: the browser's MediaRecorder and IndexedDB; FFmpeg already in the worker's image) | – |
 | 24 Meetings online | joining Meet / Teams / Zoom calls | official APIs (transcripts after the call) first; a meeting-bot service (e.g. Recall.ai) only if needed, with consent rules |
-| 25 Speaker separation | diarization | a transcription model with diarization or a specialised service (EU processing to check) |
+| 25 Speaker separation | diarization | **built 2026-11-29** with OpenAI's `gpt-4o-transcribe-diarize` (no new package, no new processor: the AI SDK already supports it); quality to check with credit (#1); the model's retirement: #13 |
+| 25 CRM update from a meeting | a CRM plugin (HubSpot, Pipedrive, Salesforce: "Bientôt") | once a CRM is connected (OAuth app, Mission 19 pattern), one capability marked `uses: "meeting"` makes it appear as a confirmation card on meetings; nothing else to build |
 | 21/30 Workflows' 1-minute clock | schedules, e-mail triggers, the end of a delay and an approval's expiry handled within a minute (manual runs, tests, webhooks and approval answers already start at once) | today: GitHub Actions every 5 min at best (often later; runs from the default branch only) + Vercel's daily safety net. Options, no code change needed beyond a schedule: (a) **Vercel Pro** cron `* * * * *` on `/api/cron/workflows` (paid plan; the route already handles a call in ≤ 250 s, 5 runs at a time); (b) **Supabase `pg_cron` + `pg_net`** calling the route every minute with `Authorization: Bearer <CRON_SECRET>` (the secret kept in Supabase Vault; available on the current plan; a migration to add once the production address is fixed); (c) an external uptime/cron service (another processor of a secret). The heartbeat's `lag_ms` (our console → Opérations data) shows how late the clock is today |
 | 17 Reading aloud | natural voices (today: the device's own voices, free, nothing leaves the device) | OpenAI voices: decide whether protected values (names, IBAN…) are read out — which sends them to OpenAI — or replaced by neutral words |
 | 17 Deep research | a credit price per research | set in our console (Plans); needs the provider keys (#1–3) |
@@ -53,7 +55,8 @@ anywhere). Transitive packages added with them: 102, all MIT, ISC, BSD-3-Clause 
 | `remark-math` | 6.0.0 (2023-09-19) | MIT | reads `$$…$$` in answers for KaTeX (15.1) | with `micromark-extension-math` 3.1.0 and `mdast-util-math` 3.0.0 (MIT) |
 | `highlight.js` | 11.12.0 (2026-08-12) | BSD-3-Clause | code highlighting in answers (15.1) | core and 25 languages only |
 
-Quizzes and flashcards (15.2) added no library.
+Quizzes and flashcards (15.2) added no library. Cendr Meeting step B (Mission 25) added **no package** either (speaker
+separation through the AI SDK's OpenAI provider already installed).
 
 Missions 18 and 20 (2026-11-29) added **no package**: tool calls use the AI SDK already installed (`ai` 7.0.143:
 `tool`, `jsonSchema`, `stepCountIs`), input schemas zod's own `toJSONSchema`. The e2e of plugins in the chat needs

@@ -373,6 +373,14 @@ describe("questions about a meeting in the chat", () => {
     expect(proof?.meeting).toMatchObject({ id: meeting, segmentId: source.meeting_segment_id });
   });
 
+  it("gives each passage with its speaker once one is known (step B), so who said it can be answered", async () => {
+    as(olivier);
+    const [segment] = await sql<{ id: string }>("select id from public.meeting_segments where meeting_id = $1 order by idx limit 1", [meeting]);
+    expect((await olivier.client.rpc("set_meeting_speaker", { p_meeting: meeting, p_segments: [segment.id], p_speaker: "Claire Martin" })).error).toBeNull();
+    await turn(olivier, conversation, "Qui a parlé du budget ?");
+    expect(state.calls.at(-1)!.text).toContain("Claire Martin: Le budget de la campagne est fixé à 18 000 euros.");
+  });
+
   it("leaves the meeting out once someone in the conversation may not read it", async () => {
     as(olivier);
     const { error } = await olivier.client.rpc("add_conversation_participants", { p_conversation: conversation, p_users: [nathalie.id] });
