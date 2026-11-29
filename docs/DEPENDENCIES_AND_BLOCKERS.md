@@ -26,11 +26,13 @@ settings or our console's Plugins page — never in the chat or the repository. 
 | Mission | Need | Options to compare when we get there |
 |---|---|---|
 | 17 Research | web search provider beyond the models' own tools | provider tools first (OpenAI/Anthropic/Gemini web search), then a search API |
-| 17 Code execution | an isolated sandbox for running generated code | hosted sandboxes (e.g. E2B, Vercel Sandbox) vs our worker; never in the main app |
+| 17 Code execution | an isolated sandbox for running generated code | (a) in the person's browser with Pyodide — free, nothing leaves the device, but its licence (MPL-2.0) is outside our MIT/Apache/BSD/ISC rule: needs the founder's OK (recommended in docs/CHAT_PARITY.md CP-37); (b) a hosted sandbox in the EU (paid, e.g. E2B, Vercel Sandbox); (c) our render worker once hosted. Never in the main app |
 | 19 Integrations at scale | a managed integration layer for P1–P3 apps | keep our framework for P0; evaluate Nango / Composio / Pipedream / MCP servers for the long tail (cost, EU data, security) |
 | 24 Meetings online | joining Meet / Teams / Zoom calls | official APIs (transcripts after the call) first; a meeting-bot service (e.g. Recall.ai) only if needed, with consent rules |
 | 25 Speaker separation | diarization | a transcription model with diarization or a specialised service (EU processing to check) |
 | 21/30 Workflows' 1-minute clock | schedules, e-mail triggers, the end of a delay and an approval's expiry handled within a minute (manual runs, tests, webhooks and approval answers already start at once) | today: GitHub Actions every 5 min at best (often later; runs from the default branch only) + Vercel's daily safety net. Options, no code change needed beyond a schedule: (a) **Vercel Pro** cron `* * * * *` on `/api/cron/workflows` (paid plan; the route already handles a call in ≤ 250 s, 5 runs at a time); (b) **Supabase `pg_cron` + `pg_net`** calling the route every minute with `Authorization: Bearer <CRON_SECRET>` (the secret kept in Supabase Vault; available on the current plan; a migration to add once the production address is fixed); (c) an external uptime/cron service (another processor of a secret). The heartbeat's `lag_ms` (our console → Opérations data) shows how late the clock is today |
+| 17 Reading aloud | natural voices (today: the device's own voices, free, nothing leaves the device) | OpenAI voices: decide whether protected values (names, IBAN…) are read out — which sends them to OpenAI — or replaced by neutral words |
+| 17 Deep research | a credit price per research | set in our console (Plans); needs the provider keys (#1–3) |
 | 28/61 Error tracking | front and back errors with correlation | Sentry (EU region) or equivalent — paid beyond the free tier |
 
 ## Rules
