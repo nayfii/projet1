@@ -6,6 +6,7 @@
  * Styles keep 'unsafe-inline' (components set inline styles). Network access stays limited to our site
  * and our Supabase project, so a planted instruction cannot make a page send data elsewhere.
  */
+import { selfContainedPolicy } from "@/modules/render/untrusted-html";
 
 /** A fresh nonce: 128 random bits, base64 (letters, digits, + / =: safe in a header and an attribute). */
 export function createNonce(): string {
@@ -52,6 +53,20 @@ export function contentSecurityPolicy(nonce: string, options: { dev?: boolean } 
     "form-action 'self'",
     "frame-ancestors 'none'",
   ].join("; ");
+}
+
+/**
+ * The policy of the frame that shows an HTML artifact (an app, a site, a dashboard, a prototype written by a model),
+ * sent by its own route (`/api/messages/[id]/artifacts/[index]/frame`) instead of the page's (docs/SECURITY.md):
+ * - its scripts and inline handlers run (the model's code), but nothing leaves the document: no request of any kind,
+ *   no form sent, no outside resource (`selfContainedPolicy`, the same as the Motion Design preview's);
+ * - `sandbox allow-scripts`: an opaque origin even when the address is opened on its own, so the document never shares
+ *   our site's origin, cookies, storage or session (the frame element carries the same sandbox);
+ * - `frame-ancestors 'self'`: shown only inside our own pages (the page's policy says 'none' everywhere else).
+ * No 'unsafe-eval' and no 'wasm-unsafe-eval' here either.
+ */
+export function artifactFramePolicy(): string {
+  return [selfContainedPolicy(), "frame-ancestors 'self'", "sandbox allow-scripts"].join("; ");
 }
 
 /** The nonce of the current page, for documents it builds itself (the Motion Design preview's frame). */

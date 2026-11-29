@@ -32,7 +32,7 @@ function fences(markdown: string) {
 
 describe("answer blocks: one registry", () => {
   it("knows the languages drawn today, and only those", () => {
-    for (const lang of ["chart", "hyperframes", "editplan", "artifact-document", "artifact-sheet", "artifact-slides", "artifact-code", "copy-email", "copy-message", "copy-linkedin", "copy-prompt", "copy-text", "result"]) {
+    for (const lang of ["chart", "hyperframes", "editplan", "artifact-document", "artifact-sheet", "artifact-slides", "artifact-code", "artifact-html", "copy-email", "copy-message", "copy-linkedin", "copy-prompt", "copy-text", "result"]) {
       expect(isBlockLanguage(lang)).toBe(true);
     }
     for (const lang of ["", "js", "python", "html", "mermaid", "charts", "artifact-pdf", "copy-sms", "artifact-", null, undefined]) expect(isBlockLanguage(lang)).toBe(false);

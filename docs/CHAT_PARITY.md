@@ -30,7 +30,7 @@ interface is reused (CLAUDE.md §13).
 
 ## Summary
 
-48 capabilities compared: **13 Done** (2 of them blocked by keys or credit), **11 Partial**, **24 Missing** (after steps 14.1–14.2, 2026-11-29; 11 / 13 / 24 when written).
+48 capabilities compared: **14 Done** (2 of them blocked by keys or credit), **11 Partial**, **23 Missing** (after steps 14.1, 14.2 and 16.1, 2026-11-29; 11 / 13 / 24 when written).
 Already at parity: answers in Markdown with tables and code, documents in the right panel with versions and
 downloads, ready-to-send cards, image analysis, file text analysis, dictation, downloads in PDF / Word / Excel / CSV,
 creating a reusable tool from a conversation, custom assistants and project spaces; image creation and web search are
@@ -82,7 +82,7 @@ Sources are numbered `[O…]` OpenAI (ChatGPT), `[A…]` Anthropic (Claude), `[G
 |---|---|---|---|---|---|---|---|
 | CP-18 | Documents beside the chat: versions, editing by hand, AI rewrite, PDF / Word / Markdown | Canvas [O1]; Docs artifacts [A1]; Canvas [G1]; Document Editor [L3] | **Done**: `artifacts/parse.ts`, `artifacts/ui/artifact-panel.tsx`, `src/app/api/messages/[id]/artifacts/[index]/route.ts` (CHAT-17) | — | — | — | real-model format check (keys) |
 | CP-19 | Spreadsheets: edit cells, Excel / CSV; formulas | Sheets [A1] and `.xlsx` files [A3]; sheets [O10]; spreadsheets [P1] | **Partial**: Markdown tables, cell editor, XLSX and CSV (`SheetEditor` in `artifact-panel.tsx`, `exports/server/render.ts`); no formulas | Simple formulas (`=SUM(B2:B9)`, arithmetic) computed in the view by CP-14's parser and written as real Excel formulas by exceljs (MIT, already used) · server CPU | P2 | 16 | — |
-| CP-20 | Apps, sites, dashboards, prototypes (live HTML) | Single-page websites, dashboards, interactive tools [A1]; HTML / React rendered in a sandbox [O2]; web pages [G1]; apps and dashboards [P1]; Sites [O10] | **Missing** (CHAT-21). Precedent: the Motion Design preview runs AI-written code in an opaque-origin frame behind a policy that blocks every request (`render/ui/motion-preview.tsx`, `render/composition.ts`) | New kind `artifact-html` in the artifact engine; Preview / Code tabs; the document is served to a sandboxed frame (`sandbox="allow-scripts"` only) with its own policy: no network, no outside resources; HTML download; libraries, if offered, served from our own vendor route (as `/api/render/vendor/[name]`) · no server cost | P0 | 16 | — |
+| CP-20 | Apps, sites, dashboards, prototypes (live HTML) | Single-page websites, dashboards, interactive tools [A1]; HTML / React rendered in a sandbox [O2]; web pages [G1]; apps and dashboards [P1]; Sites [O10] | **Done** (16.1, 2026-11-29): kind `html` of the artifact engine (`artifacts/parse.ts`), Preview / Code tabs and HTML download (`artifacts/ui/artifact-panel.tsx`), frame `artifacts/ui/html-frame.tsx` (`sandbox="allow-scripts"` only) served by `src/app/api/messages/[id]/artifacts/[index]/frame/route.ts` with its own policy (`artifactFramePolicy`, `src/lib/csp.ts`); one preparation with Motion Design (`render/untrusted-html.ts`); e2e `chat-ux`, `csp`. Libraries for apps not offered yet | New kind `artifact-html` in the artifact engine; Preview / Code tabs; the document is served to a sandboxed frame (`sandbox="allow-scripts"` only) with its own policy: no network, no outside resources; HTML download; libraries, if offered, served from our own vendor route (as `/api/render/vendor/[name]`) · no server cost | P0 | 16 | — |
 | CP-21 | React components preview | React rendered in a sandbox [O2] | **Missing** | Later: JSX compiled inside the frame (sucrase, MIT) with React served from our vendor route | P2 | 16 | after CP-20 |
 | CP-22 | Asking in the chat changes the open artifact; select a passage and ask | Highlight a section to focus the edit [O1]; "Edit with Claude" on highlighted text [A1] | **Partial**: the "same id" rule in `conversations/system-prompt.ts` (`FILES_RULES`); the chat does not tell the model which artifact is open; no selection | The open artifact's key and the selected passage go with the message; one line in the per-turn context (`buildTurnContext`, so the cached system prompt is unchanged); a "Modifier avec l'IA" control on a selection in the panel | P0 | 16 | — |
 | CP-23 | Restore an earlier version (undo) and compare versions | — (the references handle versions unevenly: branches from earlier messages [A1]); founder's scenario D | **Partial**: version picker and "show latest" (`artifact-panel.tsx`) | "Restaurer" posts the old content as a new version (the existing save path); a comparison view with jsdiff (BSD-3-Clause), on demand, by word (documents), line (code) or cell (sheets) · no server cost | P0 | 16 | — |
@@ -241,6 +241,27 @@ FEATURE_MATRIX, ARCHITECTURE §A3 (artifact engine row), SECURITY.md (new data f
 ### Mission 16 — Artifacts and the right panel (first step pulled before Mission 15's components)
 
 **16.1 — Live HTML artifacts in a sandboxed frame (apps, sites, dashboards, prototypes)** · CP-20 · P0
+- *State*: **done 2026-11-29**. Kind `html` (```` ````artifact-html ````) in the artifact engine and the block registry
+  (exported as its source in Word / PDF); `FILES_RULES` (+444 characters, ≈ +127 tokens in the cached system prompt):
+  one complete page, CSS and JavaScript inline, nothing loaded from outside, no storage, cookies or pop-ups,
+  `addEventListener`. The panel shows Preview / Code tabs (the design system's sliding tabs), a line saying the app is
+  isolated, and downloads `.html`; the frame (`artifacts/ui/html-frame.tsx`: `sandbox="allow-scripts"`,
+  `referrerpolicy="no-referrer"`, a shimmer until loaded, white canvas token `--frame-canvas`) exists only while the
+  preview is shown and goes when the panel closes; the page listens to no message from it. The document comes from
+  `GET /api/messages/[id]/artifacts/[index]/frame` (frames only: a request for a whole page — a new tab — is refused, since
+  a top-level document could navigate itself away with what it shows; the person's session: RLS decides; HTML artifacts only) through
+  `render/untrusted-html.ts` — the one preparation now used by `render/composition.ts` too (outside scripts, links,
+  `<base>`, `<meta http-equiv>` removed; ≤ 120,000 characters; compositions' output proven unchanged) — with its own
+  response policy `artifactFramePolicy()` (`src/lib/csp.ts`: the Motion Design preview's no-network core,
+  `frame-ancestors 'self'`, `sandbox allow-scripts`, no eval). Route-only exceptions: `src/proxy.ts` leaves that route's
+  policy in place, `next.config.ts` sends `X-Frame-Options: SAMEORIGIN` there (DENY elsewhere); the page policy is
+  unchanged. The downloaded file keeps the no-network policy in a meta tag. The simulated provider writes a sample app
+  (`[[app]]`) with an outside stylesheet, an outside script and an outside request, all refused. Chat first load
+  465.4 KB gzip (+0.9; +2.4 over the three steps), shared chunk unchanged. Event Timing while typing in the composer
+  (local Chromium build, one run, shared machine — to re-measure on a quiet one): max 32 ms with the sample app, 24 ms
+  with a version busy 40 ms in every 50 ms, 24 ms with the panel closed (budget 100 ms): the sandboxed frame did not hold
+  up the page here. Not done here: libraries offered to apps (vendor route), React preview (CP-21), inline frames in
+  answers (CP-10).
 - *Extends*: `artifacts/parse.ts` (kind `html`), `artifacts/ui/artifact-panel.tsx` (Preview / Code tabs; downloads
   `html`), `artifacts/ui/artifact-card.tsx` (icon); a frame component in `artifacts/ui/`; a `prepare` step that
   removes outside scripts, links, `<base>` and refresh tags and caps the size, **shared with**

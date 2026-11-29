@@ -1,4 +1,6 @@
 import { formatOfSize, MAX_RENDER_SECONDS, type VideoFormat } from "./formats";
+// Relative imports only in this folder: the render worker bundles it without the app's path aliases.
+import { MAX_UNTRUSTED_HTML_CHARS, prepareUntrustedHtml, selfContainedPolicy } from "./untrusted-html";
 
 /**
  * Motion Design (CLAUDE.md §4.7): the model writes a HyperFrames composition (HTML, CSS and a GSAP
@@ -10,7 +12,7 @@ import { formatOfSize, MAX_RENDER_SECONDS, type VideoFormat } from "./formats";
 
 export const COMPOSITION_LANG = "hyperframes";
 const BLOCK = /```hyperframes[^\n]*\n([\s\S]*?)```/g;
-export const MAX_COMPOSITION_CHARS = 120_000;
+export const MAX_COMPOSITION_CHARS = MAX_UNTRUSTED_HTML_CHARS;
 
 /** The last composition of an answer (an answer may show a draft before the final one). */
 export function extractComposition(markdown: string): string | null {
@@ -57,18 +59,7 @@ export function inspectComposition(html: string): { ok: true; info: CompositionI
 
 /** Content-Security-Policy of a composition: nothing from outside (preview), only its own folder (worker). */
 export function compositionCsp(mode: "preview" | "render"): string {
-  const own = mode === "preview" ? "" : " 'self'";
-  return [
-    `default-src 'none'`,
-    `script-src${own} 'unsafe-inline'`,
-    `style-src${own} 'unsafe-inline'`,
-    `img-src${own} data: blob:`,
-    `media-src${own} data: blob:`,
-    `font-src${own} data:`,
-    `connect-src${own || " 'none'"}`,
-    `base-uri 'none'`,
-    `form-action 'none'`,
-  ].join("; ");
+  return selfContainedPolicy({ ownFolder: mode === "render" });
 }
 
 const inlineScript = (code: string, nonce?: string | null) => `<script${nonce ? ` nonce="${nonce}"` : ""}>${code.replace(/<\/script/gi, "<\\/script")}</script>`;
@@ -93,31 +84,32 @@ export type PrepareOptions = {
 };
 
 /**
- * The composition as it is played or rendered: its own scripts, links and policies removed, then our
- * policy, fonts and libraries placed first in the page, and asset names replaced by their files.
+ * The composition as it is played or rendered, through the one preparation of AI-written documents
+ * (`untrusted-html.ts`, shared with HTML artifacts): its own scripts, links and policies removed, asset names
+ * replaced by their files, then our policy, fonts and libraries placed first in the page. Its size is checked
+ * before (`inspectComposition`).
  */
 export function prepareComposition(html: string, options: PrepareOptions): string {
   const nonce = options.mode === "preview" && options.nonce && /^[A-Za-z0-9+/=]{8,64}$/.test(options.nonce) ? options.nonce : null;
-  let doc = html
-    .replace(/<script\b[^>]*\bsrc\s*=[^>]*>\s*<\/script\s*>/gi, "")
-    .replace(/<meta\b[^>]*http-equiv[^>]*>/gi, "")
-    .replace(/<link\b[^>]*>/gi, "")
-    .replace(/<base\b[^>]*>/gi, "");
-  doc = doc.replace(ASSET, (whole, quote: string, name: string) => {
-    const url = options.assetUrl(name);
-    return url ? `${quote}${url}` : whole;
-  });
   const head = [
     `<meta http-equiv="Content-Security-Policy" content="${compositionCsp(options.mode)}">`,
     `<style>${options.fontCss}</style>`,
     options.mode === "preview" ? inlineScript(options.gsap ?? "", nonce) : `<script src="gsap.min.js"></script>`,
     ...(options.mode === "preview" && options.runtime ? [inlineScript(options.runtime, nonce)] : []),
   ].join("");
-  // The composition's own scripts (written first: an existing nonce attribute comes after ours and is ignored).
-  if (nonce) doc = doc.replace(/<script\b/gi, `<script nonce="${nonce}"`);
-  if (/<head\b[^>]*>/i.test(doc)) return doc.replace(/<head\b[^>]*>/i, (tag) => `${tag}${head}`);
-  if (/<html\b[^>]*>/i.test(doc)) return doc.replace(/<html\b[^>]*>/i, (tag) => `${tag}<head>${head}</head>`);
-  return `<!doctype html><html><head>${head}</head><body>${doc}</body></html>`;
+  const prepared = prepareUntrustedHtml(html, {
+    head,
+    maxChars: Number.POSITIVE_INFINITY,
+    transform: (doc) => {
+      const withFiles = doc.replace(ASSET, (whole, quote: string, name: string) => {
+        const url = options.assetUrl(name);
+        return url ? `${quote}${url}` : whole;
+      });
+      // The composition's own scripts (written first: an existing nonce attribute comes after ours and is ignored).
+      return nonce ? withFiles.replace(/<script\b/gi, `<script nonce="${nonce}"`) : withFiles;
+    },
+  });
+  return prepared ?? "";
 }
 
 /** The fonts offered to compositions (the same files in the preview and in the worker). */

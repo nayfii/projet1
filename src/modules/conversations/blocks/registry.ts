@@ -75,10 +75,10 @@ const ENTRIES: { [K in BlockId]: Entry<K> } = {
     read: (text, lang, info) => ({ kind: lang.slice("artifact-".length) as ArtifactKind, raw: text, info }),
     // The card says "being written" until the block is finished (`artifacts/ui/artifact-card.tsx`).
     whileWriting: "draw",
-    // Its content, as the artifact's own export reads it.
+    // Its content, as the artifact's own export reads it; code and an HTML page as their source.
     exported: ({ kind, raw, info }) => {
       const artifact = readArtifact(kind, raw, info);
-      return kind === "code" ? { as: "code", text: artifact.body } : { as: "markdown", title: artifact.title, body: artifact.body };
+      return kind === "code" || kind === "html" ? { as: "code", text: artifact.body } : { as: "markdown", title: artifact.title, body: artifact.body };
     },
   },
   copy: {

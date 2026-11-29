@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { contentSecurityPolicy, createNonce } from "@/lib/csp";
-import { prepareComposition } from "@/modules/render/composition";
+import { artifactFramePolicy, contentSecurityPolicy, createNonce } from "@/lib/csp";
+import { compositionCsp, prepareComposition } from "@/modules/render/composition";
+import { selfContainedPolicy } from "@/modules/render/untrusted-html";
 
 /**
  * Mission 06: the Content Security Policy without 'unsafe-inline' for scripts (docs/SECURITY.md §1). The
@@ -38,6 +39,42 @@ describe("the site's policy", () => {
     // Styles: inline styles are still needed by components.
     expect(directive(policy, "style-src")).toBe("style-src 'self' 'unsafe-inline'");
     vi.unstubAllEnvs();
+  });
+});
+
+describe("the frame of an HTML artifact: its own policy (CHAT_PARITY 16.1)", () => {
+  const frame = artifactFramePolicy();
+
+  it("is sandboxed with scripts only: an opaque origin even when its address is opened on its own", () => {
+    expect(frame.split("; ").filter((d) => d.startsWith("sandbox"))).toEqual(["sandbox allow-scripts"]);
+    for (const token of ["allow-same-origin", "allow-popups", "allow-top-navigation", "allow-forms", "allow-downloads", "allow-modals"]) expect(frame).not.toContain(token);
+  });
+
+  it("lets its own code run, but nothing leave: no request, no outside resource, no form, no base", () => {
+    expect(directive(frame, "default-src")).toBe("default-src 'none'");
+    expect(directive(frame, "connect-src")).toBe("connect-src 'none'");
+    expect(directive(frame, "script-src")).toBe("script-src 'unsafe-inline'");
+    expect(directive(frame, "img-src")).toBe("img-src data: blob:");
+    expect(directive(frame, "font-src")).toBe("font-src data:");
+    expect(directive(frame, "form-action")).toBe("form-action 'none'");
+    expect(directive(frame, "base-uri")).toBe("base-uri 'none'");
+    // No host at all, not even our own site (only who may frame it).
+    expect(frame).not.toMatch(/https?:|wss?:|\s\*/);
+    expect(frame.replace("frame-ancestors 'self'", "")).not.toContain("'self'");
+    expect(frame).not.toContain("unsafe-eval");
+    expect(frame).not.toContain("wasm-unsafe-eval");
+    // The same core as the Motion Design preview's: one definition of "nothing leaves".
+    expect(frame.startsWith(selfContainedPolicy())).toBe(true);
+    expect(compositionCsp("preview")).toBe(selfContainedPolicy());
+  });
+
+  it("is shown only inside our own pages; the page's policy is unchanged (no frame of us elsewhere)", () => {
+    expect(directive(frame, "frame-ancestors")).toBe("frame-ancestors 'self'");
+    const page = contentSecurityPolicy("n0nce-test");
+    expect(page).toContain("frame-ancestors 'none'");
+    expect(directive(page, "script-src")).toBe("script-src 'self' 'nonce-n0nce-test' 'strict-dynamic'");
+    expect(page).not.toContain("sandbox");
+    expect(page).not.toContain("wasm-unsafe-eval");
   });
 });
 

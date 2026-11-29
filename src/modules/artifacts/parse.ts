@@ -16,7 +16,8 @@
 
 import { fencesIn } from "@/modules/conversations/blocks/fences";
 
-export const ARTIFACT_KINDS = ["document", "sheet", "slides", "code"] as const;
+/** `html`: an app, a site, a dashboard, a prototype — one self-contained page, run in a sandboxed frame (16.1). */
+export const ARTIFACT_KINDS = ["document", "sheet", "slides", "code", "html"] as const;
 export type ArtifactKind = (typeof ARTIFACT_KINDS)[number];
 
 export type Artifact = {

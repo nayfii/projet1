@@ -11,6 +11,7 @@ import { followLinksHere, signInHere, skipAvatarStep } from "./helpers";
 const run = Date.now().toString(36);
 const BASE = process.env.E2E_BASE_URL ?? "http://localhost:3000";
 const owner = `csp-owner-${run}@demo.local`;
+const APP_FRAME = /\/api\/messages\/[0-9a-f-]{36}\/artifacts\/\d+\/frame$/;
 
 test.describe.configure({ mode: "serial" });
 const contexts: BrowserContext[] = [];
@@ -28,6 +29,8 @@ async function watch(p: Page) {
   p.on("console", (m) => {
     // Pages of the server under test only (a run on another port passes through the configured address's sign-in links).
     if (!m.location().url.startsWith(BASE)) return;
+    // An HTML artifact's frame: its own refusals are expected (they are its policy at work, tested below).
+    if (APP_FRAME.test(new URL(m.location().url).pathname)) return;
     if (/Content Security Policy|Refused to (execute|load|apply|connect|frame)/i.test(m.text())) violations.push(m.text());
   });
 }
@@ -95,6 +98,81 @@ test("sign-in, onboarding and the chat with an answer: nothing refused", async (
   await page.reload();
   await expect(page.getByRole("main").locator("article").last()).toContainText("[TEST]");
   expect(await refusals(page)).toEqual([]);
+});
+
+test("an app written by the AI runs in its sandbox: no cookie, storage, request, pop-up or reach into the page; nothing refused in the page", async () => {
+  await page.getByRole("textbox", { name: "Écrivez votre message…" }).fill("Fais un compteur [[app]]");
+  await page.getByRole("button", { name: "Envoyer" }).click();
+  const app = page.frameLocator('[data-testid="artifact-frame"]');
+  await expect(app.getByText("Prêt")).toBeVisible({ timeout: 30_000 });
+  await expect(app.getByText("Réseau : bloqué")).toBeVisible();
+  const frame = page.frames().find((f) => APP_FRAME.test(new URL(f.url()).pathname))!;
+  const frameUrl = frame.url();
+  const before = page.url();
+  const inside = await frame.evaluate(async () => {
+    const attempt = async (act: () => unknown) => {
+      try {
+        return await act();
+      } catch {
+        return "refused";
+      }
+    };
+    return {
+      origin: window.origin,
+      cookie: await attempt(() => document.cookie),
+      storage: await attempt(() => {
+        localStorage.setItem("probe", "1");
+        return "written";
+      }),
+      ownSite: await attempt(async () => (await fetch("/api/version")).status),
+      outside: await attempt(async () => (await fetch("https://example.com/")).status),
+      popup: window.open("https://example.com/") === null ? "none" : "opened",
+      parent: await attempt(() => window.parent.document.title),
+      top: await attempt(() => {
+        window.top!.location.href = "https://example.com/";
+        return "asked";
+      }),
+    };
+  });
+  expect(inside.origin).toBe("null");
+  expect(["", "refused"]).toContain(inside.cookie);
+  expect(inside).toMatchObject({ storage: "refused", ownSite: "refused", outside: "refused", popup: "none", parent: "refused" });
+  // The page stays where it was, whatever the frame asked.
+  await expect(app.getByText("Prêt")).toBeVisible();
+  expect(page.url()).toBe(before);
+  // The frame's response carries its own policy; the page's is unchanged.
+  const response = await page.request.get(frameUrl);
+  const policy = response.headers()["content-security-policy"] ?? "";
+  expect(policy).toContain("sandbox allow-scripts");
+  expect(policy).toContain("connect-src 'none'");
+  expect(policy).toContain("frame-ancestors 'self'");
+  expect(policy).not.toContain("unsafe-eval");
+  expect(response.headers()["x-frame-options"]).toBe("SAMEORIGIN");
+  const pagePolicy = (await page.request.get(before)).headers()["content-security-policy"] ?? "";
+  expect(pagePolicy).toContain("frame-ancestors 'none'");
+  expect(pagePolicy).not.toContain("sandbox");
+  expect((await page.request.get(before)).headers()["x-frame-options"]).toBe("DENY");
+  expect(await refusals(page)).toEqual([]);
+
+  // A frame that tries to leave with what it shows (its own navigation): the page's policy refuses it (the frame then
+  // shows the browser's error page), nothing reaches the other site.
+  const outside: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().startsWith("https://example.com")) outside.push(r.url());
+  });
+  await frame.evaluate(() => {
+    window.location.href = "https://example.com/?shown=secret";
+  });
+  await expect.poll(async () => (await refusals(page)).some((r) => /frame-src|Refused to frame/.test(r) && r.includes("example.com"))).toBe(true);
+  expect(outside).toEqual([]);
+  expect(page.url()).toBe(before);
+  // Opened as a page of its own (a new tab), where nothing would hold such a navigation: refused.
+  const direct = await page.context().newPage();
+  expect((await direct.goto(frameUrl))?.status()).toBe(403);
+  await direct.close();
+  // That refusal was the point: the next tests start clean.
+  violations.length = 0;
+  await page.evaluate(() => ((window as unknown as { __csp?: string[] }).__csp = []));
 });
 
 test("the workflow editor (canvas, copilot, test run): nothing refused", async () => {
