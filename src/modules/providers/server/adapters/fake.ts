@@ -12,6 +12,9 @@ const TURN_CONTEXT = "[Context for this message, added by the workspace";
  * Writing "[[fail:<code>]]" in a message simulates that provider error (e.g. [[fail:rate_limited]]);
  * "[[fail:<code>@<provider>]]" fails only with that provider (e.g. [[fail:unavailable@google]]); several can be written.
  * "[[slow]]" writes the answer slowly (about 3 seconds), to test what happens mid-answer.
+ * Connected apps (Mission 18): when tools are offered, "[[plugin]]" calls our tool with the first app listed
+ * for this message, "[[plugin:<capability> {json}]]" with that capability and input; the answer quotes what
+ * came back (as received: placeholders, data tags), like a real model reading a tool result.
  * Like a real model it stops at `maxOutputTokens` (finish reason "length"), and it simulates a provider's
  * prompt cache (`simulatedCache`) so the cached tokens recorded can be tested: they are NOT a real provider's.
  */
@@ -146,9 +149,35 @@ export function createFakeProvider(id: ProviderId): ChatProvider {
         yield { type: "web_search" };
         yield { type: "web_source", url: "https://example.com/actualite", title: "[TEST] Une actualité" };
       }
+      // Connected apps: the capabilities listed for this message (`integrations/server/chat-tools.ts`), and
+      // the calls the person's message asks the simulated model to make.
+      const offered = [...(turnContext.split("## Connected apps")[1] ?? "").matchAll(/^- ([a-z_]+\.[a-z_]+) · /gm)].map((m) => m[1]);
+      const appResults: string[] = [];
+      if (request.tools?.definitions.length) {
+        const calls = [...text.matchAll(/\[\[plugin(?::([a-z_]+\.[a-z_]+))?(?:\s+(\{[^\]]*\}))?\]\]/g)].slice(0, Math.max(0, request.tools.maxSteps - 1));
+        for (const [i, m] of calls.entries()) {
+          if (signal.aborted) return;
+          const capability = m[1] ?? offered[0];
+          if (!capability) break;
+          let input: unknown = {};
+          try {
+            input = m[2] ? JSON.parse(m[2]) : {};
+          } catch {
+            input = {};
+          }
+          const call = { id: `fake-call-${i + 1}`, name: request.tools.definitions[0].name, input: { capability, input } };
+          yield { type: "tool_call", id: call.id, name: call.name, input: call.input };
+          appResults.push(await request.tools.run(call, signal));
+          yield { type: "tool_result", id: call.id, name: call.name };
+        }
+      }
       const answer = [
         `[TEST] Simulated answer from **${request.apiModelId}**.`,
         ...(searched ? ["", "[TEST] D'après une recherche sur internet (example.com)."] : []),
+        ...(request.tools?.definitions.length ? [`- Apps offered: ${offered.join(", ") || "none"}`] : []),
+        // What each app call returned, as the model read it (one line; fences flattened like the echo below).
+        ...appResults.map((r, i) => `- App result ${i + 1} as received: «${r.slice(0, 700).replace(/`{3,}/g, "'''").replace(/\s*\n\s*/g, " ⏎ ")}»`),
+        ...(appResults.length ? ["", `[TEST] D'après vos applis${appResults.some((r) => r.includes("[A1]")) ? " [A1]" : ""}.`] : []),
         "",
         `- Messages received: ${request.messages.length} (${userTurns} from people)`,
         `- Images received: ${images}`,
@@ -197,7 +226,10 @@ export function createFakeProvider(id: ProviderId): ChatProvider {
         await new Promise((resolve) => setTimeout(resolve, text.includes("[[slow]]") ? 80 : 8));
         yield { type: "text", delta: word };
       }
-      const input = estimateTokens(request.system) + request.messages.reduce((sum, m) => sum + estimateTokens(m.content.map((p) => (p.type === "text" ? p.text : "")).join("")), 0);
+      const input =
+        estimateTokens(request.system) +
+        request.messages.reduce((sum, m) => sum + estimateTokens(m.content.map((p) => (p.type === "text" ? p.text : "")).join("")), 0) +
+        appResults.reduce((sum, r) => sum + estimateTokens(r), 0);
       yield { type: "usage", usage: { inputTokens: input, outputTokens: estimateTokens(written), cachedInputTokens: Math.min(input, simulatedCache(id, request)) } };
       yield { type: "done", finishReason: cut ? "length" : "stop" };
     },

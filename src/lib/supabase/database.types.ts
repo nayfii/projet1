@@ -121,6 +121,50 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"chat_plugin_actions": {
+                  Row: {
+                    "capability": string,"company_id": string,"connection_id": string,"conversation_id": string,"created_at": string,"decided_at": string | null,"error": string | null,"expires_at": string,"id": string,"input": NonNullable<Json>,"message_id": string,"provider": string,"requester_id": string,"result": Json | null,"spans": NonNullable<Json>,"status": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "capability": string,"company_id": string,"connection_id": string,"conversation_id": string,"created_at"?: string,"decided_at"?: string | null,"error"?: string | null,"expires_at"?: string,"id"?: string,"input": NonNullable<Json>,"message_id": string,"provider": string,"requester_id": string,"result"?: Json | null,"spans"?: NonNullable<Json>,"status"?: string
+                  }
+                  Update: {
+                    "capability"?: string,"company_id"?: string,"connection_id"?: string,"conversation_id"?: string,"created_at"?: string,"decided_at"?: string | null,"error"?: string | null,"expires_at"?: string,"id"?: string,"input"?: NonNullable<Json>,"message_id"?: string,"provider"?: string,"requester_id"?: string,"result"?: Json | null,"spans"?: NonNullable<Json>,"status"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "chat_plugin_actions_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "chat_plugin_actions_connection_id_fkey"
+      columns: ["connection_id"]
+isOneToOne: false
+      referencedRelation: "integration_connections"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "chat_plugin_actions_conversation_id_fkey"
+      columns: ["conversation_id"]
+isOneToOne: false
+      referencedRelation: "conversations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "chat_plugin_actions_message_id_fkey"
+      columns: ["message_id"]
+isOneToOne: false
+      referencedRelation: "messages"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "chat_plugin_actions_requester_id_fkey"
+      columns: ["requester_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"client_access_requests": {
                   Row: {
                     "client_id": string,"company_id": string,"created_at": string,"decided_at": string | null,"decided_by": string | null,"duration_days": number | null,"expires_at": string | null,"id": string,"reason": string | null,"requester_id": string,"status": string
@@ -798,6 +842,38 @@ isOneToOne: false
                     {
       foreignKeyName: "integration_provider_apps_updated_by_fkey"
       columns: ["updated_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"integration_requests": {
+                  Row: {
+                    "company_id": string,"created_at": string,"decided_at": string | null,"decided_by": string | null,"id": string,"provider": string,"requested_by": string,"status": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "company_id": string,"created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"id"?: string,"provider": string,"requested_by": string,"status"?: string
+                  }
+                  Update: {
+                    "company_id"?: string,"created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"id"?: string,"provider"?: string,"requested_by"?: string,"status"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "integration_requests_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "integration_requests_decided_by_fkey"
+      columns: ["decided_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "integration_requests_requested_by_fkey"
+      columns: ["requested_by"]
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
@@ -2818,6 +2894,11 @@ isOneToOne: false
 "decide_client_access":
 { Args: { "p_approve": boolean,"p_days"?: number,"p_request": string }; Returns: undefined
                            },
+"decide_integration_request":
+{ Args: { "p_approve": boolean,"p_request": string }; Returns: {
+              "changed": boolean,"provider": string,"status": string
+            }[]
+                           },
 "decide_memory_conflict":
 { Args: { "p_choice": string,"p_suggestion": string }; Returns: string
                            },
@@ -3133,6 +3214,9 @@ isOneToOne: false
                            },
 "request_client_access":
 { Args: { "p_client": string,"p_days"?: number,"p_reason"?: string }; Returns: undefined
+                           },
+"request_integration":
+{ Args: { "p_company": string,"p_provider": string }; Returns: string
                            },
 "resolve_memory_flag":
 { Args: { "p_flag": string,"p_keep"?: string }; Returns: undefined

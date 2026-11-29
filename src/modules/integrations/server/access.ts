@@ -1,5 +1,6 @@
 import "server-only";
 import { logEvent } from "@/lib/log";
+import { simulatedIntegrationsEnabled } from "@/lib/env";
 import type { MemberContext } from "@/lib/auth/guards";
 import { hasScope } from "@/lib/auth/context";
 import { capability, isProviderId, PROVIDERS, scopesFor, type ProviderDef, type ProviderId } from "../providers";
@@ -40,7 +41,9 @@ export async function providerAvailability(companyId: string): Promise<ProviderA
   const disabled = new Set(disabledList);
   const keyReady = integrationsConfigured();
   return Object.values(PROVIDERS).map((p) => {
-    const reason = p.status === "soon" ? "soon" : !clients.get(p.id) ? "not_configured" : !keyReady ? "no_key" : disabled.has(p.id) ? "disabled" : null;
+    // The simulated provider of the automated tests is "soon" everywhere but in test mode (never listed then).
+    const built = p.status === "available" || (p.status === "test" && simulatedIntegrationsEnabled());
+    const reason = !built ? "soon" : !clients.get(p.id) ? "not_configured" : !keyReady ? "no_key" : disabled.has(p.id) ? "disabled" : null;
     return { id: p.id, ready: reason === null, reason, companyDisabled: disabled.has(p.id) };
   });
 }

@@ -7,7 +7,7 @@ import { PROVIDERS } from "@/modules/integrations/providers";
  * Deployment readiness (V1.1 phase 12): every setting the code reads is documented in .env.example, so
  * nothing is forgotten when a new environment is set up. Variables set by the platform itself are left out.
  */
-const PLATFORM = new Set(["NODE_ENV", "NEXT_RUNTIME", "VERCEL_GIT_COMMIT_SHA", "VERCEL_GIT_COMMIT_REF", "VERCEL_ENV", "VERCEL_URL"]);
+const PLATFORM = new Set(["NODE_ENV", "NEXT_RUNTIME", "VERCEL", "VERCEL_GIT_COMMIT_SHA", "VERCEL_GIT_COMMIT_REF", "VERCEL_ENV", "VERCEL_URL"]);
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {

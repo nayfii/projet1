@@ -4,7 +4,7 @@ import * as React from "react";
 import ReactMarkdown, { type Components, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { cn } from "@/lib/utils";
-import { linkCitations } from "@/modules/memory/citations";
+import { linkAppCitations, linkCitations } from "@/modules/memory/citations";
 import { MAY_HOLD_MATH } from "../blocks/math";
 import { AnswerBlockView } from "./blocks/answer-block";
 import { fenceIsClosed, rehypeClosedFences } from "./blocks/closed-fences";
@@ -42,15 +42,24 @@ function useMathSupport(wanted: boolean): MathSupport | null {
  * an artifact, a ready-to-send card, a diagram…) are drawn by their view (`blocks/registry.ts`,
  * `ui/blocks/answer-block.tsx`); formulas by KaTeX once loaded (`useMathSupport`).
  */
-function MarkdownView({ children, className, onCite }: { children: string; className?: string; onCite?: (position: number) => void }) {
-  // "[S1]" citations become small badges that open the Source Proof.
-  const cited = onCite ? linkCitations(children) : children;
+function MarkdownView({ children, className, onCite, onCiteApp }: { children: string; className?: string; onCite?: (position: number) => void; onCiteApp?: (n: number) => void }) {
+  // "[S1]" citations become small badges that open the Source Proof; "[A1]" ones the item read from an app.
+  const sourced = onCite ? linkCitations(children) : children;
+  const cited = onCiteApp ? linkAppCitations(sourced) : sourced;
   const math = useMathSupport(MAY_HOLD_MATH.test(cited));
   const content = math ? math.normalise(cited) : cited;
   const withCitations = React.useMemo<Components>(
     () => ({
       ...components,
       a: ({ href, title, children: label }) => {
+        const app = href?.match(/^#app-(\d+)$/);
+        if (app && onCiteApp) {
+          return (
+            <button type="button" onClick={() => onCiteApp(Number(app[1]))} className="mx-0.5 inline-flex h-4 min-w-4 -translate-y-px items-center justify-center rounded bg-muted px-1 align-middle text-[10px] font-semibold leading-none text-foreground hover:bg-accent">
+              {`A${app[1]}`}
+            </button>
+          );
+        }
         const cite = href?.match(/^#source-(\d+)$/);
         if (cite && onCite) {
           return (
@@ -66,7 +75,7 @@ function MarkdownView({ children, className, onCite }: { children: string; class
         return components.a ? (components.a as (p: { href?: string; title?: string; children?: React.ReactNode }) => React.ReactNode)({ href, title, children: label }) : null;
       },
     }),
-    [onCite],
+    [onCite, onCiteApp],
   );
   const withMath = React.useMemo<Components>(() => (math ? { ...withCitations, ...math.components } : withCitations), [math, withCitations]);
   return (

@@ -46,13 +46,14 @@ export async function POST(request: Request) {
       };
       task = (async () => {
         // What the turn's log line says: how it ended, which provider answered (codes only).
-        const outcome: { status: string; code: string | null; provider: string | null; auto: boolean } = { status: "stopped", code: null, provider: null, auto: false };
+        const outcome: { status: string; code: string | null; provider: string | null; auto: boolean; apps: number } = { status: "stopped", code: null, provider: null, auto: false, apps: 0 };
         try {
           for await (const event of prepared.run()) {
             if (event.type === "meta") {
               outcome.provider = event.model.provider;
               outcome.auto = event.routing !== null;
-            } else if (event.type === "done") outcome.status = "ok";
+            } else if (event.type === "app" && event.status === "running") outcome.apps += 1;
+            else if (event.type === "done") outcome.status = "ok";
             else if (event.type === "posted") outcome.status = "posted";
             else if (event.type === "error") {
               outcome.status = "error";

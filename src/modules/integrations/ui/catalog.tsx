@@ -4,37 +4,67 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useFormatter, useNow, useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { CheckCircle2Icon, CircleAlertIcon, PlugIcon, RefreshCwIcon, ShieldCheckIcon, UnplugIcon } from "lucide-react";
+import { CheckCircle2Icon, CircleAlertIcon, HourglassIcon, PlugIcon, RefreshCwIcon, SendIcon, ShieldCheckIcon, UnplugIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
-import { PROVIDER_LIST, type ProviderDef } from "../providers";
+import { isProviderId, PLUGIN_CATEGORIES, PROVIDER_LIST, PROVIDERS, type ProviderDef } from "../providers";
 import type { ProviderAvailability } from "../server/access";
-import type { ConnectionView } from "../server/queries";
-import { checkConnectionAction, revokeConnectionAction, setProviderEnabledAction } from "../server/actions";
+import type { ConnectionView, PluginRequestView } from "../server/queries";
+import { checkConnectionAction, decidePluginRequestAction, requestPluginAction, revokeConnectionAction, setProviderEnabledAction } from "../server/actions";
 import { PluginTile } from "./provider-logo";
 import { useActionTransition } from "@/lib/action-client";
 
 /**
- * Plugins (CLAUDE.md §12): one card per app, with what Cendr does with it in one line and its state.
- * "Connecter" goes straight to the provider's consent screen when there is nothing to choose (one app,
- * for oneself); otherwise a short dialog asks which apps (only their permissions are asked) and, for the
- * Owner and Admins with the "models" scope, for whom. An app our team has not set up yet is shown
- * "Bientôt disponible", never as a button that cannot work.
+ * Plugins (CLAUDE.md §12, Mission 20): the catalogue, by category. Each card says what Cendr does with the
+ * app in one line, the permissions it asks in plain words (what it reads, what it may write — always after
+ * the person's confirmation in the chat), and its state for this person: "Bientôt disponible" (our team has
+ * not set it up, or not built), "Prêt à connecter", "Connecté" with the last synchronisation, "À reconnecter",
+ * "Désactivé par votre entreprise" — where a member may ask the Owner to allow it ("En attente de validation").
+ * The Owner and "models" Admins allow or switch off each plugin for the company and answer the requests;
+ * everyone connects their own account. "Connecter" goes straight to the provider's consent screen when there
+ * is nothing to choose; otherwise a short dialog asks which apps and, for those who govern, for whom.
+ * Entries beyond the first providers are shown "Bientôt" only, never a button that cannot work.
  */
-export function IntegrationsCatalog({ availability, connections, canGovern }: { availability: ProviderAvailability[]; connections: ConnectionView[]; canGovern: boolean }) {
+export function IntegrationsCatalog({
+  availability,
+  connections,
+  canGovern,
+  requests,
+}: {
+  availability: ProviderAvailability[];
+  connections: ConnectionView[];
+  canGovern: boolean;
+  requests: PluginRequestView[];
+}) {
+  const t = useTranslations("integrations");
+  const availabilityOf = (id: string) => availability.find((a) => a.id === id)!;
+  // The simulated provider of the automated tests is listed only where our server says it exists (test mode).
+  const visible = PROVIDER_LIST.filter((p) => p.status !== "test" || availabilityOf(p.id)?.reason !== "soon");
+  const sections = PLUGIN_CATEGORIES.map((category) => ({ category, providers: visible.filter((p) => p.category === category) })).filter((s) => s.providers.length > 0);
   return (
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" data-testid="integrations-catalog">
-      {PROVIDER_LIST.map((provider) => (
-        <PluginCard
-          key={provider.id}
-          provider={provider}
-          availability={availability.find((a) => a.id === provider.id)!}
-          connections={connections.filter((c) => c.provider === provider.id)}
-          canGovern={canGovern}
-        />
+    <div className="space-y-8" data-testid="integrations-catalog">
+      {canGovern ? <RequestsPanel requests={requests} /> : null}
+      {sections.map(({ category, providers }) => (
+        <section key={category} aria-labelledby={`category-${category}`} className="space-y-3" data-testid={category === "test" ? "test-plugins" : `category-${category}`}>
+          <h2 id={`category-${category}`} className="text-[13px] font-medium text-muted-foreground">
+            {t(`category.${category}`)}
+          </h2>
+          <div className="motion-stagger grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {providers.map((provider) => (
+              <PluginCard
+                key={provider.id}
+                provider={provider}
+                availability={availabilityOf(provider.id)}
+                connections={connections.filter((c) => c.provider === provider.id)}
+                canGovern={canGovern}
+                requested={requests.some((r) => r.provider === provider.id && r.mine)}
+              />
+            ))}
+          </div>
+        </section>
       ))}
     </div>
   );
@@ -46,7 +76,37 @@ const connectHref = (provider: string, scope: "personal" | "company", apps: stri
 const upcoming = (provider: ProviderDef, availability: ProviderAvailability) =>
   provider.status === "soon" || availability.reason === "soon" || availability.reason === "not_configured" || availability.reason === "no_key";
 
-function PluginCard({ provider, availability, connections, canGovern }: { provider: ProviderDef; availability: ProviderAvailability; connections: ConnectionView[]; canGovern: boolean }) {
+type CardState = "soon" | "disabled" | "requested" | "connected" | "expired" | null;
+
+/** What a plugin may read and write, in plain words (from its capabilities' descriptors). */
+function Permissions({ provider }: { provider: ProviderDef }) {
+  const t = useTranslations("integrations");
+  const kinds = (kind: "read" | "write") => [...new Set(provider.capabilities.filter((c) => c.kind === kind).map((c) => c.data))];
+  const reads = kinds("read");
+  const writes = kinds("write");
+  if (reads.length + writes.length === 0) return null;
+  return (
+    <dl className="mt-3 space-y-1 text-xs" data-testid="permissions">
+      {reads.length ? (
+        <div className="flex gap-2">
+          <dt className="w-16 shrink-0 text-muted-foreground">{t("read")}</dt>
+          <dd>{reads.map((d) => t(`data.${d}.read`)).join(" · ")}</dd>
+        </div>
+      ) : null}
+      {writes.length ? (
+        <div className="flex gap-2">
+          <dt className="w-16 shrink-0 text-muted-foreground">{t("write")}</dt>
+          <dd>
+            {writes.map((d) => t(`data.${d}.write`)).join(" · ")}
+            <span className="text-muted-foreground"> · {t("afterConfirmation")}</span>
+          </dd>
+        </div>
+      ) : null}
+    </dl>
+  );
+}
+
+function PluginCard({ provider, availability, connections, canGovern, requested }: { provider: ProviderDef; availability: ProviderAvailability; connections: ConnectionView[]; canGovern: boolean; requested: boolean }) {
   const t = useTranslations("integrations");
   const tErrors = useTranslations("errors");
   const router = useRouter();
@@ -62,20 +122,31 @@ function PluginCard({ provider, availability, connections, canGovern }: { provid
   const hasCompany = connections.some((c) => c.scope === "company");
   const canConnect = availability.ready && (!mine || (canGovern && !hasCompany));
   const direct = !canGovern && provider.apps.length === 1;
-  const state = coming ? "soon" : availability.reason === "disabled" ? "disabled" : own.some((c) => c.status === "active") ? "connected" : own.length ? "expired" : null;
+  const state: CardState = coming
+    ? "soon"
+    : availability.reason === "disabled"
+      ? requested && !canGovern
+        ? "requested"
+        : "disabled"
+      : own.some((c) => c.status === "active")
+        ? "connected"
+        : own.length
+          ? "expired"
+          : null;
 
   return (
-    <section className="flex flex-col rounded-2xl border bg-card p-4" aria-labelledby={`provider-${provider.id}`} data-testid={`provider-${provider.id}`}>
+    <section className="flex flex-col rounded-2xl border bg-card p-4" aria-labelledby={`provider-${provider.id}`} data-testid={`provider-${provider.id}`} data-state={state ?? "available"}>
       <div className="flex items-start gap-3">
-        <PluginTile provider={provider.id} />
+        <PluginTile provider={provider.id} name={provider.name} />
         <div className="min-w-0 flex-1">
-          <h2 id={`provider-${provider.id}`} className="truncate text-[15px] font-semibold tracking-tight">
+          <h3 id={`provider-${provider.id}`} className="truncate text-[15px] font-semibold tracking-tight">
             {provider.name}
-          </h2>
+          </h3>
           <StateBadge state={state} />
         </div>
       </div>
       <p className="mt-3 text-[13px] leading-relaxed text-muted-foreground">{t(`provider.${provider.id}.tagline`)}</p>
+      {provider.status !== "soon" ? <Permissions provider={provider} /> : null}
 
       {own.length > 0 ? (
         <ul className="mt-3 space-y-2" data-testid="connections">
@@ -103,6 +174,26 @@ function PluginCard({ provider, availability, connections, canGovern }: { provid
         ) : mine && availability.ready && provider.apps.length > 1 ? (
           <Button size="sm" variant="outline" onClick={() => setConnecting(true)}>
             {t("editApps")}
+          </Button>
+        ) : null}
+        {state === "disabled" && !canGovern ? (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={pending}
+            onClick={() =>
+              start(async () => {
+                const result = await requestPluginAction({ provider: provider.id });
+                if (!result.ok) toast.error(tErrors(result.error));
+                else {
+                  toast.success(t("request.sent", { name: provider.name }));
+                  router.refresh();
+                }
+              })
+            }
+          >
+            <SendIcon />
+            {t("request.ask")}
           </Button>
         ) : null}
         {provider.status !== "soon" ? (
@@ -154,7 +245,7 @@ function PluginCard({ provider, availability, connections, canGovern }: { provid
   );
 }
 
-function StateBadge({ state }: { state: "soon" | "disabled" | "connected" | "expired" | null }) {
+function StateBadge({ state }: { state: CardState }) {
   const t = useTranslations("integrations");
   if (!state) return <p className="text-xs text-muted-foreground">{t("state.available")}</p>;
   if (state === "connected")
@@ -171,10 +262,65 @@ function StateBadge({ state }: { state: "soon" | "disabled" | "connected" | "exp
         {t("state.expired")}
       </Badge>
     );
+  if (state === "requested")
+    return (
+      <Badge variant="warning" className="mt-0.5" data-testid="not-ready">
+        <HourglassIcon />
+        {t("state.requested")}
+      </Badge>
+    );
   return (
     <Badge variant="outline" className="mt-0.5" data-testid="not-ready">
       {t(`state.${state}`)}
     </Badge>
+  );
+}
+
+/** For the Owner and "models" Admins: members' requests to allow a plugin, answered in one click. */
+function RequestsPanel({ requests }: { requests: PluginRequestView[] }) {
+  const t = useTranslations("integrations");
+  const tErrors = useTranslations("errors");
+  const format = useFormatter();
+  const now = useNow({ updateInterval: 60_000 });
+  const router = useRouter();
+  const [pending, start] = useActionTransition();
+  if (requests.length === 0) return null;
+  const decide = (requestId: string, approve: boolean, name: string) =>
+    start(async () => {
+      const result = await decidePluginRequestAction({ requestId, approve });
+      if (!result.ok) toast.error(tErrors(result.error));
+      else {
+        toast.success(approve ? t("request.approved", { name }) : t("request.declined"));
+        router.refresh();
+      }
+    });
+  return (
+    <section className="motion-enter space-y-2" aria-labelledby="plugin-requests" data-testid="plugin-requests">
+      <h2 id="plugin-requests" className="flex items-center gap-2 text-sm font-medium">
+        <HourglassIcon className="size-4 text-warning" />
+        {t("request.title")}
+        <span className="rounded-full bg-warning-soft px-1.5 text-[11px] font-medium tabular-nums text-warning">{requests.length}</span>
+      </h2>
+      <ul className="divide-y overflow-hidden rounded-xl border bg-card">
+        {requests.map((r) => {
+          const name = isProviderId(r.provider) ? PROVIDERS[r.provider].name : r.provider;
+          return (
+            <li key={r.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+              <span className="min-w-0 flex-1 text-sm">
+                {t("request.line", { who: r.requesterName ?? "?", name })}
+                <span className="block text-xs text-muted-foreground">{format.relativeTime(new Date(Math.min(Date.parse(r.createdAt), now.getTime())), now)}</span>
+              </span>
+              <Button size="sm" disabled={pending} onClick={() => decide(r.id, true, name)}>
+                {t("request.approve")}
+              </Button>
+              <Button size="sm" variant="ghost" disabled={pending} onClick={() => decide(r.id, false, name)}>
+                {t("request.decline")}
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 
@@ -202,7 +348,8 @@ function ConnectionRow({ connection: c, canGovern }: { connection: ConnectionVie
       </p>
       <p className="mt-0.5 text-xs text-muted-foreground">
         {c.mine ? t("connectedByYou") : t("connectedBy", { name: c.ownerName ?? "?" })} · {c.apps.map((a) => t(`app.${a}` as "app.gmail")).join(", ")}
-        {c.lastUsedAt ? ` · ${t("lastUsed", { when: format.relativeTime(new Date(Math.min(Date.parse(c.lastUsedAt), now.getTime())), now) })}` : ""}
+        {" · "}
+        {c.lastUsedAt ? t("lastSync", { when: format.relativeTime(new Date(Math.min(Date.parse(c.lastUsedAt), now.getTime())), now) }) : t("neverSynced")}
       </p>
       {mayManage ? (
         <div className="mt-2 flex flex-wrap items-center gap-1">
@@ -310,7 +457,7 @@ function DetailsDialog({
                   </Badge>
                   <span>
                     {t(`capability.${c.id.replace(".", "_")}` as "capability.gmail_search")}
-                    <span className="text-muted-foreground"> · {c.uses.filter((u) => u !== "chat").map((u) => t(`use.${u}`)).join(", ")}</span>
+                    <span className="text-muted-foreground"> · {c.uses.map((u) => t(`use.${u}`)).join(", ")}</span>
                   </span>
                 </li>
               ))}

@@ -2,6 +2,7 @@ import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import type { ProviderDef, ProviderId } from "../providers";
 import { fetchWithTimeout, TOKEN_TIMEOUT_MS } from "./http";
+import { simulatedExchange, simulatedRefresh } from "./simulated";
 
 /**
  * OAuth 2.0 with each provider's official endpoints: the authorize address (with PKCE where the
@@ -139,6 +140,14 @@ async function accountOf(provider: ProviderId, accessToken: string, json: Record
 
 /** The code the provider sent back, exchanged for tokens; then who the account is. */
 export async function exchangeCode(provider: ProviderDef, client: OAuthClient, input: { code: string; redirectUri: string; codeVerifier: string; scopes: string[] }): Promise<TokenSet> {
+  // Test mode only: the simulated provider answers on our server (it refuses outside test mode).
+  if (provider.id === "simulated") {
+    try {
+      return simulatedExchange(input.code, input.scopes);
+    } catch {
+      throw new OAuthError("exchange_failed");
+    }
+  }
   const params: Record<string, string> = { grant_type: "authorization_code", code: input.code, redirect_uri: input.redirectUri };
   if (provider.oauth!.pkce) params.code_verifier = input.codeVerifier;
   const json = await tokenRequest(provider, client, params);
@@ -147,6 +156,11 @@ export async function exchangeCode(provider: ProviderDef, client: OAuthClient, i
 }
 
 export async function refreshTokens(provider: ProviderDef, client: OAuthClient, refreshToken: string, scopes: string[]): Promise<Omit<TokenSet, "account">> {
+  if (provider.id === "simulated") {
+    const next = await simulatedRefresh(refreshToken, scopes).catch(() => "invalid_grant" as const);
+    if (next === "invalid_grant") throw new OAuthError("invalid_grant");
+    return next;
+  }
   const json = await tokenRequest(provider, client, { grant_type: "refresh_token", refresh_token: refreshToken });
   return readTokens(provider, json, refreshToken, scopes);
 }
@@ -156,6 +170,7 @@ export async function refreshTokens(provider: ProviderDef, client: OAuthClient, 
  * endpoint: the tokens are deleted on our side and the person can remove the app from their account.
  */
 export async function revokeTokens(provider: ProviderDef, client: OAuthClient, tokens: { accessToken: string; refreshToken: string | null }): Promise<boolean> {
+  if (provider.id === "simulated") return true;
   const url = provider.oauth?.revokeUrl;
   if (!url) return false;
   const token = tokens.refreshToken ?? tokens.accessToken;
