@@ -271,7 +271,7 @@ Map of the master protocol's concepts to the code. **Extend the "Base" column; n
 | `@fontsource-variable/inter`, `geist` | 5.3.0, ^1.8 | Inter (app, motion preview), Geist Mono | `app/layout.tsx`, vendor copy |
 | `react-markdown`, `remark-gfm` | 10.1.0, 4.0.1 | answers' Markdown | `conversations/ui/markdown.tsx` |
 | `mermaid` | 11.17.2 | diagrams in answers, loaded on demand (CHAT_PARITY 15.1) | `conversations/ui/blocks/mermaid.ts` |
-| `katex`, `remark-math` | 0.16.47, 6.0.0 | formulas in answers, loaded on demand | `conversations/ui/blocks/math-view.tsx` |
+| `katex`, `remark-math` | 0.18.11, 6.0.0 | formulas in answers, loaded on demand | `conversations/ui/blocks/math-view.tsx` |
 | `highlight.js` | 11.12.0 | code highlighting in answers, loaded on demand | `conversations/ui/blocks/highlight.ts` |
 | `unified`, `remark-parse` | 11 | Markdown → export blocks | `exports/blocks.ts` |
 | `docx`, `pdfkit`, `exceljs` | 9.8.1, 0.20.2, 4.4.0 | Word, PDF, Excel exports; XLSX reading | `exports`, `documents` |

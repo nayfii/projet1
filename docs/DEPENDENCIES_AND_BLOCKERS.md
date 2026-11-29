@@ -49,7 +49,7 @@ anywhere). Transitive packages added with them: 102, all MIT, ISC, BSD-3-Clause 
 | Library | Version (published) | Licence | Purpose | Notes |
 |---|---|---|---|---|
 | `mermaid` | 11.17.2 (2026-08-25) | MIT | diagrams in answers (15.1) | 11.x kept on purpose: 12.x adds `elkjs` (EPL-2.0 OR GPL-3.0), outside our licence rule. Its sanitiser `dompurify` is pinned to 3.4.18 (2026-11-14) by an override in `pnpm-workspace.yaml`: 3.5.0, which Mermaid's range would take, was 7 days old |
-| `katex` | 0.16.47 (2026-05-16) | MIT | formulas in answers (15.1) | the same version Mermaid uses (one copy) |
+| `katex` | 0.18.11 (2026-10-01) | MIT | formulas in answers (15.1) | moved from 0.16.47 the same day for advisory GHSA-238p-pmpm-9mq7 (low: an existing prototype pollution could bypass `trust`). Mermaid keeps its own 0.16 copy for maths inside diagrams (lazy, rarely used); revisit when Mermaid moves to 0.18 |
 | `remark-math` | 6.0.0 (2023-09-19) | MIT | reads `$$…$$` in answers for KaTeX (15.1) | with `micromark-extension-math` 3.1.0 and `mdast-util-math` 3.0.0 (MIT) |
 | `highlight.js` | 11.12.0 (2026-08-12) | BSD-3-Clause | code highlighting in answers (15.1) | core and 25 languages only |
 
