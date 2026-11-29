@@ -9,7 +9,7 @@ import { getMyQuota } from "@/modules/usage/server/quota";
 /** `provider_restricted`: the content belongs to memories kept away from every model the company could use. */
 export type MemoryTaskError = "quota_exceeded" | "no_model_available" | "provider_error" | "provider_restricted";
 
-type MemoryTaskFeature = "memory" | "handover" | "agent" | "client_summary" | "title" | "dictation" | "workflow";
+type MemoryTaskFeature = "memory" | "handover" | "agent" | "client_summary" | "title" | "dictation" | "workflow" | "meeting";
 
 /** Titles and the dictation cleanup are waited for (the browser gives up on the cleanup after 3 s). */
 const QUICK: ReadonlySet<MemoryTaskFeature> = new Set(["title", "dictation"]);

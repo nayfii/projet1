@@ -6,6 +6,7 @@ import { listCompaniesForPlatform, listPlans } from "@/modules/platform/server/q
 import { getPlatformCompanyCredits } from "@/modules/usage/server/queries";
 import { CompaniesManager } from "@/modules/platform/ui/companies-manager";
 import { SignupSwitch } from "@/modules/platform/ui/signup-switch";
+import { DeletionGrace } from "@/modules/platform/ui/deletion-grace";
 import { createClient } from "@/lib/supabase/server";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -22,7 +23,7 @@ export default async function PlatformCompaniesPage({ searchParams }: PageProps<
     listCompaniesForPlatform(),
     listPlans(),
     getPlatformCompanyCredits(),
-    supabase.from("platform_settings").select("open_signup").maybeSingle(),
+    supabase.from("platform_settings").select("open_signup, company_deletion_grace_days").maybeSingle(),
   ]);
   return (
     <PageContainer className="max-w-6xl">
@@ -39,6 +40,7 @@ export default async function PlatformCompaniesPage({ searchParams }: PageProps<
           pendingInvitations: Number(c.pending_invitations),
           ownerEmail: c.owner_email,
           createdAt: c.created_at,
+          deletionDueAt: c.deletion_due_at ?? null,
           credits: credits.get(c.id) ?? null,
         }))}
         plans={plans.filter((p) => p.is_active).map((p) => ({ id: p.id, name: p.name }))}
@@ -46,6 +48,9 @@ export default async function PlatformCompaniesPage({ searchParams }: PageProps<
       />
       <div className="mt-6">
         <SignupSwitch open={settings?.open_signup ?? false} />
+      </div>
+      <div className="mt-3">
+        <DeletionGrace days={settings?.company_deletion_grace_days ?? 30} />
       </div>
     </PageContainer>
   );

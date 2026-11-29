@@ -208,7 +208,7 @@ collected throughout: the observation window has not started.
 | Connection sign-in states (OAuth state, PKCE verifier) | refused after **10 minutes**; deleted by our clock | — |
 | Source Proof quotes, client briefs, copies of a deleted memory entry or document | **removed with it** (2026-11-29, docs/CONSCIOUSNESS.md §4b); the answer's own text stays | — |
 | Our console's check screenshots | no expiry | e.g. 90 days |
-| Deleted company | not implemented as an automatic purge | procedure + purge job |
+| Deleted company | scheduled by its Owner, reversible during a grace period our team sets (30 days by default), then deleted by our clock with its files and the accounts that belonged to it only (Mission 07 part 2, docs/SECURITY.md "Export and deletion") | confirm the grace period (DEPENDENCIES #14) |
 
 Status: **MISSING** (durations to be decided by the founder with legal advice, then implemented as jobs).
 
@@ -223,7 +223,7 @@ Status: **MISSING** (durations to be decided by the founder with legal advice, t
 | 32 | Security of processing | partial (this matrix) |
 | 33–34 | Breach notification | HUMAN (procedure §9) |
 | 35 | Impact assessment (AI processing of employee data) | LEGAL/EXT (likely needed) |
-| 15–22 | Rights of access, rectification, erasure, portability | partial (memory entries and personal notes editable and deletable; account export and deletion MISSING) |
+| 15–22 | Rights of access, rectification, erasure, portability | partial (memory entries and personal notes editable and deletable; since Mission 07 part 2 a person's and a company's export — JSON, Markdown, CSV — and deletion, built and tested; legal review and the founder's decisions DEPENDENCIES #14 still open) |
 | 44–49 | International transfers (US AI providers) | LEGAL/EXT (SCCs / adequacy, provider terms) |
 
 ## 13. Security test results (latest)

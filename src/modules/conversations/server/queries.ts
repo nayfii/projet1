@@ -227,7 +227,8 @@ async function loadTimeline(supabase: UserClientLike, conversationId: string, id
   const actionsByMessage = new Map<string, PluginActionView[]>();
   for (const a of actionRows) {
     const row = a as unknown as PluginActionRow & { connection: { account_label: string | null } | null };
-    actionsByMessage.set(row.message_id, [...(actionsByMessage.get(row.message_id) ?? []), toActionView(row, row.connection?.account_label ?? null)]);
+    if (!row.message_id) continue;
+    actionsByMessage.set(row.message_id,[...(actionsByMessage.get(row.message_id) ?? []), toActionView(row, row.connection?.account_label ?? null)]);
   }
 
   const now = Date.now();

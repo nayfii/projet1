@@ -355,7 +355,7 @@ function AddPeopleForm({ open, onOpenChange, conversationId, ensureConversation,
                   <input type="radio" name="history-from" className="mt-1 accent-[var(--brand)]" checked={history === m.seq} onChange={() => setHistory(m.seq)} />
                   <span className="min-w-0 flex-1">
                     <span className="block text-xs text-muted-foreground">
-                      {m.role === "assistant" ? (m.model?.label ?? t("ai")) : (m.author?.name ?? t("someone"))}
+                      {m.role === "assistant" ? (m.model?.label ?? t("ai")) : (m.author ? (m.author.name ?? t("someone")) : t("formerMember"))}
                       {" · "}
                       {format.dateTime(new Date(m.createdAt), { dateStyle: "short", timeStyle: "short" })}
                     </span>

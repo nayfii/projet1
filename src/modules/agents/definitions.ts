@@ -86,6 +86,17 @@ export function adaptedInstructions(instructions: string, settings: { instructio
   return addition ? `${instructions}\n\nCompany adaptations:\n${addition}` : instructions;
 }
 
+/**
+ * One variant of a built-in app's task as a company runs it (Cendr Meeting's report per kind of meeting):
+ * the app's instructions for that variant, then the company's own for it. Null when there are neither.
+ */
+export function adaptedVariant(base: string | null | undefined, variants: Record<string, unknown> | null | undefined, key: string | null | undefined): string | null {
+  if (!key) return null;
+  const own = typeof variants?.[key] === "string" ? (variants[key] as string).trim() : "";
+  const parts = [base?.trim(), own ? `Company adaptations for this type:\n${own}` : ""].filter(Boolean);
+  return parts.length ? parts.join("\n") : null;
+}
+
 /** Instruction appended for the chosen output format. */
 export function outputFormatInstruction(format: OutputFormat): string | null {
   switch (format) {

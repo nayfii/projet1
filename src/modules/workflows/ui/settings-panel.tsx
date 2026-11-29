@@ -42,6 +42,7 @@ const TRIGGER_FIELDS: Record<string, string[]> = {
   "trigger.schedule": ["scheduled_at"],
   "trigger.email": ["from", "subject", "snippet", "date"],
   "trigger.webhook": ["…"],
+  "trigger.meeting": ["title", "date", "summary", "decisions", "actions", "questions", "client", "link"],
 };
 
 /** Variables available to a node: the trigger's fields and the outputs of the steps before it. */

@@ -24,6 +24,11 @@ export const RATE_LIMITS = {
    * the browser waits when refused), starting, ending, importing or retrying a meeting.
    */
   meeting: { max: 120, windowSeconds: 60 },
+  /**
+   * Cendr Meeting's AI work a person asks for (Mission 25): a follow-up e-mail, the next meeting's brief, a
+   * comparison, a report written again for another kind of meeting.
+   */
+  meeting_ai: { max: 20, windowSeconds: 60 },
   /** Live highlighting while typing (`/api/hide/detect`): no AI, but it tells whether a word is on the company's lists. */
   hide_detect: { max: 240, windowSeconds: 60 },
   /**
@@ -36,6 +41,13 @@ export const RATE_LIMITS = {
    * No AI and no credits, but server time: a person downloading by hand never reaches it.
    */
   export: { max: 60, windowSeconds: 60 },
+  /**
+   * "Exporter mes données" and the company's export (Mission 07 part 2): each builds a ZIP of everything on our
+   * server. One at a time per person and kind anyway (`request_data_export`); this bounds how often.
+   */
+  data_export: { max: 5, windowSeconds: 3600 },
+  /** Deleting one's account, scheduling or cancelling the company's deletion (each attempt checks an e-mail or a name, and a code). */
+  data_deletion: { max: 10, windowSeconds: 3600 },
 } as const satisfies Record<string, { max: number; windowSeconds: number }>;
 
 export type RateBucket = keyof typeof RATE_LIMITS;

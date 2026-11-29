@@ -166,8 +166,10 @@ export async function logIntegration(
 export type PluginActionRow = {
   id: string;
   company_id: string;
-  conversation_id: string;
-  message_id: string;
+  /** The chat answer it hangs on; null for a card on a meeting (`meeting_id`, Mission 25). */
+  conversation_id: string | null;
+  message_id: string | null;
+  meeting_id?: string | null;
   requester_id: string;
   connection_id: string;
   provider: string;
@@ -183,11 +185,13 @@ export type PluginActionRow = {
 
 const ACTION_COLUMNS = "id, company_id, conversation_id, message_id, requester_id, connection_id, provider, capability, input, spans, status, result, error, expires_at, created_at";
 
-/** A write the AI proposed: stored, never run (the person confirms it on its card). */
+/**
+ * A write proposed by the AI under an answer, or asked by the person from a meeting (its follow-up sent
+ * through their mailbox, Mission 25): stored, never run (the person confirms it on its card).
+ */
 export async function insertPluginAction(row: {
   companyId: string;
-  conversationId: string;
-  messageId: string;
+  place: { conversationId: string; messageId: string } | { meetingId: string };
   requesterId: string;
   connectionId: string;
   provider: string;
@@ -195,12 +199,12 @@ export async function insertPluginAction(row: {
   input: Record<string, unknown>;
   spans: PluginActionRow["spans"];
 }): Promise<PluginActionRow> {
+  const place = "meetingId" in row.place ? { meeting_id: row.place.meetingId } : { conversation_id: row.place.conversationId, message_id: row.place.messageId };
   const { data, error } = await createAdminClient()
     .from("chat_plugin_actions")
     .insert({
       company_id: row.companyId,
-      conversation_id: row.conversationId,
-      message_id: row.messageId,
+      ...place,
       requester_id: row.requesterId,
       connection_id: row.connectionId,
       provider: row.provider,
@@ -253,6 +257,15 @@ export async function cancelPluginAction(id: string, requesterId: string): Promi
 export async function readDisabledProviders(companyId: string): Promise<string[]> {
   const { data } = await createAdminClient().from("company_integration_settings").select("disabled_providers").eq("company_id", companyId).maybeSingle();
   return data?.disabled_providers ?? [];
+}
+
+/**
+ * Whether the company's Owner scheduled its deletion (Mission 07 part 2): its connected apps are stopped until
+ * then — no connection, no read, no write, from the chat, a meeting or a workflow (`providerAvailability`).
+ */
+export async function companyBeingDeleted(companyId: string): Promise<boolean> {
+  const { data } = await createAdminClient().from("companies").select("deletion_due_at").eq("id", companyId).maybeSingle();
+  return Boolean(data?.deletion_due_at);
 }
 
 // ─── Our team's provider apps (Plugins, our console) ───────────────────────────────────────────────

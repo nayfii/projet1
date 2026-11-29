@@ -94,7 +94,16 @@
     "meeting_empty": "Nothing was recorded in this meeting.",
     "meeting_too_long": "A meeting lasts 4 hours at most.",
     "upload_failed": "The file could not be uploaded. Try again.",
-    "unknown": "Something went wrong. Please try again."
+    "unknown": "Something went wrong. Please try again.",
+    "export_running": "An export is already being prepared. Wait until it is ready.",
+    "email_mismatch": "The address you typed does not match your account's.",
+    "sole_owner": "You are the company's owner: delete the company first, and your account will be deleted with it.",
+    "two_step_required": "Enter the code from your authenticator app.",
+    "two_step_invalid": "This code is not valid. Enter the code your app shows now.",
+    "company_name_mismatch": "The name you typed does not match the company's name.",
+    "deletion_scheduled": "The company's deletion is already scheduled.",
+    "grace_over": "The grace period is over: the deletion is under way and can no longer be cancelled.",
+    "company_deleting": "The company's deletion is scheduled: AI and connected apps are stopped."
   },
   "auth": {
     "signInTitle": "Sign in",
@@ -125,7 +134,8 @@
     "backToSignIn": "Back to sign-in",
     "resetTitle": "New password",
     "resetSubtitle": "Choose your new password for {email}.",
-    "resetSave": "Save and continue"
+    "resetSave": "Save and continue",
+    "accountDeleted": "Your account has been deleted."
   },
   "invite": {
     "metaTitle": "Invitation",
@@ -535,7 +545,16 @@
       "meeting_created": "created a meeting",
       "meeting_linked": "linked a meeting to a client or project",
       "meeting_shared": "shared a meeting",
-      "meeting_deleted": "deleted a meeting"
+      "meeting_deleted": "deleted a meeting",
+      "meeting_viewed": "opened a colleague's meeting",
+      "meeting_type_changed": "changed a meeting's kind",
+      "account_deleted": "An account was deleted by its holder",
+      "company_deletion_scheduled": "scheduled the company's deletion",
+      "company_deletion_cancelled": "cancelled the company's deletion",
+      "data_export_requested": "asked for an export {kind, select, company {of the company's data} other {of their data}}",
+      "conversation_owner_left": "{person} takes over a group conversation (its owner deleted their account)",
+      "company_purged": "A company was deleted for good",
+      "settings_deletion_grace": "set the delay before a company is deleted"
     },
     "filterCategory": "Type",
     "filterPerson": "Person",
@@ -759,7 +778,13 @@
     "openSignupOn": "On: anyone signed in can create their company.",
     "companiesShown": "{shown} of {total} companies",
     "showMoreCompanies": "Show more",
-    "auditFormerMember": "Former team member"
+    "auditFormerMember": "Former team member",
+    "deletionScheduled": "Deletion on {date}",
+    "deletionGrace": "Delay before a company is deleted",
+    "deletionGraceBody": "After the owner asks, the company can still be recovered during this delay. Applies to new requests.",
+    "deletionGraceUnit": "days",
+    "deletionGraceSave": "Save",
+    "deletionGraceSaved": "Delay saved."
   },
   "system": {
     "notFoundCode": "404",
@@ -866,7 +891,8 @@
       "confront_unavailable": "Confront is not available for this question (it needs at least two allowed AIs, and a question everyone here can see).",
       "confront_too_expensive": "There are not enough credits left this month for a confrontation.",
       "images_disabled": "Image creation is switched off in your company.",
-      "rate_limited": "Too many requests in a short time. Try again in {seconds} s."
+      "rate_limited": "Too many requests in a short time. Try again in {seconds} s.",
+      "company_deleting": "The company's deletion is scheduled: AI is stopped until then. Your conversations stay readable."
     },
     "removeAttachment": "Remove {name}",
     "placeholder": "Write your message…",
@@ -1054,7 +1080,8 @@
     "warningUser": "You have used {percent}% of your AI credits this month.",
     "warningCompany": "Your company has used {percent}% of its AI credits this month.",
     "blockedUser": "You have reached your AI credit limit for this month. An administrator of your company can raise it.",
-    "blockedCompany": "Your company has reached its AI credit limit for this month. Contact your administrator."
+    "blockedCompany": "Your company has reached its AI credit limit for this month. Contact your administrator.",
+    "deleting": "The company's deletion is scheduled: AI is stopped until then. Your conversations stay readable."
   },
   "modelSettings": {
     "title": "AI models",
@@ -1654,7 +1681,8 @@
     "albertHint": "Meetings: preparation, minutes",
     "noColleaguesHint": "All your colleagues are already in it, or the company has no other member yet. The owner or an administrator can invite colleagues (Administration → Employees).",
     "noColleaguesRestricted": "Nobody else has access to the client “{client}”: this conversation is linked to it and the client is restricted.",
-    "noColleaguesRestrictedHint": "The company's owner, or an administrator or manager who manages client access, can give access to this client from its page (Manage access). The person can then be added here."
+    "noColleaguesRestrictedHint": "The company's owner, or an administrator or manager who manages client access, can give access to this client from its page (Manage access). The person can then be added here.",
+    "formerMember": "Former member"
   },
   "confronter": {
     "title": "Confront",
@@ -2084,7 +2112,9 @@
     "adaptBudget": "Budget per answer (credits)",
     "adaptBudgetHint": "Beyond it, the request is not sent or the answer stops, with an explanation. Empty: the quotas only.",
     "adaptBudgetInvalid": "A number between 0 and 100,000.",
-    "adaptBudgetNone": "None"
+    "adaptBudgetNone": "None",
+    "adaptVariants": "Per kind of meeting",
+    "adaptVariantsHint": "Added to the minutes of meetings of that kind (Meetings → “Kind of meeting”), after the instructions above."
   },
   "exports": {
     "defaultTitle": "Document",
@@ -3819,7 +3849,8 @@
       "disabled": "Your company switched this app off.",
       "soon": "This app is coming soon.",
       "no_app": "Choose at least one app to connect.",
-      "not_found": "Unknown app."
+      "not_found": "Unknown app.",
+      "deleting": "The company's deletion is scheduled: no app can be connected."
     },
     "footer": "Your access is encrypted on our servers and never shown to anyone. Cendr only asks for the permissions of the apps you choose. Actions that change something (sending an e-mail, posting a message) are recorded in the company's activity log, without their content.",
     "provider": {
@@ -3903,7 +3934,8 @@
     "use": {
       "chat": "chat",
       "memory": "Consciousness",
-      "workflow": "workflows"
+      "workflow": "workflows",
+      "meeting": "meetings"
     },
     "capability": {
       "gmail_search": "Search e-mails",
@@ -3955,7 +3987,8 @@
       "soon": "Coming soon.",
       "not_configured": "Coming soon: the Cendr team is finishing its setup.",
       "no_key": "Coming soon: the Cendr team is finishing its setup.",
-      "disabled": "Switched off by your company."
+      "disabled": "Switched off by your company.",
+      "deleting": "Stopped: the company's deletion is scheduled."
     },
     "unknownAccount": "Connected account",
     "scope": {
@@ -4242,7 +4275,8 @@
       "action_crm_update": "Update the CRM",
       "logic_approval": "Ask for approval",
       "logic_parallel": "In parallel",
-      "logic_join": "Join branches"
+      "logic_join": "Join branches",
+      "trigger_meeting": "A meeting has ended"
     },
     "desc": {
       "trigger_manual": "You start the workflow yourself, with a text or data.",
@@ -4280,7 +4314,8 @@
       "action_crm_update": "Coming soon.",
       "logic_approval": "The workflow stops and shows you what comes next; it resumes when you approve, and stops if you refuse or nobody answers in time. You are notified in Cendr (Workflows → To approve), not by e-mail yet.",
       "logic_parallel": "Runs up to three branches at the same time; \"Join branches\" gathers their results.",
-      "logic_join": "Waits for every branch, or only the first to arrive (the others stop), then goes on."
+      "logic_join": "Waits for every branch, or only the first to arrive (the others stop), then goes on.",
+      "trigger_meeting": "The first minutes of one of your meetings are ready: the workflow gets the minutes (never the transcript)."
     },
     "field": {
       "sample": "Test data",
@@ -4327,7 +4362,8 @@
       "content": "Content",
       "message": "Message for the person approving",
       "expires": "Time to answer (hours, 24 by default)",
-      "mode": "Go on when"
+      "mode": "Go on when",
+      "meeting_type": "Kind of meeting"
     },
     "option": {
       "hourly": "Every hour",
@@ -4356,7 +4392,16 @@
       "doc": "Document",
       "whiteboard": "Whiteboard",
       "all": "every branch has finished",
-      "any": "the first branch arrives"
+      "any": "the first branch arrives",
+      "meeting_any": "All my meetings",
+      "meeting_general": "General meeting",
+      "meeting_sales": "Sales",
+      "meeting_client": "Client",
+      "meeting_internal": "Internal",
+      "meeting_brainstorming": "Brainstorming",
+      "meeting_interview": "Interview",
+      "meeting_strategy": "Strategy",
+      "meeting_project_followup": "Project follow-up"
     },
     "weekday": {
       "1": "Monday",
@@ -4811,6 +4856,261 @@
       "body": "Its audio, transcript and minutes are deleted for good. Quotes of this meeting under chat answers are removed; the conversations stay.",
       "confirm": "Delete",
       "done": "Meeting deleted"
+    },
+    "type": {
+      "label": "Kind of meeting",
+      "badge": "Kind: {type}",
+      "general": "General meeting",
+      "sales": "Sales",
+      "client": "Client",
+      "internal": "Internal",
+      "brainstorming": "Brainstorming",
+      "interview": "Interview",
+      "strategy": "Strategy",
+      "project_followup": "Project follow-up",
+      "remakeTitle": "Write the minutes again?",
+      "remakeBody": "The minutes will be written again with the “{type}” template. This uses credits, like any minutes. The current ones stay shown meanwhile.",
+      "remakeConfirm": "Write them again",
+      "remaking": "Kind saved: the minutes are being written again.",
+      "saved": "Kind of meeting saved",
+      "interviewNote": "Interview: the minutes sum up what the person said. For a job interview, they never score, rank or judge the candidate: you decide."
+    },
+    "speakers": {
+      "title": "People",
+      "count": "{count, plural, one {# passage} other {# passages}}",
+      "renameNamed": "Rename {name} everywhere",
+      "fromFile": "The names come from the imported file. You can correct them.",
+      "simulated": "Test mode: speaker separation is simulated (Person 1 and Person 2 in turn).",
+      "fromTranscription": "Person 1, Person 2…: separated by the transcription, part by part (about a minute). From one part to the next, the same voice may get another number: check, then name the people.",
+      "manualOnly": "Automatic speaker separation is not on: assign the passages yourself (“+ Person”).",
+      "manual": "Nobody recognised yet: assign the passages yourself (“+ Person”).",
+      "noBiometrics": "No voiceprint is used or kept: only the names you give are saved.",
+      "close": "Close",
+      "renameTitle": "Rename everywhere",
+      "newTitle": "New person",
+      "renameBody": "Every passage of “{name}” will take this name. Leave it empty to unassign those passages.",
+      "newBody": "The name of the person speaking in this passage.",
+      "nameLabel": "Name",
+      "save": "Save",
+      "change": "Person: {name}. Change",
+      "assign": "Assign this passage to a person",
+      "add": "Person",
+      "new": "New person…",
+      "clear": "Remove the person",
+      "renamed": "{count, plural, =0 {No passage changed} one {# passage renamed} other {# passages renamed}}"
+    },
+    "actionItems": {
+      "noAccess": "This person has no access to the meeting.",
+      "markDone": "Mark as done: {action}",
+      "markUndone": "Mark as to do: {action}",
+      "ownerFor": "Owner of: {action}",
+      "saidOwner": "Nobody (minutes say: {name})",
+      "nobody": "Nobody",
+      "owner": "Owner: {name}",
+      "due": "Due: {due}"
+    },
+    "after": {
+      "title": "After the meeting",
+      "body": "Prepared by the AI from the minutes, visible to you only. Each one uses credits.",
+      "followUp": "Follow-up e-mail",
+      "followUpAgain": "Write the e-mail again",
+      "nextBrief": "Prepare the next meeting",
+      "nextBriefAgain": "Prepare it again",
+      "compare": "Compare with other meetings",
+      "compareNone": "To compare, you need at least one other meeting with minutes you may read.",
+      "writing": "Writing…",
+      "comparing": "Comparing…"
+    },
+    "ai": {
+      "no_report": "This meeting has no minutes yet (or a meeting you chose is no longer open to you).",
+      "quota_exceeded": "AI credit limit reached for this month.",
+      "no_model_available": "No AI model allowed by your company is available.",
+      "provider_error": "The AI could not answer. Try again in a moment.",
+      "provider_restricted": "Your company does not allow this AI provider for this data.",
+      "rate_limited": "Too many requests in a short time: try again in a minute."
+    },
+    "followUp": {
+      "title": "Follow-up e-mail",
+      "edited": "Edited",
+      "subject": "Subject",
+      "body": "Message",
+      "copy": "Copy",
+      "copied": "E-mail copied",
+      "copyFailed": "Copying failed: select the text and copy it.",
+      "save": "Save",
+      "saved": "Draft saved",
+      "revert": "Undo changes",
+      "draftNote": "Draft written by the AI: review it. It is never sent without you.",
+      "to": "Recipients",
+      "toPlaceholder": "name@example.com, other@example.com",
+      "through": "Send with",
+      "send": "Send",
+      "sendNote": "“Send” prepares a card with exactly what will go out: nothing is sent before you confirm the card.",
+      "noMailbox": "To send it from Cendr, connect your mailbox:",
+      "plugins": "Plugins",
+      "badRecipients": "Check the recipients' addresses.",
+      "invalid": "The e-mail is not complete (recipients, subject or message).",
+      "cardReady": "Check the card, then confirm sending."
+    },
+    "brief": {
+      "title": "Next meeting's brief",
+      "actions": "Actions still due",
+      "questions": "Questions to settle",
+      "followUps": "To follow up",
+      "agenda": "Proposed agenda",
+      "note": "Written by the AI from the minutes: review before using it."
+    },
+    "compare": {
+      "title": "Meetings compared",
+      "with": "Compared with: {list}",
+      "decisions": "Decisions",
+      "actions": "Actions",
+      "questions": "Open questions",
+      "added": "New",
+      "changed": "Changed",
+      "dropped": "Dropped",
+      "done": "Done",
+      "open": "Still open",
+      "resolved": "Resolved",
+      "nothing": "Nothing changed.",
+      "pickTitle": "Compare with other meetings",
+      "pickBody": "Choose up to {max} meetings: the AI says what changed in decisions, actions and open questions. This uses credits.",
+      "run": "Compare {count} meetings"
+    },
+    "myActions": {
+      "title": "My actions from meetings",
+      "doneToast": "Action done"
+    }
+  },
+  "dataRights": {
+    "title": "Your data",
+    "description": "Get a copy of your data, or delete your account.",
+    "companyTitle": "The company's data",
+    "companyDescription": "A copy of everything that belongs to the company, or its permanent deletion. For the owner only.",
+    "code": "Code from your authenticator app",
+    "export": {
+      "personalTitle": "Export my data",
+      "personalBody": "A ZIP file with your profile, what the AI knows about you, your conversations, your memory entries, your documents, your meetings, your tools and workflows, and your usage in credits — only what you can still read.",
+      "companyTitle": "Export the company's data",
+      "companyBody": "A ZIP file with the settings, members, clients, company and client memory, documents, meetings linked to a client or a project, tools and workflows, usage in credits and the activity log. People's conversations, personal memory and private meetings are never in it.",
+      "start": "Export",
+      "again": "Export again",
+      "running": "Preparing the export… You can leave this page, it carries on.",
+      "ready": "Your export is ready.",
+      "readyUntil": "Can be downloaded until {date}.",
+      "download": "Download ({size})",
+      "downloadPart": "Part {index} ({size})",
+      "failed": "The export could not be prepared. Try again.",
+      "expired": "The last export has expired.",
+      "rateLimited": "Too many exports in a short time. Try again in {minutes} min."
+    },
+    "account": {
+      "title": "Delete my account",
+      "body": "Deletes your account for good. What belongs to the company stays, signed \"Former member\".",
+      "action": "Delete my account",
+      "ownerBlocked": "You are the owner of \"{company}\": an owner's account cannot be deleted on its own, the company would have nobody to manage it. Delete the company first (Administration → Company): your account will be deleted with it at the end of the delay. Handing ownership to a colleague is not possible yet.",
+      "dialogTitle": "Delete your account for good?",
+      "dialogBody": "This is permanent. Export your data first if you want to keep a copy.",
+      "goesTitle": "Deleted",
+      "goes": "Your account and avatar, what the AI knows about you, conversations you are the only member of, your unshared meetings and their recordings, your personal tools and workflows, your connected apps.",
+      "staysTitle": "Stays in the company, signed \"Former member\"",
+      "stays": "Your entries in shared memories, documents you added there, your messages in group conversations (handed to another participant), meetings shared or linked to a client (without the recording), team tools and the company's workflows (paused and handed to the owner), your past usage (without your name).",
+      "typeEmail": "Type your e-mail address to confirm: {email}",
+      "confirm": "Delete for good"
+    },
+    "company": {
+      "title": "Delete the company",
+      "body": "Everything is deleted after a delay of {days, plural, one {# day} other {# days}}, during which you can cancel: data, files, recordings, connected apps, and the accounts of people who belong to this company only. During that delay, AI and connected apps are stopped for everyone.",
+      "action": "Delete the company",
+      "dialogTitle": "Delete \"{name}\"?",
+      "dialogBody": "The deletion will happen in {days, plural, one {# day} other {# days}}. Until then you can cancel it here; after that it is permanent. Export the company's data first if you want to keep a copy.",
+      "typeName": "Type the company's name to confirm: {name}",
+      "confirm": "Schedule the deletion",
+      "scheduled": "Deletion scheduled for {date}.",
+      "scheduledBody": "Until then, you can cancel. After that, everything is deleted for good.",
+      "scheduledToast": "Deletion scheduled.",
+      "cancel": "Cancel the deletion",
+      "cancelTitle": "Keep the company?",
+      "cancelBody": "The deletion is cancelled and everything carries on as before, AI and connected apps included.",
+      "cancelled": "Deletion cancelled."
+    },
+    "banner": {
+      "body": "This company will be deleted on {date}. AI and connected apps are stopped until then; your data stays readable and can be exported.",
+      "owner": "Cancel the deletion"
+    }
+  },
+  "dataExport": {
+    "file": {
+      "you": "You",
+      "assistant": "Assistant",
+      "formerMember": "Former member",
+      "colleague": "A colleague",
+      "untitled": "Untitled",
+      "createdOn": "Created on {date}",
+      "sharedWithYou": "shared with you",
+      "client": "Client",
+      "files": "Files",
+      "personalMemory": "What the AI knows about me",
+      "memoryEntries": "Memory entries",
+      "transcript": "Transcript",
+      "summary": "Summary",
+      "decisions": "Decisions",
+      "actions": "Actions",
+      "questions": "Open questions",
+      "members": "Members",
+      "clients": "Clients",
+      "restricted": "Restricted",
+      "open": "Open",
+      "archived": "Archived",
+      "noContent": "Nothing yet."
+    },
+    "usage": {
+      "month": "Month",
+      "person": "Person",
+      "feature": "Use",
+      "model": "Model",
+      "requests": "Requests",
+      "credits": "Credits"
+    },
+    "tables": {
+      "name": "Name",
+      "email": "E-mail",
+      "role": "Role",
+      "status": "Status",
+      "jobTitle": "Job title",
+      "team": "Team",
+      "joinedAt": "Joined",
+      "visibility": "Visibility",
+      "sector": "Sector",
+      "createdAt": "Created",
+      "archived": "Archived",
+      "date": "Date",
+      "person": "Person",
+      "action": "Action",
+      "target": "Subject"
+    },
+    "readme": {
+      "title": "English",
+      "introPersonal": "This export holds your data in Cendr, as you can read it today: nothing you cannot open, nothing from another company.",
+      "introCompany": "This export holds the company's data in Cendr. It never holds people's conversations, personal memory (\"what the AI knows about me\") or private meetings.",
+      "parts": {
+        "profile": "your profile and settings",
+        "personal-memory": "what the AI knows about you",
+        "conversations": "your conversations (in shared ones, the messages you see) and the files you attached",
+        "memory": "memory entries",
+        "documents": "documents (original files)",
+        "meetings": "meetings: report, actions and transcript",
+        "tools": "tools, apps settings and workflows",
+        "usage": "usage in credits",
+        "company": "the company's settings",
+        "members": "members (no password, no secret)",
+        "clients": "clients and projects",
+        "activity": "the activity log (no content)"
+      },
+      "formats": "Each part comes as JSON (for software) and as Markdown or CSV (for people). Dates in the JSON files are in UTC.",
+      "notIncluded": "Not included: meeting audio recordings (the transcript and report are), the sources quoted under answers (their text is in the documents and memory).",
+      "omitted": "Files not included (too large for the export, or unreadable when it was made) — they can still be opened in Cendr:",
+      "omittedNone": "Every original file is included."
     }
   }
 }

@@ -70,8 +70,9 @@ describe("passages of a transcript", () => {
 
   it("reads WebVTT and SubRip: times, hours, speakers' tags, no cue numbers", () => {
     const vtt = "WEBVTT\n\nNOTE made by a tool\n\n1\n00:00:01.500 --> 00:00:03.000\n<v Jean>Bonjour à tous.\n\n01:02:03.004 --> 01:02:05.000\n<b>Fin</b> de la réunion.";
+    // A WebVTT voice is the cue's speaker (step B), no longer written into its text.
     expect(parseSubtitles(vtt)).toEqual([
-      { text: "Jean : Bonjour à tous.", start: 1500, end: 3000 },
+      { text: "Bonjour à tous.", start: 1500, end: 3000, speaker: "Jean" },
       { text: "Fin de la réunion.", start: 3_723_004, end: 3_725_000 },
     ]);
     const srt = "1\r\n00:00:01,000 --> 00:00:02,000\r\nUn.\r\n\r\n2\r\n00:00:03,000 --> 00:00:04,000\r\nDeux.\r\n";

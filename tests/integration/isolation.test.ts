@@ -286,7 +286,8 @@ describe("platform admin cannot read customer content", () => {
     expect(a.name).toBe("Company A");
     expect(Number(a.active_seats)).toBeGreaterThanOrEqual(4);
     expect(Object.keys(a).sort()).toEqual(
-      ["active_seats", "created_at", "id", "name", "owner_email", "pending_invitations", "plan_id", "plan_name", "seat_limit", "status"].sort(),
+      // Mission 07 part 2: the date a company's Owner scheduled its deletion for (a state and a date, no content).
+      ["active_seats", "created_at", "deletion_due_at", "id", "name", "owner_email", "pending_invitations", "plan_id", "plan_name", "seat_limit", "status"].sort(),
     );
   });
 

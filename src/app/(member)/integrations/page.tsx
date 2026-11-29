@@ -12,7 +12,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: t("title") };
 }
 
-const ERRORS = ["state", "denied", "forbidden", "exchange_failed", "not_configured", "no_key", "disabled", "soon", "no_app", "not_found"] as const;
+const ERRORS = ["state", "denied", "forbidden", "exchange_failed", "not_configured", "no_key", "disabled", "deleting", "soon", "no_app", "not_found"] as const;
 
 /**
  * Plugins (CLAUDE.md §12): the apps the company works with (Google, Microsoft, Slack, Notion, Canva),

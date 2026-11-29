@@ -54,6 +54,8 @@ export type AgentSettings = {
   memoryScope: MemoryScope | null;
   /** Credits one answer may use at most (null: no budget beyond the quotas). */
   creditBudget: number | null;
+  /** The company's additions per variant of the app (the Meeting Minutes app: per kind of meeting). */
+  variants: Record<string, string>;
 };
 
 export type AgentDetail = AgentSummary & {
@@ -67,6 +69,8 @@ export type AgentDetail = AgentSummary & {
   enabledRoles: Role[];
   createdAt: string;
   settings: AgentSettings | null;
+  /** A built-in app's variants the company may adapt one by one (Meeting Minutes: the kinds of meeting). */
+  variantKeys: string[];
 };
 
 const SELECT =
@@ -89,6 +93,12 @@ function hiddenAtLaunch(builtinKey: string | null, availability: Availability): 
 
 function launchState(builtinKey: string | null, availability: Availability): "ok" | "soon" {
   return builtinKey && VIDEO_APPS.has(builtinKey) && !availability.video ? "soon" : "ok";
+}
+
+/** A stored `variants` object → its text values only. */
+function variantsOf(value: unknown): Record<string, string> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === "string"));
 }
 
 function fields(value: unknown): AgentField[] {
@@ -134,6 +144,7 @@ function toDetail(
           defaultModel: settings.default_model,
           memoryScope: (MEMORY_SCOPES as readonly string[]).includes(settings.memory_scope ?? "") ? (settings.memory_scope as MemoryScope) : null,
           creditBudget: settings.credit_budget === null ? null : Number(settings.credit_budget),
+          variants: variantsOf(settings.variants),
         }
       : null,
     instructions: a.instructions,
@@ -145,6 +156,7 @@ function toDetail(
     outputFormat: (OUTPUT_FORMATS as readonly string[]).includes(a.output_format) ? (a.output_format as OutputFormat) : "text",
     enabledRoles: a.enabled_roles,
     createdAt: a.created_at,
+    variantKeys: Object.keys(builtinAgent(a.builtin_key)?.variants ?? {}),
   };
 }
 
@@ -209,6 +221,21 @@ export async function resolveRunAgent(supabase: UserClient, ctx: MemberContext, 
     tools: agent.tools,
     creditBudget: settings?.credit_budget === null || settings?.credit_budget === undefined ? null : Number(settings.credit_budget),
   };
+}
+
+/**
+ * A built-in app's instructions as this company adapted them, read with the person's session (Cendr
+ * Meeting reuses Meeting Prep's for the next meeting's brief, and the e-mail apps' tone). Whether the app
+ * itself is switched on does not matter here: only its instructions are reused.
+ */
+export async function adaptedBuiltin(supabase: UserClient, companyId: string, key: string): Promise<{ instructions: string; tone: string | null } | null> {
+  const builtin = builtinAgent(key);
+  if (!builtin) return null;
+  const { data: agent } = await supabase.from("agents").select("id, instructions").is("company_id", null).eq("builtin_key", key).maybeSingle();
+  const { data: settings } = agent
+    ? await supabase.from("company_agent_settings").select("instructions_addition, tone").eq("company_id", companyId).eq("agent_id", agent.id).maybeSingle()
+    : { data: null };
+  return { instructions: adaptedInstructions(agent?.instructions ?? builtin.instructions, settings), tone: settings?.tone?.trim() || null };
 }
 
 /** Administration → Agents and tools: tools waiting for approval, shared tools, built-in agents. */
