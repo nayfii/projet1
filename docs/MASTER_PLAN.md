@@ -48,7 +48,7 @@ database changes are additive migrations only (`migrations-safety.test.ts`); pro
 | 29 | End-to-end & enterprise readiness | most | Planned | scenarios A–O |
 | 30 | Final reconciliation & release | all | Planned | founder's "Lancer" |
 
-**Order changes (documented)**: Mission 27 (light mode) is pulled forward — independent, small, explicitly
+**Order changes (documented)**: 2026-11-29 — account/company export and deletion (Mission 07 part 2) moved after Missions 08 and 28 (quick wins): less visible to users, still required before launch (GDPR rights). Mission 27 (light mode) is pulled forward — independent, small, explicitly
 requested. Mission 06 absorbs the high-severity security findings of the audit (R1, R5, R8) before any new
 feature. Mission 07 absorbs R2 (1,000-message truncation: a correctness bug) and R3 (no durable runner).
 
