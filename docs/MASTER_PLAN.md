@@ -89,6 +89,20 @@ feature. Mission 07 absorbs R2 (1,000-message truncation: a correctness bug) and
 
 ### 14 — Universal chat architecture
 - **Plan**: canonical message format independent of providers (exists in part: `conversations/context.ts`), bounded context (07), model switch keeps artifacts, tool results and attachments (scenario A); split `chat-view.tsx` into components without changing behaviour.
+### 14–17 scope reminder (founder, 2026-11-29): **everything the assistants can do inside their own chat**
+Not only quizzes: every in-chat capability of ChatGPT, Claude and Gemini (and Perplexity, Langdock) must exist in
+Cendr's chat, natively (independent of the model chosen): documents, spreadsheets, presentations, apps, sites and
+dashboards created in the right panel (Canvas / Artifacts style), diagrams and schemas (flowcharts, sequence
+diagrams, mind maps, org charts), math formulas, tables, code with preview, interactive quizzes / flashcards / forms /
+calculators / simulators / charts / timelines / comparators / maps, app prototypes and animation previews, image
+creation and editing, file and image analysis, web and deep research, code execution, voice conversation and reading
+aloud, downloadable files, scheduled tasks, creating workflows and agents from the chat. Start with the parity matrix
+(FEATURE_MATRIX "Chat" + a dedicated table: capability · reference product · state in Cendr · how Cendr does it
+natively · priority), then build by priority. Already there: right panel with documents, spreadsheets, presentations,
+code and versions; charts; image generation; web search; attachments; PDF/DOCX/XLSX/CSV exports. Missing today:
+diagrams, math formulas, interactive components, selection edit, undo/diff, deep research, code execution, voice
+conversation, reading aloud, scheduled tasks.
+
 ### 15 — Interactive response engine
 - **Plan**: a registry of native components (quiz/QCM, flashcards, form, calculator/simulator, chart, timeline, comparison table) rendered from schema-validated structured output; sandboxed iframe for custom code only; loaded on demand.
 - **Acceptance**: scenario C (QCM from a PDF with answers recorded and a score).
