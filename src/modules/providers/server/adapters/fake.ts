@@ -137,6 +137,9 @@ export function createFakeProvider(id: ProviderId): ChatProvider {
       );
       // A tool's instructions are in the system prompt: say which tool, like a real model would follow it.
       const tool = /^## Tool: (.+)$/m.exec(request.system)?.[1];
+      // Block results the person posted (a quiz's score: CHAT_PARITY 15.2), as the workspace gives them to any model (in
+      // the people's messages only: this simulated model echoes the last message into its own answers).
+      const results = request.messages.filter((m) => m.role === "user").flatMap((m) => m.content.flatMap((p) => (p.type === "text" ? [...p.text.matchAll(/^\[Result posted by the person in the workspace — (.+)\]$/gm)].map((r) => r[1]) : [])));
       // Web search (test mode): "[[web]]" in the question makes the model search once and cite a page.
       const searched = Boolean(request.webSearch) && text.includes("[[web]]");
       if (searched) {
@@ -154,6 +157,7 @@ export function createFakeProvider(id: ProviderId): ChatProvider {
         // (Fences are flattened so an echoed block never opens a real one in the answer.)
         `- Last message as received: «${text.slice(0, 300).replace(/`{3,}/g, "'''")}»`,
         ...(tool ? [`- Tool instructions received: ${tool}`] : []),
+        ...(results.length ? [`- Results received: ${results.join(" · ")}`] : []),
         ...(passages > 0 ? [`- Knowledge passages received: ${passages}`, "", "Based on the company memory [S1]."] : []),
         // Ready-to-send content: "[[email]]" asks for an email, written in a copy block like a real model would.
         ...(text.includes("[[email]]") ? ["", "```copy-email", "Objet : [TEST] Lancement", "", "Bonjour,", "", "[TEST] Voici l'annonce du lancement.", "```"] : []),
@@ -166,6 +170,17 @@ export function createFakeProvider(id: ProviderId): ChatProvider {
         ...(text.includes("[[sheet]]") ? ["", ...SAMPLE_SHEET] : []),
         // "[[app]]": a small HTML app (an artifact run in its sandboxed frame), with what the frame must refuse.
         ...(text.includes("[[app]]") ? ["", ...SAMPLE_APP] : []),
+        // Diagrams, formulas and code (CHAT_PARITY 15.1): "[[diagram]]" one flowchart, "[[diagrams]]" one of each kind
+        // (sequence, mind map, org chart, Gantt), "[[diagram-invalid]]" one Mermaid refuses, "[[math]]" formulas next to
+        // amounts in dollars, "[[code]]" code blocks naming their language.
+        ...(text.includes("[[diagram]]") ? ["", ...SAMPLE_FLOWCHART] : []),
+        ...(text.includes("[[diagrams]]") ? ["", ...SAMPLE_DIAGRAMS] : []),
+        ...(text.includes("[[diagram-invalid]]") ? ["", "```mermaid", "flowchart TD", "  A[Début] --> --> ((", "```"] : []),
+        ...(text.includes("[[math]]") ? ["", ...SAMPLE_MATH] : []),
+        ...(text.includes("[[code]]") ? ["", ...SAMPLE_CODE] : []),
+        // Quiz and flashcards (CHAT_PARITY 15.2, scenario C): built from the attached files' text, as a model would.
+        ...(text.includes("[[quiz]]") ? ["", ...sampleQuiz(text)] : []),
+        ...(text.includes("[[flashcards]]") ? ["", ...sampleFlashcards(text)] : []),
         // Tools that ask for a table or a chart get sample ones, so exports and charts can be tested.
         ...(tool && /Present the result as a Markdown table/.test(request.system) ? ["", ...SAMPLE_TABLE] : []),
         ...(/```chart|language is `chart`/.test(request.system) ? ["", ...SAMPLE_CHART] : []),
@@ -538,6 +553,127 @@ const SAMPLE_APP = [
   "</html>",
   "````",
 ];
+
+const SAMPLE_FLOWCHART = [
+  "[TEST] Voici le processus.",
+  "",
+  "```mermaid",
+  "flowchart LR",
+  "  accTitle: Processus de commande",
+  "  A[Commande reçue] --> B{Stock disponible ?}",
+  "  B -- Oui --> C[Expédition]",
+  "  B -- Non --> D[Commande fournisseur]",
+  "  D --> C",
+  "```",
+];
+
+const SAMPLE_DIAGRAMS = [
+  "[TEST] Échanges :",
+  "",
+  "```mermaid",
+  "sequenceDiagram",
+  "  participant Client",
+  "  participant Équipe",
+  "  Client->>Équipe: Demande de devis",
+  "  Équipe-->>Client: Devis sous 48 h",
+  "```",
+  "",
+  "[TEST] Idées :",
+  "",
+  "```mermaid",
+  "mindmap",
+  "  root((Lancement))",
+  "    Communication",
+  "      Réseaux sociaux",
+  "    Ventes",
+  "      Salons",
+  "```",
+  "",
+  "[TEST] Organigramme :",
+  "",
+  "```mermaid",
+  "flowchart TD",
+  "  accTitle: Organigramme",
+  "  D[Direction] --> V[Ventes]",
+  "  D --> F[Finance]",
+  "  V --> O[Olivier]",
+  "  F --> N[Nathalie]",
+  "```",
+  "",
+  "[TEST] Planning :",
+  "",
+  "```mermaid",
+  "gantt",
+  "  title Planning du lancement",
+  "  dateFormat YYYY-MM-DD",
+  "  section Préparation",
+  "    Cadrage :a1, 2026-12-01, 5d",
+  "    Maquettes :after a1, 7d",
+  "  section Lancement",
+  "    Annonce :2026-12-15, 2d",
+  "```",
+];
+
+const SAMPLE_MATH = [
+  "[TEST] La marge se calcule ainsi : \\( m = \\frac{p - c}{p} \\), soit 25 % ici.",
+  "",
+  "$$",
+  "\\text{TTC} = \\text{HT} \\times (1 + t)",
+  "$$",
+  "",
+  "\\[ \\sum_{i=1}^{n} x_i = 42 \\]",
+  "",
+  "[TEST] Le prix passe de 15 $ à 20 $ (et 3 $ de frais).",
+];
+
+const SAMPLE_CODE = [
+  "[TEST] En TypeScript :",
+  "",
+  "```ts",
+  "export function total(lines: { qty: number; price: number }[]): number {",
+  "  // Somme des lignes",
+  '  return lines.reduce((sum, l) => sum + l.qty * l.price, 0);',
+  "}",
+  "```",
+  "",
+  "```sql",
+  "select client, sum(amount) as total from invoices group by client;",
+  "```",
+];
+
+/** The attached files' text, as the workspace delimits it (`<data source="attachment" name="…">`), in sentences. */
+function attachedSentences(text: string): { name: string; sentences: string[] } {
+  const files = [...text.matchAll(/<data source="attachment" name="([^"]*)">\n([\s\S]*?)\n<\/data>/g)];
+  const sentences = files
+    .flatMap((f) => f[2].split(/(?<=[.!?])\s+|\n+/))
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 20 && s.length <= 200);
+  return { name: files[0]?.[1] ?? "", sentences };
+}
+
+/** A QCM on the attached document: each question's right answer is one of its sentences (its place varies). */
+function sampleQuiz(text: string): string[] {
+  const { name, sentences } = attachedSentences(text);
+  const facts = sentences.length ? sentences.slice(0, 3) : ["[TEST] La réunion de lancement a lieu le 3 mars.", "[TEST] Le budget est de 12 000 €."];
+  const wrong = ["[TEST] Le document ne le dit pas.", "[TEST] Le contraire de ce qui est écrit."];
+  const questions: Record<string, unknown>[] = facts.map((fact, i) => {
+    const choices = [...wrong];
+    choices.splice(i % 3, 0, fact);
+    return { question: `[TEST] D'après le document, qu'est-ce qui est exact ? (${i + 1})`, choices, answer: i % 3, explanation: `[TEST] Le document l'écrit : « ${fact} »` };
+  });
+  if (facts.length >= 2) {
+    questions.push({ question: "[TEST] Quelles phrases viennent du document ?", choices: [facts[0], "[TEST] Une phrase inventée.", facts[1]], answer: [0, 2] });
+  }
+  return ["[TEST] Voici un QCM sur le document.", "", "```quiz", JSON.stringify({ title: `[TEST] Quiz — ${name || "document"}`, questions }), "```"];
+}
+
+/** Flashcards on the attached document: one point per card. */
+function sampleFlashcards(text: string): string[] {
+  const { name, sentences } = attachedSentences(text);
+  const facts = sentences.length >= 2 ? sentences.slice(0, 3) : ["[TEST] Le budget est de 12 000 €.", "[TEST] La livraison est prévue en mars."];
+  const cards = facts.map((fact, i) => ({ front: `[TEST] Point ${i + 1} du document`, back: fact }));
+  return ["[TEST] Voici des cartes de révision.", "", "```flashcards", JSON.stringify({ title: `[TEST] Cartes — ${name || "document"}`, cards }), "```"];
+}
 
 const SAMPLE_SHEET = [
   "[TEST] Voici le tableau.",

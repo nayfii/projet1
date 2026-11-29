@@ -82,6 +82,20 @@ export const COPY_BLOCK_RULES = [
   "- Keep any explanation outside the block, before or after it. Never use these blocks for explanations, lists of ideas, analyses or code; most answers have none.",
 ].join("\n");
 
+/** Diagrams, formulas and code (CHAT_PARITY 15.1): drawn by the app (Mermaid, KaTeX, highlighting). */
+export const DIAGRAM_RULES = [
+  "## Diagrams, formulas and code",
+  "- For a process, exchanges between people or systems, a mind map, an org chart (`flowchart TD`), a schedule or a timeline, draw a Mermaid diagram in a fenced block with the language `mermaid`; no `%%{init}%%`, configuration, styles, clicks or links.",
+  "- Write formulas in LaTeX: `\\( … \\)` inside a sentence, `$$ … $$` on its own line for a displayed formula; never single `$` signs around maths (a `$` is a currency).",
+  "- Code goes in a fenced block that names its language (```python, ```sql…).",
+].join("\n");
+
+/** Quizzes and flashcards (CHAT_PARITY 15.2): answered in the page; the person's result comes back as a message. */
+export const STUDY_RULES = [
+  "## Quizzes and flashcards",
+  '- When the person asks for a quiz, a QCM or flashcards to learn something, write them in a fenced block with the language `quiz` holding JSON {"title": "…", "questions": [{"question": "…", "choices": ["…", "…"], "answer": 0, "explanation": "…"}]} (2 to 6 choices, `answer` the index of the right one from 0, or a list when several are right; at most 20 questions), or `flashcards` holding {"title": "…", "cards": [{"front": "…", "back": "…"}]} (at most 40). The person answers in the workspace; their score comes back as a result in the conversation.',
+].join("\n");
+
 /** Web search: the provider's own tool, for recent or changing facts. */
 export const WEB_SEARCH_RULES = [
   "- You can search the web. Do it for news, current events, prices, rates, laws or anything that may have changed recently or that you are unsure about; not for general knowledge or for the company's own information.",
@@ -131,6 +145,8 @@ export function buildSystemPrompt(input: SystemPromptInput): string {
     "## Format\nUse Markdown when it helps (short headings, lists, tables). Be concise and practical.",
     FILES_RULES,
     COPY_BLOCK_RULES,
+    DIAGRAM_RULES,
+    STUDY_RULES,
   ];
   if (input.webSearch) sections.push(`## Web search\n${WEB_SEARCH_RULES}`);
   if (input.protectedValues) sections.push(`## Protected values\n${PROTECTED_VALUES_RULES}`);

@@ -15,7 +15,7 @@ import { estimateTokens } from "@/modules/providers/tokens";
 import type { ProviderError } from "@/modules/providers/types";
 import { getMyQuota } from "@/modules/usage/server/quota";
 import { logBlockedRequest, recordUsage } from "@/modules/usage/server/record";
-import { postedResult, RESULT_KEY, RESULT_LIMITS, RESULT_OF } from "../blocks/result";
+import { postedResult, RESULT_KEY, RESULT_LIMITS, RESULT_OF, RESULT_STATE } from "../blocks/result";
 import { buildChatContext, contextBudget, IMAGE_LOOKBACK_MESSAGES, type HistoryAttachment, type HistoryMessage } from "../context";
 import { HISTORY_MAX_CHARS, modelChars, readNewestFirst, type HistoryWindow, type PageQuery } from "../history-window";
 import { buildSystemPrompt, buildTurnContext } from "../system-prompt";
@@ -86,6 +86,8 @@ export const chatRequestSchema = z
         title: z.string().max(RESULT_LIMITS.title).optional(),
         summary: z.string().trim().min(1).max(RESULT_LIMITS.summary),
         details: z.string().max(RESULT_LIMITS.details).optional(),
+        // What the block needs to show the same answers again (15.2); never given to a model.
+        state: z.string().regex(RESULT_STATE).optional(),
       })
       .optional(),
     // Hide: modes for this message and, in Manual mode, the values blurred or left visible.

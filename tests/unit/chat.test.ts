@@ -305,7 +305,7 @@ describe("message parts: what a model made survives a model switch (CHAT_PARITY 
     const posted = postedResult("Mes réponses au quiz", quiz);
     const parts = partsOf(posted);
     expect(parts.map((p) => p.type)).toEqual(["text", "result"]);
-    expect(parts[1]).toEqual({ type: "result", raw: serializeResult(quiz), result: { ...quiz } });
+    expect(parts[1]).toEqual({ type: "result", raw: serializeResult(quiz), result: { ...quiz, state: null } });
     expect(partsOf(posted.slice(0, -4)).map((p) => p.type)).toEqual(["text"]);
     for (const inner of ["of: Quiz\nsummary: 1", "of: quiz", "summary: 7 / 10", `of: quiz\nsummary: ${"x".repeat(301)}`, "of: quiz\nkey: Pas Un Id\nsummary: 1"]) {
       expect(readResult(inner)).toBeNull();
@@ -315,7 +315,7 @@ describe("message parts: what a model made survives a model switch (CHAT_PARITY 
 
   it("keeps a result's details inside its block, whatever they hold", () => {
     const tricky = { of: "calculator", summary: "Total : 42", details: "Étape 1\n```\nnot a fence end\n```\n````\nstill inside" };
-    expect(partsOf(serializeResult(tricky))).toEqual([{ type: "result", raw: serializeResult(tricky), result: { key: null, title: "", ...tricky } }]);
+    expect(partsOf(serializeResult(tricky))).toEqual([{ type: "result", raw: serializeResult(tricky), result: { key: null, title: "", state: null, ...tricky } }]);
     // Fields on one line: a line break cannot add a header.
     expect(readResult(serializeResult({ of: "quiz", summary: "7\nkey: forged", title: "A\nB" }).split("\n").slice(1, -1).join("\n"))).toMatchObject({ summary: "7 key: forged", title: "A B", key: null });
   });

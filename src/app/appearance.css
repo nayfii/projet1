@@ -97,6 +97,17 @@
   --chart-2: #d95926;
   --chart-3: #199e70;
 
+  /* Code in answers, highlighted (CHAT_PARITY 15.1, `conversations/ui/blocks/highlight.css`): quiet tones, each
+   * WCAG AA (4.5:1 or more) on the code block's surface in Sombre and Clair. */
+  --code-keyword: #c6a8ff;
+  --code-string: #9fd6a8;
+  --code-number: #f2b880;
+  --code-comment: #8e8e99;
+  --code-function: #8fc1ff;
+  --code-type: #e9cf8a;
+  --code-attr: #8fd3d3;
+  --code-tag: #f09d9d;
+
   /* Motion tokens (docs/MOTION.md; the same values for JavaScript in src/lib/motion.ts). Fast, quiet,
    * never bouncing; ease-out for anything that enters or answers the person, never ease-in. */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -173,6 +184,14 @@
   --chart-1: #2a78d6;
   --chart-2: #eb6834;
   --chart-3: #1baf7a;
+  --code-keyword: #6d28d9;
+  --code-string: #1f7a3a;
+  --code-number: #a1500f;
+  --code-comment: #63636e;
+  --code-function: #1d4fb8;
+  --code-type: #8a5a00;
+  --code-attr: #0e7470;
+  --code-tag: #b4232c;
   --pastel-lavender-ink: oklch(0.5 0.14 290);
   --pastel-peach-ink: oklch(0.57 0.15 50);
   --pastel-mint-ink: oklch(0.5 0.11 165);

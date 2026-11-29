@@ -175,6 +175,33 @@ test("an app written by the AI runs in its sandbox: no cookie, storage, request,
   await page.evaluate(() => ((window as unknown as { __csp?: string[] }).__csp = []));
 });
 
+test("diagrams (Mermaid, strict), formulas (KaTeX) and highlighted code in an answer: drawn, nothing refused", async () => {
+  await page.getByRole("textbox", { name: "Écrivez votre message…" }).fill("Schémas, formules et code [[diagram]] [[diagrams]] [[math]] [[code]]");
+  await page.getByRole("button", { name: "Envoyer" }).click();
+  const answer = page.getByRole("main").locator("article").last();
+  await expect(answer.getByRole("img", { name: /Processus de commande/ })).toBeVisible({ timeout: 30_000 });
+  for (const kind of ["Diagramme de séquence", "Carte mentale", "Diagramme de Gantt"]) await expect(answer.getByRole("img", { name: new RegExp(kind) })).toBeVisible();
+  await expect(answer.locator(".katex-display").first()).toBeVisible();
+  await expect(answer.locator("code.hljs .hljs-keyword").first()).toBeVisible();
+  // Drawn without eval and without a script of their own: the page's policy refused nothing.
+  expect(await page.evaluate(() => document.querySelectorAll("main svg script, main [onclick], main [onerror]").length)).toBe(0);
+  expect(await refusals(page)).toEqual([]);
+});
+
+test("a quiz and flashcards in an answer, answered and posted: nothing refused", async () => {
+  await page.getByRole("textbox", { name: "Écrivez votre message…" }).fill("Un QCM et des cartes [[quiz]] [[flashcards]]");
+  await page.getByRole("button", { name: "Envoyer" }).click();
+  const answer = page.getByRole("main").locator("article").last();
+  const quiz = answer.getByTestId("quiz");
+  await expect(quiz.getByRole("group").first()).toBeVisible({ timeout: 30_000 });
+  for (const group of await quiz.getByRole("group").all()) await group.locator("input").first().check();
+  await quiz.getByRole("button", { name: "Valider mes réponses" }).click();
+  await expect(quiz.getByText("Réponses enregistrées dans la conversation")).toBeVisible({ timeout: 10_000 });
+  await answer.getByTestId("flashcards").getByRole("button", { name: /Recto/ }).click();
+  await expect(answer.getByTestId("flashcards").getByRole("button", { name: /Verso/ })).toBeVisible();
+  expect(await refusals(page)).toEqual([]);
+});
+
 test("the workflow editor (canvas, copilot, test run): nothing refused", async () => {
   await page.goto("/workflows");
   await page.getByTestId("template-meeting_minutes").click();

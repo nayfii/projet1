@@ -661,7 +661,9 @@
       "tabC": "Réglages",
       "collapse": "Afficher le détail",
       "collapseHide": "Masquer le détail",
-      "collapseBody": "Sa hauteur suit son contenu, puis il reste immobile. Fermé, il est retiré du clavier et des lecteurs d'écran."
+      "collapseBody": "Sa hauteur suit son contenu, puis il reste immobile. Fermé, il est retiré du clavier et des lecteurs d'écran.",
+      "flipFront": "Recto : cliquez pour retourner la carte",
+      "flipBack": "Verso : la carte tourne sur place"
     },
     "loading": {
       "title": "Chargement",
@@ -959,7 +961,94 @@
     "olderNotLoaded": "{count, plural, one {Le premier message de cette conversation n'est pas affiché ici.} other {Les # premiers messages de cette conversation ne sont pas affichés ici.}}",
     "renameNotSaved": "Le nouveau nom n'a pas été enregistré : l'ancien est revenu.",
     "changeNotSaved": "Le changement n'a pas été enregistré.",
-    "fallbackNote": "{from} indisponible : réponse par {to}."
+    "fallbackNote": "{from} indisponible : réponse par {to}.",
+    "blocks": {
+      "close": "Fermer",
+      "diagram": {
+        "label": "Diagramme ({kind})",
+        "labelTitled": "Diagramme ({kind}) : {title}",
+        "drawing": "Diagramme en préparation…",
+        "showCode": "Voir le code",
+        "showDiagram": "Voir le diagramme",
+        "enlarge": "Agrandir",
+        "download": "Télécharger (SVG)",
+        "kind": {
+          "flowchart": "Logigramme",
+          "sequence": "Diagramme de séquence",
+          "mindmap": "Carte mentale",
+          "gantt": "Diagramme de Gantt",
+          "timeline": "Frise chronologique",
+          "class": "Diagramme de classes",
+          "state": "Diagramme d'états",
+          "er": "Modèle de données",
+          "journey": "Parcours",
+          "pie": "Camembert",
+          "quadrant": "Matrice",
+          "git": "Historique Git",
+          "chart": "Graphique",
+          "other": "Schéma"
+        }
+      },
+      "formula": {
+        "drawing": "Formule en préparation…"
+      },
+      "quiz": {
+        "label": "Quiz",
+        "question": "Question {number} sur {total}",
+        "several": "Plusieurs réponses possibles",
+        "check": "Valider mes réponses",
+        "answerAll": "Répondez à toutes les questions pour valider.",
+        "score": "Score : {score} sur {total}",
+        "saved": "Réponses enregistrées dans la conversation",
+        "saving": "Enregistrement…",
+        "notSaved": "Vos réponses n'ont pas pu être enregistrées. Réessayez.",
+        "retry": "Recommencer",
+        "correct": "Bonne réponse",
+        "incorrect": "Réponse incorrecte",
+        "expected": "Réponse attendue : {answer}",
+        "selfStudy": "Pour s'entraîner : les bonnes réponses sont dans la page, ce n'est pas un examen.",
+        "posted": "Mes réponses au quiz « {title} »",
+        "summary": "{score} / {total}",
+        "detail": "{number}. {question} — ma réponse : {answer} ({verdict})",
+        "verdictRight": "juste",
+        "verdictWrong": "faux ; attendu : {expected}",
+        "none": "aucune",
+        "readOnly": "Vous pouvez lire ce quiz ; seuls les participants qui écrivent peuvent enregistrer leurs réponses.",
+        "saveAgain": "Réessayer"
+      },
+      "flashcards": {
+        "label": "Cartes de révision",
+        "card": "Carte {number} sur {total}",
+        "front": "Recto",
+        "back": "Verso",
+        "flip": "Retourner la carte",
+        "flipHint": "Espace ou Entrée pour retourner",
+        "known": "Je savais",
+        "review": "À revoir",
+        "done": "Terminé : {known} connue(s), {review} à revoir",
+        "again": "Revoir les cartes",
+        "againReview": "Revoir les cartes à revoir",
+        "saved": "Résultat enregistré dans la conversation",
+        "saving": "Enregistrement…",
+        "notSaved": "Le résultat n'a pas pu être enregistré. Réessayez.",
+        "posted": "Mes révisions « {title} »",
+        "summary": "{known} / {total} connues",
+        "detail": "{number}. {front} — {verdict}",
+        "verdictKnown": "connue",
+        "verdictReview": "à revoir",
+        "saveAgain": "Réessayer"
+      },
+      "result": {
+        "label": "Résultat",
+        "details": "Détail",
+        "kind": {
+          "quiz": "Quiz",
+          "flashcards": "Cartes de révision",
+          "other": "Résultat"
+        }
+      },
+      "preparing": "Préparation…"
+    }
   },
   "quota": {
     "warningUser": "Vous avez utilisé {percent} % de vos crédits IA ce mois-ci.",

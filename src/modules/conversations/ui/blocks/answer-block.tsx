@@ -1,17 +1,35 @@
 "use client";
 
 import type * as React from "react";
+import { useTranslations } from "next-intl";
 import { ArtifactCard } from "@/modules/artifacts/ui/artifact-card";
+import { estimateDiagramHeight, type Diagram } from "../../blocks/diagram";
 import { readBlock, type BlockData, type BlockId } from "../../blocks/registry";
 import { Chart } from "../chart";
 import { CodeBlock, FoldedCode } from "./code-block";
 import { CopyBlock } from "./copy-block";
-import { lazyBlock, type BlockViewProps } from "./lazy-block";
+import { BlockPlaceholder, lazyBlock, type BlockViewProps } from "./lazy-block";
+
+/** A diagram's place while its view loads: the height of the figure it becomes (its caption bar, then the drawing). */
+function DiagramPlaceholder({ diagram }: { diagram: Diagram }) {
+  const t = useTranslations("chat.blocks");
+  return <BlockPlaceholder height={estimateDiagramHeight(diagram) + 37} label={t("diagram.drawing")} className="rounded-xl" />;
+}
+function FormulaPlaceholder() {
+  const t = useTranslations("chat.blocks");
+  return <BlockPlaceholder height={44} label={t("formula.drawing")} className="my-3" />;
+}
+/** A quiz's or flashcards' place while their view loads: about the height they take. */
+function StudyPlaceholder({ height }: { height: number }) {
+  const t = useTranslations("chat.blocks");
+  return <BlockPlaceholder height={height} label={t("preparing")} className="rounded-xl" />;
+}
 
 /**
  * The view of each registered answer block (`blocks/registry.ts`). Light views are part of the chat's first load;
- * a heavy one is `lazyBlock(() => import(…))`, shown as its code until it is loaded. A view receives the data the
- * registry's validator returned, never the raw text to execute, and the code block as `children`.
+ * a heavy one is `lazyBlock(() => import(…))`, shown as its code (or a placeholder that holds its place) until it is
+ * loaded. A view receives the data the registry's validator returned, never the raw text to execute, and the code
+ * block as `children`.
  */
 const VIEWS: { [K in BlockId]: React.ComponentType<BlockViewProps<BlockData[K]>> } = {
   chart: ChartView,
@@ -20,6 +38,14 @@ const VIEWS: { [K in BlockId]: React.ComponentType<BlockViewProps<BlockData[K]>>
   hyperframes: FoldedView,
   // The Video Editor's plan: its full check needs zod, which is not part of the chat's first load.
   editplan: lazyBlock(() => import("@/modules/render/ui/edit-plan-block")),
+  // Diagrams (Mermaid) and formulas (KaTeX): their libraries are loaded on demand, never in the chat's first load.
+  mermaid: lazyBlock(() => import("./diagram-view"), { placeholder: (diagram) => <DiagramPlaceholder diagram={diagram} /> }),
+  math: lazyBlock(() => import("./math-view"), { placeholder: () => <FormulaPlaceholder /> }),
+  // Quizzes and flashcards (15.2): answered in the page, their result posted to the conversation (`block-results.tsx`).
+  quiz: lazyBlock(() => import("./quiz-view"), {
+    placeholder: (quiz) => <StudyPlaceholder height={110 + quiz.questions.reduce((sum, q) => sum + 50 + q.choices.length * 42, 0)} />,
+  }),
+  flashcards: lazyBlock(() => import("./flashcards-view"), { placeholder: () => <StudyPlaceholder height={290} /> }),
   // A block's result is posted by a person (their messages are not drawn as Markdown); one written in an answer
   // stays code. Its own card comes with the blocks that post results (CHAT_PARITY 15.2).
   result: ResultView,
@@ -68,7 +94,12 @@ export function AnswerBlockView({
   children: React.ReactNode;
 }) {
   const block = readBlock(lang, text, { closed, info });
-  if (!block) return <CodeBlock>{children}</CodeBlock>;
+  if (!block)
+    return (
+      <CodeBlock lang={lang} text={text} closed={closed}>
+        {children}
+      </CodeBlock>
+    );
   const View = VIEWS[block.id] as React.ComponentType<BlockViewProps<unknown>>;
   return <View data={block.data}>{children}</View>;
 }

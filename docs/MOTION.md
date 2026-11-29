@@ -91,6 +91,7 @@ backwards`: they hold their first frame only while they wait their turn, then re
 | `.motion-bar` | An SVG bar grows from its baseline (`--motion-i` 0 → 1 spreads them over 300 ms; `data-below` for negative bars). | `Chart` |
 | `.motion-draw` | An SVG line draws itself once (`pathLength={1}`). | `Chart` |
 | `.motion-collapse` | A part opening in place: rows `0fr → 1fr`, content fades; closed, `visibility: hidden` (out of the keyboard and screen readers). Markup: `<div class="motion-collapse" data-open?><div>…</div></div>`. | the Smart Handover file, Studio's archived milestones |
+| `.motion-flip` (2026-11-29) | A card that turns over in place: its two faces share one grid cell, `data-flipped` turns it on the Y axis (transform only, `--dur-complex`, ease-out, the hidden face `backface-visibility: hidden`). With reduced motion it does not turn: the faces swap (opacity), at once. Markup: `<button class="motion-flip" data-flipped?><span data-card><span data-face="front">…</span><span data-face="back">…</span></span></button>`; the hidden face is `aria-hidden`. | flashcards in answers (CHAT_PARITY 15.2) |
 | `<details>` | Opens and closes the same way where the browser can animate to its content's height (Chromium: `::details-content`, `interpolate-size`); elsewhere it simply opens. Automatic. | every `<details>` |
 
 Older named animations (`animate-message-in` for chat messages, `animate-panel-in`, `animate-space-in`,
@@ -209,7 +210,9 @@ can an existing pattern do it? Can it be CSS? Does it survive reduced motion and
 - **Lists**: memory entries (pop in, leave at once, the others glide), Conscience's queues and Studio's focus list
   (rows close softly).
 - **AI**: Source Proof and web sources pop in one after another, generated images pop, "used / learned" memory
-  chips pop, copy checks pop, a file being read shimmers; charts in answers grow and draw once.
+  chips pop, copy checks pop, a file being read shimmers; charts in answers grow and draw once; diagrams, formulas,
+  quizzes and flashcards hold their place with a shimmer while their view loads and fade in once drawn; a quiz's
+  verdicts fade in and its checks pop; flashcards turn over (`.motion-flip`) and each new card fades in (2026-11-29).
 - **In place**: the Smart Handover file, Studio's archived milestones, every `<details>`.
 - **Sign-in and onboarding**: CSS entrances (they used to stay invisible until JavaScript arrived).
 
