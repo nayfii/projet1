@@ -858,6 +858,7 @@ less script: the header and the composer are no longer drawn on each word.
 |---|---:|---:|
 | `/chat`, `/chat/[id]` first load, gzip | 479.2 KB (490,724 B) | 480.2 KB (491,737 B): +0.99 KB |
 | Shared by all routes · `/memory/[spaceId]` | 228.0 · 361.6 KB | 228.0 · 361.6 KB |
+| `/chat` on the tree merged with the preview branch (`1f52928`) · shared | 479.2 KB (490,657 B) · 228.7 KB | 480.1 KB (491,671 B): +0.99 KB · 228.7 KB |
 
 A first version of the split added 1.8 KB: the bundler (Turbopack) groups a route's modules into chunks in the order
 it meets them, and importing the parts in another order split one chat chunk in two (+0.8 KB gzip, the memory page's

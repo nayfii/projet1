@@ -260,10 +260,12 @@ FEATURE_MATRIX, ARCHITECTURE §A3 (artifact engine row), SECURITY.md (new data f
   14–36 ms after (medians 22 and 22); long tasks 0 ms. Interactions within noise (model picker at CPU 4×, 15 openings: 104 / 152 → 104 /
   136 ms). Chat first load 479.2 → 480.2 KB gzip (+0.99 KB, 490,724 → 491,737 B), shared chunk 228.0 KB unchanged; a
   first version split one chunk in two (+0.8 KB gzip, the bundler groups modules by the order it meets them): the
-  parts are imported in an order that keeps the chunks as they were. Load average 0.5–4.7 during the runs.
-  Tests: unit 942; integration `chat.test.ts` 47; e2e against the build (see DEVELOPMENT_LOG for the full list and the
-  failures that come from this machine: e-mail links on port 3000, the shared team account's two-step key, no render
-  worker).
+  parts are imported in an order that keeps the chunks as they were; on the tree merged with the preview branch at `1f52928`: 479.2 → 480.1 KB (490,657 → 491,671 B, +0.99 KB), shared chunk 228.7 KB unchanged. Load average 0.5–4.7 during the runs (timings measured before the merge, which touched no chat client file).
+  Tests: unit 942 (979 after the merge); integration `chat.test.ts` 47 (before and after the merge); e2e against the
+  build — merged tree: chat 16, chat-ux 16, artifact-edit 4, answer-blocks 6, study-blocks 4, plugins-chat 4, csp 8,
+  data-rights 7, hide 5, collab 8, dictation 9, meetings 12 (+1 skipped: render worker), resilience 11 of 12; the
+  other chat specs before the merge (DEVELOPMENT_LOG lists them and the failures that come from this machine: no
+  render worker, the shared team account and the shared database's journal).
 - *Extends*: `conversations/ui/chat-view.tsx` → composer, header, timeline and workspace parts; optionally the shared
   AI-rendering files move to `src/components/ai/` with re-exports (R10).
 - *Tests*: the whole chat e2e suite; `perf-baseline.spec.ts` typing and interactions.
