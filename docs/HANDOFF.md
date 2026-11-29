@@ -29,10 +29,21 @@ Do not reread the whole repository: docs/ARCHITECTURE.md maps it.
 5. Render worker: `cd worker && SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_SECRET_KEY=<from .env.local> HYPERFRAMES_BROWSER_PATH=$(find /opt/pw-browsers -name chrome-headless-shell -type f | head -1) node dist/index.js`.
 6. Playwright: `PLAYWRIGHT_CHROMIUM_PATH=/opt/pw-browsers/chromium npx playwright test --trace off`.
 
-## Current state (2026-11-29)
-- Missions 01–05 done (ARCHITECTURE Part A, FEATURE_MATRIX, FUNCTIONAL_AUDIT, PERFORMANCE_BASELINE + docs/perf, CI runs integration). Mission 27 light mode done (pulled forward). The 14 functional-audit problems fixed (commit 50c3fd5: action-client, download, ConfirmDialog, resilience.spec). Mission 06 part 1 done (R1 provider policy on every path, R8 refresh lease).
-- Tests at 50c3fd5: unit 633, integration 334, e2e 188 + step13 9/9; CI (checks + database) and Vercel preview green.
-- In progress (agents): Mission 06 part 2 (R5 workflows data access, AI rate limits, nonce CSP, prompt-injection helper, Hide titles) and Mission 07 part 1 (R2 bounded context, stuck documents, deletion propagation, retention via cron).
+## Current state (2026-11-29, midday)
+- Done and pushed on `preview/audit-securite-perf-visuel` (CI green up to 969b292; 4cec0ef and 1125c73 pushed after): Missions 01–05, 06, 07 part 1, 08, 09, 10, 21, 27 (light mode), 28 pass 1 (hotspots 1–7, measured in PERFORMANCE_BASELINE §7). Our console's company lists read page by page past 1,000 rows.
+- Tests on the combined tree: unit 755, integration 415 passed / 5 skipped; e2e full run 197 passed before the last two fixes (console companies count, chat-ux answers counted inside `<main>`).
+- In progress (agents):
+  - Mission 28 follow-up: a loading boundary above the admin layout only (route group), because entering the administration was +31 % slower on the slow profile; the CLS 0.16 on the 600-message conversation.
+  - Missions 11–13, Consciousness 2.0: data model, write engine with contradictions, maintenance jobs, hybrid retrieval, Control Center. It holds heavy test runs until it is told "machine free".
+  - The chat parity matrix (`docs/CHAT_PARITY.md`, documents only) that orders Missions 14–17.
 
 ## Next exact action
-When both agents report: run tsc, lint, unit, integration, build, full e2e; commit each mission separately (check the commit compiles alone, see the worktree method in DEVELOPMENT_LOG), push, watch CI. Then Mission 07 part 2 (export/deletion of accounts) or Mission 08 (Intelligence Engine: one shared `callModel`, staged `prepareChatTurn`), and the performance hotspots 1–5 of PERFORMANCE_BASELINE (Mission 28 quick wins).
+1. When the Mission 28 follow-up reports: rebuild, run the full e2e, commit, push, watch CI.
+2. Then tell the Consciousness agent "machine free".
+3. When the parity matrix is in, start Mission 14 (canonical message format, split of `chat-view.tsx` without behaviour change), then 15–17 by the matrix's priorities.
+4. Remaining, in plan order:
+   - Missions 18 and 20 (plugins in the chat, catalogue); 19 is blocked by the OAuth apps;
+   - 22–23 (guided workflows, agents 2.0);
+   - 24–25 Meeting A, then B: speaker separation, templates, memory, follow-up e-mail, CRM, consent. C is blocked by external access;
+   - 26 (home), 27b (accessibility, visual checks), 28 pass 2 (hotspots 8–10), 29 (scenarios), 30 (release);
+   - 07 part 2 (export and account deletion) after 08 and 28.
