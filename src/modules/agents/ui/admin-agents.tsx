@@ -160,6 +160,7 @@ const DEFAULT_SETTINGS = (a: AgentDetail): AgentSettings => ({
   defaultModel: null,
   memoryScope: null,
   creditBudget: null,
+  variants: {},
 });
 
 /** One built-in agent: on/off and roles in the row, the rest ("Adapter") in a dialog. */
@@ -171,9 +172,11 @@ function BuiltinRow({ agent, models, autoEnabled }: { agent: AgentDetail; models
   const [editing, setEditing] = React.useState(false);
   const [busy, startBusy] = useActionTransition();
   const text = agentText(agent, t as unknown as DynamicT);
+  const hasVariants = agent.variantKeys.length > 0;
   const save = (next: AgentSettings, done: string) =>
     startBusy(async () => {
-      const result = await saveAgentSettingsAction({ agentId: agent.id, settings: next });
+      // Variants are sent only for an app that has them; the database keeps them otherwise.
+      const result = await saveAgentSettingsAction({ agentId: agent.id, settings: { ...next, variants: hasVariants ? next.variants : undefined } });
       if (!result.ok) {
         toast.error(tErrors(result.error));
         return;
@@ -182,7 +185,9 @@ function BuiltinRow({ agent, models, autoEnabled }: { agent: AgentDetail; models
       toast.success(done);
       setEditing(false);
     });
-  const adapted = Boolean(settings.instructionsAddition || settings.tone || settings.defaultModel || settings.memoryScope || settings.creditBudget);
+  const adapted = Boolean(
+    settings.instructionsAddition || settings.tone || settings.defaultModel || settings.memoryScope || settings.creditBudget || Object.values(settings.variants ?? {}).some((v) => v.trim()),
+  );
 
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
@@ -219,6 +224,7 @@ function BuiltinRow({ agent, models, autoEnabled }: { agent: AgentDetail; models
       {editing ? (
         <AdaptDialog
           name={text.name}
+          variantKeys={agent.variantKeys}
           settings={settings}
           models={models}
           autoEnabled={autoEnabled}
@@ -235,6 +241,7 @@ const SAME = "__same";
 
 function AdaptDialog({
   name,
+  variantKeys,
   settings,
   models,
   autoEnabled,
@@ -243,6 +250,7 @@ function AdaptDialog({
   onSave,
 }: {
   name: string;
+  variantKeys: string[];
   settings: AgentSettings;
   models: PickerModel[];
   autoEnabled: boolean;
@@ -252,6 +260,8 @@ function AdaptDialog({
 }) {
   const t = useTranslations("tools");
   const tCommon = useTranslations("common");
+  // Only the kinds of meeting's names (the administration's messages carry this part of "meetings").
+  const tTypes = useTranslations("meetings.type");
   const [draft, setDraft] = React.useState(settings);
   // The budget is typed as text and read as a number when saved (empty: no budget beyond the quotas).
   const [budget, setBudget] = React.useState(settings.creditBudget === null ? "" : String(settings.creditBudget));
@@ -313,6 +323,24 @@ function AdaptDialog({
           <Field label={t("adaptBudget")} htmlFor="adapt-budget" hint={t("adaptBudgetHint")} error={budgetValid ? undefined : t("adaptBudgetInvalid")}>
             <Input id="adapt-budget" inputMode="decimal" placeholder={t("adaptBudgetNone")} value={budget} onChange={(e) => setBudget(e.target.value)} className="max-w-40" />
           </Field>
+          {variantKeys.length ? (
+            // The Meeting Minutes app: one addition per kind of meeting, used by Cendr Meeting's reports.
+            <fieldset className="space-y-3 border-t pt-4" data-testid="adapt-variants">
+              <legend className="text-sm font-medium">{t("adaptVariants")}</legend>
+              <p className="text-xs text-muted-foreground">{t("adaptVariantsHint")}</p>
+              {variantKeys.map((key) => (
+                <Field key={key} label={tTypes.has(key as "sales") ? tTypes(key as "sales") : key} htmlFor={`adapt-variant-${key}`}>
+                  <Textarea
+                    id={`adapt-variant-${key}`}
+                    rows={2}
+                    maxLength={2000}
+                    value={draft.variants?.[key] ?? ""}
+                    onChange={(e) => setDraft({ ...draft, variants: { ...(draft.variants ?? {}), [key]: e.target.value } })}
+                  />
+                </Field>
+              ))}
+            </fieldset>
+          ) : null}
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>

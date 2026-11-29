@@ -737,6 +737,48 @@ export async function tick(): Promise<TickResult> {
   };
 }
 
+/**
+ * "Une réunion est terminée" (Cendr Meeting, Mission 25): a meeting's first report is ready. Its creator's
+ * active workflows with that trigger are queued, once per meeting (idempotency key), with the report as
+ * their input — workflows run with their author's rights, and only the meeting's creator's workflows start,
+ * so nobody's automation reads a meeting they did not make. A trigger may keep to one kind of meeting.
+ * Runs start at once within `deadline` (what is left goes back to the queue for the clock).
+ */
+export async function startWorkflowsForMeeting(p: {
+  companyId: string;
+  userId: string;
+  meetingId: string;
+  meetingType: string | null;
+  input: Record<string, unknown>;
+  deadline?: number;
+}): Promise<number> {
+  const admin = createAdminClient();
+  const { data: flows } = await admin
+    .from("workflows")
+    .select("id, active_version_id")
+    .eq("company_id", p.companyId)
+    .eq("owner_id", p.userId)
+    .eq("status", "active")
+    .not("active_version_id", "is", null)
+    .limit(50);
+  const runs: string[] = [];
+  for (const wf of flows ?? []) {
+    const { data: version } = await admin.from("workflow_versions").select("graph").eq("id", wf.active_version_id!).eq("workflow_id", wf.id).maybeSingle();
+    const graph = graphSchema.safeParse(version?.graph).data;
+    const trigger = graph?.nodes.find((n) => nodeDef(n.type)?.category === "trigger");
+    if (trigger?.type !== "trigger.meeting") continue;
+    const only = String(trigger.config.meeting_type ?? "meeting_any").replace(/^meeting_/, "");
+    if (only !== "any" && only !== (p.meetingType ?? "general")) continue;
+    const queued = await enqueueRun({ workflowId: wf.id, companyId: p.companyId, mode: "live", trigger: "meeting", triggeredBy: null, input: p.input, idempotencyKey: `meeting:${p.meetingId}`, versionId: wf.active_version_id });
+    if (!queued.duplicate) runs.push(queued.id);
+  }
+  for (const id of runs) {
+    if (p.deadline && Date.now() > p.deadline - TICK.startBeforeEndMs) break;
+    await executeRun(id, p.deadline ? { deadline: p.deadline } : {}).catch(() => logEvent("error", "workflow.meeting_run_failed"));
+  }
+  return runs.length;
+}
+
 async function pollEmail(admin: Admin, wf: { id: string; company_id: string; owner_id: string; active_version_id: string | null; trigger_state: unknown }, trigger: WfNode): Promise<number> {
   const state = (wf.trigger_state ?? {}) as { seen?: string[]; initialized?: boolean };
   let actor: Actor;

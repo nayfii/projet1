@@ -327,8 +327,7 @@ export function planChatPlugins(p: {
     }
     const row = await insertPluginAction({
       companyId: p.ctx.active.companyId,
-      conversationId: p.conversationId,
-      messageId: answer.messageId,
+      place: { conversationId: p.conversationId, messageId: answer.messageId },
       requesterId: p.ctx.user.id,
       connectionId: o.connection.id,
       provider: o.connection.provider,

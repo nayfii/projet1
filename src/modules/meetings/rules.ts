@@ -1,9 +1,22 @@
 import { SEGMENT_RULES, type SegmentRules } from "@/modules/dictation/segments";
+// Types only (erased): the transcription's stretches of speech, with their speaker's label.
+import type { SpeakerSegment } from "@/modules/dictation/server/transcribe";
+
+export type { SpeakerSegment };
 
 /**
  * Cendr Meeting (Mission 24, docs/MEETINGS.md): pure rules shared by the browser, our server and the
  * tests — limits, how a recording is cut into parts, how a transcript is cut into passages, times.
  */
+
+/**
+ * Kinds of meeting (Mission 25): each has its own report template — instructions kept with the Meeting
+ * Minutes app's (`agents/builtins.ts`, `variants`), adapted by the company like the app (checked in SQL).
+ * No type: a general meeting, the app's own instructions.
+ */
+export const MEETING_TYPES = ["sales", "client", "internal", "brainstorming", "interview", "strategy", "project_followup"] as const;
+export type MeetingType = (typeof MEETING_TYPES)[number];
+export const isMeetingType = (value: unknown): value is MeetingType => typeof value === "string" && (MEETING_TYPES as readonly string[]).includes(value);
 
 export const MEETING_STATUSES = ["recording", "uploading", "media", "transcribing", "summarizing", "ready", "failed"] as const;
 export type MeetingStatus = (typeof MEETING_STATUSES)[number];
@@ -95,7 +108,8 @@ export function formatClock(ms: number): string {
 // ─── Passages of a transcript ─────────────────────────────────────────────────
 
 /** One passage of the transcript, as stored (`meeting_segments`). */
-export type Passage = { text: string; start: number | null; end: number | null };
+/** `speaker`: only when one is known (the transcription separated speakers, or the file names them). */
+export type Passage = { text: string; start: number | null; end: number | null; speaker?: string };
 
 /** A passage is at most this long: long enough to answer from, short enough to quote. */
 export const PASSAGE_CHARS = 700;
@@ -145,7 +159,12 @@ function cueMs(value: string): number | null {
   return ((Number(m[1] ?? 0) * 60 + Number(m[2])) * 60 + Number(m[3])) * 1000 + Number(m[4].padEnd(3, "0"));
 }
 
-/** Subtitles (WebVTT or SubRip) → their cues, in order, without tags or cue numbers. */
+const VOICE = /<v(?:\.[^\s>]+)*\s+([^>]+)>/;
+
+/**
+ * Subtitles (WebVTT or SubRip) → their cues, in order, without tags or cue numbers. A WebVTT voice
+ * (`<v Jean>`, written by Teams, Zoom or Meet exports) is the cue's speaker, as the file names them.
+ */
 export function parseSubtitles(text: string): Passage[] {
   const cues: Passage[] = [];
   for (const block of text.replace(/\r/g, "").split(/\n{2,}/)) {
@@ -153,14 +172,14 @@ export function parseSubtitles(text: string): Passage[] {
     const timing = lines.findIndex((l) => l.includes("-->"));
     if (timing < 0) continue;
     const [from, to] = lines[timing].split("-->");
-    const words = lines
-      .slice(timing + 1)
-      .join(" ")
-      .replace(/<v\s+([^>]+)>/g, "$1 : ")
+    const body = lines.slice(timing + 1).join(" ");
+    const speaker = cleanSpeaker(VOICE.exec(body)?.[1]);
+    const words = body
+      .replace(new RegExp(VOICE.source, "g"), "")
       .replace(/<[^>]+>/g, "")
       .replace(/\s+/g, " ")
       .trim();
-    if (words) cues.push({ text: words, start: cueMs(from), end: cueMs(to ?? "") });
+    if (words) cues.push({ text: words, start: cueMs(from), end: cueMs(to ?? ""), ...(speaker ? { speaker } : {}) });
   }
   return cues;
 }
@@ -168,24 +187,72 @@ export function parseSubtitles(text: string): Passage[] {
 /** A timed passage covers about a minute at most, so a quote opens near the moment it was said. */
 export const PASSAGE_SPAN_MS = 60_000;
 
-/** Short pieces (subtitle cues, lines) joined into passages of at most `max` characters (and a minute), keeping times. */
+/**
+ * Short pieces (subtitle cues, lines, a speaker's stretches) joined into passages of at most `max`
+ * characters (and a minute), keeping times; another speaker always starts a new passage.
+ */
 export function joinPieces(pieces: Passage[], max = PASSAGE_CHARS): Passage[] {
   const out: Passage[] = [];
   let current: Passage | null = null;
   for (const piece of pieces) {
     for (const text of piece.text.length > max ? cutText(piece.text, max) : [piece.text]) {
       const span = current?.start != null && piece.start !== null ? piece.start - current.start : 0;
-      if (current && current.text.length + 1 + text.length <= max && span <= PASSAGE_SPAN_MS) {
+      if (current && current.speaker === piece.speaker && current.text.length + 1 + text.length <= max && span <= PASSAGE_SPAN_MS) {
         current.text = `${current.text} ${text}`;
         current.end = piece.end ?? current.end;
       } else {
         if (current) out.push(current);
-        current = { text, start: piece.start, end: piece.end };
+        current = { text, start: piece.start, end: piece.end, ...(piece.speaker ? { speaker: piece.speaker } : {}) };
       }
     }
   }
   if (current) out.push(current);
   return out;
+}
+
+// ─── Speakers (no voice biometrics: only labels and the names people give) ───────
+
+/** A speaker's name as stored: one line, 80 characters at most; null when nothing is left. */
+export function cleanSpeaker(value: string | null | undefined): string | null {
+  const name = (value ?? "").replace(/[\s\p{Cc}]+/gu, " ").trim().slice(0, 80).trim();
+  return name || null;
+}
+
+/** "Personne 1", "Person 2": a speaker the transcription separated, until someone names them. */
+export function speakerLabel(n: number, locale: "fr" | "en"): string {
+  return `${locale === "fr" ? "Personne" : "Person"} ${n}`;
+}
+
+/**
+ * The transcription's labels for one part (OpenAI gives "A", "B"… per request) → "Personne 1",
+ * "Personne 2"… by letter, else in order of first appearance. Labels belong to one part: the same voice
+ * may get another number in the next part, since nothing about a voice is kept to link them.
+ */
+export function speakerNames(labels: string[], locale: "fr" | "en"): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const raw of labels) {
+    if (names.has(raw)) continue;
+    const letter = /^[A-Z]$/.exec(raw.trim());
+    names.set(raw, speakerLabel(letter ? letter[0].charCodeAt(0) - 64 : names.size + 1, locale));
+  }
+  return names;
+}
+
+/**
+ * A part transcribed with speaker separation → its passages: consecutive stretches of one speaker are
+ * joined (a passage's length and about a minute at most), each at its real time in the meeting.
+ */
+export function speakerPassages(segments: SpeakerSegment[], startMs: number, locale: "fr" | "en"): Passage[] {
+  const names = speakerNames(segments.map((s) => s.speaker), locale);
+  const pieces: Passage[] = segments
+    .filter((s) => s.text.trim())
+    .map((s) => ({
+      text: s.text.replace(/\s+/g, " ").trim(),
+      start: startMs + Math.max(0, Math.round(s.start * 1000)),
+      end: startMs + Math.max(0, Math.round(s.end * 1000)),
+      speaker: names.get(s.speaker)!,
+    }));
+  return joinPieces(pieces);
 }
 
 /** A plain transcript (text, Markdown, Word): its lines, joined into passages; no times. */
@@ -220,11 +287,14 @@ export const MINUTES_TASK = "Task: write meeting minutes.";
  * app would run them), then the shape we store, so decisions and actions are data (step B turns them
  * into tasks).
  */
-export function minutesSystem(appInstructions: string, locale: "fr" | "en"): string {
+export function minutesSystem(appInstructions: string, locale: "fr" | "en", typeInstructions: string | null = null): string {
   return [
     MINUTES_TASK,
     "",
     appInstructions,
+    ...(typeInstructions ? ["", typeInstructions] : []),
+    "",
+    'A transcript line may start with its time and its speaker ("[12:04] Personne 1: …", or a name). Speakers come from the transcription or the people who corrected it; use a name as an owner only when the transcript makes it clear.',
     "",
     "Output: instead of a Markdown document, return ONLY JSON with the same sections:",
     '{"summary": "3 to 5 lines", "decisions": ["one decision per item"], "actions": [{"action": "…", "owner": "name or ?", "due": "date or ?"}], "questions": ["open questions"]}',
@@ -262,6 +332,31 @@ export function parseReport(text: string): MeetingReport | null {
   return report.summary || report.decisions.length || report.actions.length || report.questions.length ? report : null;
 }
 
+/**
+ * What a workflow started by "Une réunion est terminée" receives (`{{trigger.summary}}`…): the report as
+ * text, never the transcript. Lists are one item per line; the link opens the meeting in Cendr.
+ */
+export function meetingTriggerInput(
+  meetingId: string,
+  facts: { title: string; date: string; type: string | null; client: string | null; project: string | null; report: MeetingReport },
+  origin = "",
+): Record<string, string> {
+  const lines = (items: string[]) => items.map((item) => `- ${item}`).join("\n");
+  return {
+    meeting_id: meetingId,
+    title: facts.title,
+    date: facts.date.slice(0, 10),
+    type: facts.type ?? "general",
+    client: facts.client ?? "",
+    project: facts.project ?? "",
+    summary: facts.report.summary,
+    decisions: lines(facts.report.decisions),
+    actions: lines(facts.report.actions.map((a) => [a.action, a.owner, a.due].filter(Boolean).join(" · "))),
+    questions: lines(facts.report.questions),
+    link: `${origin}/meetings/${meetingId}`,
+  };
+}
+
 /** The transcript as the report's model reads it, shortened in the middle past the limit. */
 export function transcriptForReport(passages: string[], max: number = MEETING_LIMITS.reportMaxChars): { text: string; shortened: boolean } {
   const whole = passages.join("\n");
@@ -296,4 +391,12 @@ const FAKE_SCRIPT = {
 export function simulatedPartText(seq: number, locale: "fr" | "en"): string {
   const script = FAKE_SCRIPT[locale];
   return `[TEST] (${locale === "fr" ? "partie" : "part"} ${seq + 1}) ${script[seq % script.length]}`;
+}
+
+/**
+ * The simulated speaker separation of a part (tests only): its text said by "A" or "B" in turn, as the
+ * real model labels speakers, so the labels, their correction and renaming can be tested end to end.
+ */
+export function simulatedPartSegments(seq: number, locale: "fr" | "en", durationMs: number): SpeakerSegment[] {
+  return [{ speaker: seq % 2 === 0 ? "A" : "B", text: simulatedPartText(seq, locale), start: 0, end: Math.max(1, durationMs / 1000) }];
 }

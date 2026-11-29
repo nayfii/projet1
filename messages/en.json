@@ -535,7 +535,9 @@
       "meeting_created": "created a meeting",
       "meeting_linked": "linked a meeting to a client or project",
       "meeting_shared": "shared a meeting",
-      "meeting_deleted": "deleted a meeting"
+      "meeting_deleted": "deleted a meeting",
+      "meeting_viewed": "opened a colleague's meeting",
+      "meeting_type_changed": "changed a meeting's kind"
     },
     "filterCategory": "Type",
     "filterPerson": "Person",
@@ -2084,7 +2086,9 @@
     "adaptBudget": "Budget per answer (credits)",
     "adaptBudgetHint": "Beyond it, the request is not sent or the answer stops, with an explanation. Empty: the quotas only.",
     "adaptBudgetInvalid": "A number between 0 and 100,000.",
-    "adaptBudgetNone": "None"
+    "adaptBudgetNone": "None",
+    "adaptVariants": "Per kind of meeting",
+    "adaptVariantsHint": "Added to the minutes of meetings of that kind (Meetings → “Kind of meeting”), after the instructions above."
   },
   "exports": {
     "defaultTitle": "Document",
@@ -3865,7 +3869,8 @@
     "use": {
       "chat": "chat",
       "memory": "Consciousness",
-      "workflow": "workflows"
+      "workflow": "workflows",
+      "meeting": "meetings"
     },
     "capability": {
       "gmail_search": "Search e-mails",
@@ -4204,7 +4209,8 @@
       "action_crm_update": "Update the CRM",
       "logic_approval": "Ask for approval",
       "logic_parallel": "In parallel",
-      "logic_join": "Join branches"
+      "logic_join": "Join branches",
+      "trigger_meeting": "A meeting has ended"
     },
     "desc": {
       "trigger_manual": "You start the workflow yourself, with a text or data.",
@@ -4242,7 +4248,8 @@
       "action_crm_update": "Coming soon.",
       "logic_approval": "The workflow stops and shows you what comes next; it resumes when you approve, and stops if you refuse or nobody answers in time. You are notified in Cendr (Workflows → To approve), not by e-mail yet.",
       "logic_parallel": "Runs up to three branches at the same time; \"Join branches\" gathers their results.",
-      "logic_join": "Waits for every branch, or only the first to arrive (the others stop), then goes on."
+      "logic_join": "Waits for every branch, or only the first to arrive (the others stop), then goes on.",
+      "trigger_meeting": "The first minutes of one of your meetings are ready: the workflow gets the minutes (never the transcript)."
     },
     "field": {
       "sample": "Test data",
@@ -4289,7 +4296,8 @@
       "content": "Content",
       "message": "Message for the person approving",
       "expires": "Time to answer (hours, 24 by default)",
-      "mode": "Go on when"
+      "mode": "Go on when",
+      "meeting_type": "Kind of meeting"
     },
     "option": {
       "hourly": "Every hour",
@@ -4318,7 +4326,16 @@
       "doc": "Document",
       "whiteboard": "Whiteboard",
       "all": "every branch has finished",
-      "any": "the first branch arrives"
+      "any": "the first branch arrives",
+      "meeting_any": "All my meetings",
+      "meeting_general": "General meeting",
+      "meeting_sales": "Sales",
+      "meeting_client": "Client",
+      "meeting_internal": "Internal",
+      "meeting_brainstorming": "Brainstorming",
+      "meeting_interview": "Interview",
+      "meeting_strategy": "Strategy",
+      "meeting_project_followup": "Project follow-up"
     },
     "weekday": {
       "1": "Monday",
@@ -4773,6 +4790,130 @@
       "body": "Its audio, transcript and minutes are deleted for good. Quotes of this meeting under chat answers are removed; the conversations stay.",
       "confirm": "Delete",
       "done": "Meeting deleted"
+    },
+    "type": {
+      "label": "Kind of meeting",
+      "badge": "Kind: {type}",
+      "general": "General meeting",
+      "sales": "Sales",
+      "client": "Client",
+      "internal": "Internal",
+      "brainstorming": "Brainstorming",
+      "interview": "Interview",
+      "strategy": "Strategy",
+      "project_followup": "Project follow-up",
+      "remakeTitle": "Write the minutes again?",
+      "remakeBody": "The minutes will be written again with the “{type}” template. This uses credits, like any minutes. The current ones stay shown meanwhile.",
+      "remakeConfirm": "Write them again",
+      "remaking": "Kind saved: the minutes are being written again.",
+      "saved": "Kind of meeting saved",
+      "interviewNote": "Interview: the minutes sum up what the person said. For a job interview, they never score, rank or judge the candidate: you decide."
+    },
+    "speakers": {
+      "title": "People",
+      "count": "{count, plural, one {# passage} other {# passages}}",
+      "renameNamed": "Rename {name} everywhere",
+      "fromFile": "The names come from the imported file. You can correct them.",
+      "simulated": "Test mode: speaker separation is simulated (Person 1 and Person 2 in turn).",
+      "fromTranscription": "Person 1, Person 2…: separated by the transcription, part by part (about a minute). From one part to the next, the same voice may get another number: check, then name the people.",
+      "manualOnly": "Automatic speaker separation is not on: assign the passages yourself (“+ Person”).",
+      "manual": "Nobody recognised yet: assign the passages yourself (“+ Person”).",
+      "noBiometrics": "No voiceprint is used or kept: only the names you give are saved.",
+      "close": "Close",
+      "renameTitle": "Rename everywhere",
+      "newTitle": "New person",
+      "renameBody": "Every passage of “{name}” will take this name. Leave it empty to unassign those passages.",
+      "newBody": "The name of the person speaking in this passage.",
+      "nameLabel": "Name",
+      "save": "Save",
+      "change": "Person: {name}. Change",
+      "assign": "Assign this passage to a person",
+      "add": "Person",
+      "new": "New person…",
+      "clear": "Remove the person",
+      "renamed": "{count, plural, =0 {No passage changed} one {# passage renamed} other {# passages renamed}}"
+    },
+    "actionItems": {
+      "noAccess": "This person has no access to the meeting.",
+      "markDone": "Mark as done: {action}",
+      "markUndone": "Mark as to do: {action}",
+      "ownerFor": "Owner of: {action}",
+      "saidOwner": "Nobody (minutes say: {name})",
+      "nobody": "Nobody",
+      "owner": "Owner: {name}",
+      "due": "Due: {due}"
+    },
+    "after": {
+      "title": "After the meeting",
+      "body": "Prepared by the AI from the minutes, visible to you only. Each one uses credits.",
+      "followUp": "Follow-up e-mail",
+      "followUpAgain": "Write the e-mail again",
+      "nextBrief": "Prepare the next meeting",
+      "nextBriefAgain": "Prepare it again",
+      "compare": "Compare with other meetings",
+      "compareNone": "To compare, you need at least one other meeting with minutes you may read.",
+      "writing": "Writing…",
+      "comparing": "Comparing…"
+    },
+    "ai": {
+      "no_report": "This meeting has no minutes yet (or a meeting you chose is no longer open to you).",
+      "quota_exceeded": "AI credit limit reached for this month.",
+      "no_model_available": "No AI model allowed by your company is available.",
+      "provider_error": "The AI could not answer. Try again in a moment.",
+      "provider_restricted": "Your company does not allow this AI provider for this data.",
+      "rate_limited": "Too many requests in a short time: try again in a minute."
+    },
+    "followUp": {
+      "title": "Follow-up e-mail",
+      "edited": "Edited",
+      "subject": "Subject",
+      "body": "Message",
+      "copy": "Copy",
+      "copied": "E-mail copied",
+      "copyFailed": "Copying failed: select the text and copy it.",
+      "save": "Save",
+      "saved": "Draft saved",
+      "revert": "Undo changes",
+      "draftNote": "Draft written by the AI: review it. It is never sent without you.",
+      "to": "Recipients",
+      "toPlaceholder": "name@example.com, other@example.com",
+      "through": "Send with",
+      "send": "Send",
+      "sendNote": "“Send” prepares a card with exactly what will go out: nothing is sent before you confirm the card.",
+      "noMailbox": "To send it from Cendr, connect your mailbox:",
+      "plugins": "Plugins",
+      "badRecipients": "Check the recipients' addresses.",
+      "invalid": "The e-mail is not complete (recipients, subject or message).",
+      "cardReady": "Check the card, then confirm sending."
+    },
+    "brief": {
+      "title": "Next meeting's brief",
+      "actions": "Actions still due",
+      "questions": "Questions to settle",
+      "followUps": "To follow up",
+      "agenda": "Proposed agenda",
+      "note": "Written by the AI from the minutes: review before using it."
+    },
+    "compare": {
+      "title": "Meetings compared",
+      "with": "Compared with: {list}",
+      "decisions": "Decisions",
+      "actions": "Actions",
+      "questions": "Open questions",
+      "added": "New",
+      "changed": "Changed",
+      "dropped": "Dropped",
+      "done": "Done",
+      "open": "Still open",
+      "resolved": "Resolved",
+      "nothing": "Nothing changed.",
+      "pickTitle": "Compare with other meetings",
+      "pickBody": "Choose up to {max} meetings: the AI says what changed in decisions, actions and open questions. This uses credits.",
+      "run": "Compare {count} meetings"
+    },
+    "myActions": {
+      "title": "My actions from meetings",
+      "doneToast": "Action done"
     }
   }
 }

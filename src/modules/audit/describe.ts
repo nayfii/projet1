@@ -96,11 +96,14 @@ const KNOWN = new Set<string>([
   "workflow_approval_approved",
   "workflow_approval_refused",
   "workflow_approval_expired",
-  // Cendr Meeting (Mission 24): created, linked, shared, deleted — ids only, never content.
+  // Cendr Meeting (Missions 24–25): created, linked, shared, deleted, opened by a colleague, its kind
+  // changed — ids only, never content.
   "meeting_created",
   "meeting_linked",
   "meeting_shared",
   "meeting_deleted",
+  "meeting_viewed",
+  "meeting_type_changed",
 ]);
 
 type EventLike = { action: string; target_id: string | null; metadata: Json };

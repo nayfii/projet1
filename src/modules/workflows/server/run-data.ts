@@ -128,7 +128,7 @@ export async function enqueueRun(input: {
   workflowId: string;
   companyId: string;
   mode: "live" | "test";
-  trigger: "manual" | "schedule" | "webhook" | "email" | "workflow" | "test";
+  trigger: "manual" | "schedule" | "webhook" | "email" | "workflow" | "test" | "meeting";
   triggeredBy: string | null;
   input?: Record<string, unknown>;
   idempotencyKey?: string | null;

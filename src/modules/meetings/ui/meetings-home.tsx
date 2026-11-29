@@ -96,6 +96,7 @@ export function MeetingsList({ meetings }: { meetings: MeetingSummary[] }) {
               </span>
             </span>
             <span className="flex flex-wrap items-center gap-1.5">
+              {m.meetingType ? <Badge variant="outline">{t(`type.${m.meetingType}`)}</Badge> : null}
               {m.clientName ? <Badge variant="outline">{t("linkedTo", { name: m.clientName })}</Badge> : null}
               {m.projectName ? <Badge variant="outline">{t("linkedToProject", { name: m.projectName })}</Badge> : null}
               {!m.mine ? <Badge variant="outline">{t("sharedWithYou")}</Badge> : m.shared ? <Badge variant="outline">{t("sharedBadge")}</Badge> : null}

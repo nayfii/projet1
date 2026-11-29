@@ -1,10 +1,25 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import type { MeetingActionItem } from "../server/queries";
 import type { MeetingReport } from "../rules";
+import { ActionItems } from "./action-items";
 
-/** The report: summary, decisions, actions (who, when), open questions; a section without items says so. */
-export function MeetingReportView({ report }: { report: MeetingReport }) {
+/**
+ * The report: summary, decisions, actions (who, when — and, since Mission 25, done or not and assigned to a
+ * colleague), open questions; a section without items says so.
+ */
+export function MeetingReportView({
+  report,
+  items = [],
+  assignees = [],
+  canAssign = false,
+}: {
+  report: MeetingReport;
+  items?: MeetingActionItem[];
+  assignees?: { userId: string; name: string }[];
+  canAssign?: boolean;
+}) {
   const t = useTranslations("meetings");
   return (
     <section id="report" aria-labelledby="meeting-report-title" className="scroll-mt-20 space-y-6 rounded-2xl border bg-card p-5 sm:p-6" data-testid="meeting-report">
@@ -45,7 +60,9 @@ export function MeetingReportView({ report }: { report: MeetingReport }) {
 
       <div className="space-y-2">
         <h3 className="text-sm font-semibold">{t("report.actions")}</h3>
-        {report.actions.length ? (
+        {items.length ? (
+          <ActionItems items={items} assignees={assignees} canAssign={canAssign} />
+        ) : report.actions.length ? (
           <div className="overflow-x-auto">
             <table className="w-full table-fixed text-left text-sm [&_td]:break-words">
               <thead className="text-xs text-muted-foreground">

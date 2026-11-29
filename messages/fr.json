@@ -535,7 +535,9 @@
       "meeting_created": "a créé une réunion",
       "meeting_linked": "a lié une réunion à un client ou un projet",
       "meeting_shared": "a partagé une réunion",
-      "meeting_deleted": "a supprimé une réunion"
+      "meeting_deleted": "a supprimé une réunion",
+      "meeting_viewed": "a ouvert une réunion d'un collègue",
+      "meeting_type_changed": "a changé le type d'une réunion"
     },
     "filterCategory": "Type",
     "filterPerson": "Personne",
@@ -2084,7 +2086,9 @@
     "adaptBudget": "Budget par réponse (crédits)",
     "adaptBudgetHint": "Au-delà, la demande n'est pas envoyée ou la réponse s'arrête, avec une explication. Vide : seulement les quotas.",
     "adaptBudgetInvalid": "Un nombre entre 0 et 100 000.",
-    "adaptBudgetNone": "Aucun"
+    "adaptBudgetNone": "Aucun",
+    "adaptVariants": "Par type de réunion",
+    "adaptVariantsHint": "Ajouté au compte rendu des réunions de ce type (Réunions → « Type de réunion »), en plus des instructions ci-dessus."
   },
   "exports": {
     "defaultTitle": "Document",
@@ -3865,7 +3869,8 @@
     "use": {
       "chat": "chat",
       "memory": "Conscience",
-      "workflow": "workflows"
+      "workflow": "workflows",
+      "meeting": "réunions"
     },
     "capability": {
       "gmail_search": "Rechercher des e-mails",
@@ -4204,7 +4209,8 @@
       "action_crm_update": "Mettre à jour le CRM",
       "logic_approval": "Demander une validation",
       "logic_parallel": "En parallèle",
-      "logic_join": "Rejoindre les branches"
+      "logic_join": "Rejoindre les branches",
+      "trigger_meeting": "Une réunion est terminée"
     },
     "desc": {
       "trigger_manual": "Vous lancez le workflow vous-même, avec un texte ou des données.",
@@ -4242,7 +4248,8 @@
       "action_crm_update": "Bientôt.",
       "logic_approval": "Le workflow s'arrête et vous montre ce que la suite va envoyer ; il reprend quand vous validez, s'arrête si vous refusez ou si personne ne répond à temps. Vous êtes prévenu dans Cendr (Workflows → À valider), pas encore par e-mail.",
       "logic_parallel": "Lance jusqu'à trois branches en même temps ; « Rejoindre les branches » rassemble leurs résultats.",
-      "logic_join": "Attend toutes les branches, ou seulement la première arrivée (les autres s'arrêtent), puis continue."
+      "logic_join": "Attend toutes les branches, ou seulement la première arrivée (les autres s'arrêtent), puis continue.",
+      "trigger_meeting": "Le premier compte rendu d'une de vos réunions est prêt : le workflow reçoit le compte rendu (jamais la transcription)."
     },
     "field": {
       "sample": "Données de test",
@@ -4289,7 +4296,8 @@
       "content": "Contenu",
       "message": "Message pour la personne qui valide",
       "expires": "Délai pour répondre (heures, 24 par défaut)",
-      "mode": "Continuer quand"
+      "mode": "Continuer quand",
+      "meeting_type": "Type de réunion"
     },
     "option": {
       "hourly": "Toutes les heures",
@@ -4318,7 +4326,16 @@
       "doc": "Document",
       "whiteboard": "Tableau blanc",
       "all": "toutes les branches sont terminées",
-      "any": "la première branche arrive"
+      "any": "la première branche arrive",
+      "meeting_any": "Toutes mes réunions",
+      "meeting_general": "Réunion générale",
+      "meeting_sales": "Commerciale",
+      "meeting_client": "Client",
+      "meeting_internal": "Interne",
+      "meeting_brainstorming": "Brainstorming",
+      "meeting_interview": "Entretien",
+      "meeting_strategy": "Stratégie",
+      "meeting_project_followup": "Suivi de projet"
     },
     "weekday": {
       "1": "Lundi",
@@ -4773,6 +4790,130 @@
       "body": "L'audio, la transcription et le compte rendu sont supprimés pour de bon. Les citations de cette réunion sous les réponses du chat sont retirées ; les conversations restent.",
       "confirm": "Supprimer",
       "done": "Réunion supprimée"
+    },
+    "type": {
+      "label": "Type de réunion",
+      "badge": "Type : {type}",
+      "general": "Réunion générale",
+      "sales": "Commerciale",
+      "client": "Client",
+      "internal": "Interne",
+      "brainstorming": "Brainstorming",
+      "interview": "Entretien",
+      "strategy": "Stratégie",
+      "project_followup": "Suivi de projet",
+      "remakeTitle": "Refaire le compte rendu ?",
+      "remakeBody": "Le compte rendu sera réécrit avec le modèle « {type} ». Cela utilise des crédits, comme un compte rendu. L'actuel reste affiché en attendant.",
+      "remakeConfirm": "Refaire le compte rendu",
+      "remaking": "Type enregistré : le compte rendu est en cours de réécriture.",
+      "saved": "Type de réunion enregistré",
+      "interviewNote": "Entretien : le compte rendu résume ce que la personne a dit. Pour un entretien d'embauche, il ne note, ne classe ni ne juge le candidat : c'est à vous de décider."
+    },
+    "speakers": {
+      "title": "Personnes",
+      "count": "{count, plural, one {# passage} other {# passages}}",
+      "renameNamed": "Renommer {name} partout",
+      "fromFile": "Les noms viennent du fichier importé. Vous pouvez les corriger.",
+      "simulated": "Mode test : la séparation des voix est simulée (Personne 1, Personne 2 en alternance).",
+      "fromTranscription": "Personne 1, Personne 2… : séparées par la transcription, morceau par morceau (environ une minute). D'un morceau à l'autre, une même voix peut changer de numéro : vérifiez, puis nommez les personnes.",
+      "manualOnly": "La séparation automatique des voix n'est pas activée : attribuez vous-même les passages (« + Personne »).",
+      "manual": "Aucune personne reconnue pour l'instant : attribuez vous-même les passages (« + Personne »).",
+      "noBiometrics": "Aucune empreinte vocale n'est utilisée ni gardée : seuls les noms que vous donnez sont enregistrés.",
+      "close": "Fermer",
+      "renameTitle": "Renommer partout",
+      "newTitle": "Nouvelle personne",
+      "renameBody": "Tous les passages de « {name} » prendront ce nom. Laissez vide pour ne plus attribuer ces passages.",
+      "newBody": "Le nom de la personne qui parle dans ce passage.",
+      "nameLabel": "Nom",
+      "save": "Enregistrer",
+      "change": "Personne : {name}. Changer",
+      "assign": "Attribuer ce passage à une personne",
+      "add": "Personne",
+      "new": "Nouvelle personne…",
+      "clear": "Retirer la personne",
+      "renamed": "{count, plural, =0 {Aucun passage modifié} one {# passage renommé} other {# passages renommés}}"
+    },
+    "actionItems": {
+      "noAccess": "Cette personne n'a pas accès à la réunion.",
+      "markDone": "Marquer comme fait : {action}",
+      "markUndone": "Marquer comme à faire : {action}",
+      "ownerFor": "Responsable de : {action}",
+      "saidOwner": "Personne (compte rendu : {name})",
+      "nobody": "Personne",
+      "owner": "Responsable : {name}",
+      "due": "Échéance : {due}"
+    },
+    "after": {
+      "title": "Après la réunion",
+      "body": "Préparés par l'IA à partir du compte rendu, visibles par vous seul. Chaque préparation utilise des crédits.",
+      "followUp": "E-mail de suivi",
+      "followUpAgain": "Refaire l'e-mail",
+      "nextBrief": "Préparer la prochaine réunion",
+      "nextBriefAgain": "Refaire la préparation",
+      "compare": "Comparer avec d'autres réunions",
+      "compareNone": "Pour comparer, il faut au moins une autre réunion avec un compte rendu que vous pouvez lire.",
+      "writing": "Rédaction en cours…",
+      "comparing": "Comparaison en cours…"
+    },
+    "ai": {
+      "no_report": "Cette réunion n'a pas encore de compte rendu (ou une réunion choisie ne vous est plus accessible).",
+      "quota_exceeded": "Limite de crédits IA atteinte pour ce mois.",
+      "no_model_available": "Aucun modèle d'IA autorisé par l'entreprise n'est disponible.",
+      "provider_error": "L'IA n'a pas pu répondre. Réessayez dans un instant.",
+      "provider_restricted": "L'entreprise n'autorise pas ce fournisseur d'IA pour ces données.",
+      "rate_limited": "Trop de demandes en peu de temps : réessayez dans une minute."
+    },
+    "followUp": {
+      "title": "E-mail de suivi",
+      "edited": "Modifié",
+      "subject": "Objet",
+      "body": "Message",
+      "copy": "Copier",
+      "copied": "E-mail copié",
+      "copyFailed": "La copie n'a pas abouti : sélectionnez le texte et copiez-le.",
+      "save": "Enregistrer",
+      "saved": "Brouillon enregistré",
+      "revert": "Annuler les changements",
+      "draftNote": "Brouillon écrit par l'IA : relisez-le. Il n'est jamais envoyé sans vous.",
+      "to": "Destinataires",
+      "toPlaceholder": "nom@exemple.fr, autre@exemple.fr",
+      "through": "Envoyer avec",
+      "send": "Envoyer",
+      "sendNote": "« Envoyer » prépare une carte avec exactement ce qui partira : rien n'est envoyé avant votre confirmation sur la carte.",
+      "noMailbox": "Pour l'envoyer depuis Cendr, connectez votre messagerie :",
+      "plugins": "Plugins",
+      "badRecipients": "Vérifiez les adresses des destinataires.",
+      "invalid": "L'e-mail n'est pas complet (destinataires, objet ou message).",
+      "cardReady": "Vérifiez la carte, puis confirmez l'envoi."
+    },
+    "brief": {
+      "title": "Préparation de la prochaine réunion",
+      "actions": "Actions encore à faire",
+      "questions": "Questions à régler",
+      "followUps": "À suivre",
+      "agenda": "Ordre du jour proposé",
+      "note": "Écrit par l'IA à partir des comptes rendus : relisez avant de vous en servir."
+    },
+    "compare": {
+      "title": "Comparaison des réunions",
+      "with": "Comparée avec : {list}",
+      "decisions": "Décisions",
+      "actions": "Actions",
+      "questions": "Questions ouvertes",
+      "added": "Nouvelles",
+      "changed": "Modifiées",
+      "dropped": "Abandonnées",
+      "done": "Faites",
+      "open": "Toujours ouvertes",
+      "resolved": "Résolues",
+      "nothing": "Rien de changé.",
+      "pickTitle": "Comparer avec d'autres réunions",
+      "pickBody": "Choisissez jusqu'à {max} réunions : l'IA dira ce qui a changé dans les décisions, les actions et les questions ouvertes. Cela utilise des crédits.",
+      "run": "Comparer {count} réunions"
+    },
+    "myActions": {
+      "title": "Mes actions de réunions",
+      "doneToast": "Action faite"
     }
   }
 }

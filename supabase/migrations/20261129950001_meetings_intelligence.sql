@@ -268,6 +268,22 @@ begin
 end;
 $$;
 
+-- The colleagues an action of this meeting may be assigned to (active members who may read it), for its
+-- creator's choice. Names only.
+create function public.meeting_assignees(p_meeting uuid)
+returns table (user_id uuid, name text)
+language sql stable security definer set search_path = '' as $$
+  select m.user_id, coalesce(nullif(trim(p.full_name), ''), p.email)
+    from public.meetings mt
+    join public.company_members m on m.company_id = mt.company_id and m.status = 'active'
+    join public.profiles p on p.id = m.user_id
+   where mt.id = p_meeting
+     and private.can_manage_meeting(p_meeting)
+     and private.user_can_read_meeting(p_meeting, m.user_id)
+   order by 2
+   limit 500;
+$$;
+
 -- Our server saves a report (service role): the meeting is ready, and its actions follow the report — an
 -- action already there keeps its owner and state, one the report no longer has goes, a new one is added
 -- (assigned when its owner's name matches one colleague). `first`: the meeting's first report (workflows
@@ -314,6 +330,26 @@ begin
   return query select true, v_first;
 end;
 $$;
+
+-- Reports written before this migration (step A) get their actions too, assigned the same way.
+insert into public.meeting_actions (meeting_id, company_id, position, action, owner_label, due, key, owner_id)
+select x.meeting_id, x.company_id, x.position, x.action, x.owner_label, x.due, x.key,
+       private.meeting_owner_match(x.meeting_id, x.company_id, x.owner_label)
+  from (
+    select distinct on (mt.id, private.meeting_action_key(a.value ->> 'action'))
+           mt.id as meeting_id, mt.company_id, (a.ord - 1)::smallint as position,
+           left(trim(a.value ->> 'action'), 400) as action,
+           nullif(left(trim(coalesce(a.value ->> 'owner', '')), 120), '') as owner_label,
+           nullif(left(trim(coalesce(a.value ->> 'due', '')), 60), '') as due,
+           private.meeting_action_key(a.value ->> 'action') as key
+      from public.meetings mt
+      cross join lateral jsonb_array_elements(case when jsonb_typeof(mt.report -> 'actions') = 'array' then mt.report -> 'actions' else '[]'::jsonb end)
+           with ordinality as a(value, ord)
+     where mt.report is not null and jsonb_typeof(a.value) = 'object'
+       and length(trim(coalesce(a.value ->> 'action', ''))) > 0 and a.ord <= 100
+     order by mt.id, private.meeting_action_key(a.value ->> 'action'), a.ord
+  ) x
+on conflict (meeting_id, key) do nothing;
 
 -- ─── 4. What a person makes from meetings: follow-up, next meeting, comparison ───
 create table public.meeting_outputs (
@@ -459,10 +495,10 @@ grant execute on function private.meeting_owner_match(uuid, uuid, text) to servi
 
 revoke all on function public.set_meeting_speaker(uuid, uuid[], text), public.rename_meeting_speaker(uuid, text, text),
   public.set_meeting_type(uuid, text), public.set_meeting_action_done(uuid, boolean), public.assign_meeting_action(uuid, uuid),
-  public.save_meeting_output(text, uuid[], jsonb, text, boolean, boolean), public.log_meeting_view(uuid) from public, anon;
+  public.save_meeting_output(text, uuid[], jsonb, text, boolean, boolean), public.log_meeting_view(uuid), public.meeting_assignees(uuid) from public, anon;
 grant execute on function public.set_meeting_speaker(uuid, uuid[], text), public.rename_meeting_speaker(uuid, text, text),
   public.set_meeting_type(uuid, text), public.set_meeting_action_done(uuid, boolean), public.assign_meeting_action(uuid, uuid),
-  public.save_meeting_output(text, uuid[], jsonb, text, boolean, boolean), public.log_meeting_view(uuid) to authenticated;
+  public.save_meeting_output(text, uuid[], jsonb, text, boolean, boolean), public.log_meeting_view(uuid), public.meeting_assignees(uuid) to authenticated;
 
 revoke all on function public.meeting_save_report(uuid, jsonb, text) from public, anon, authenticated;
 grant execute on function public.meeting_save_report(uuid, jsonb, text) to service_role;

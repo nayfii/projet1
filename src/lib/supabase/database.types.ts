@@ -3068,6 +3068,11 @@ isOneToOne: false
 "meeting_add_part":
 { Args: { "p_duration_ms": number,"p_meeting": string,"p_mime": string,"p_path": string,"p_seq": number,"p_size": number }; Returns: boolean
                            },
+"meeting_assignees":
+{ Args: { "p_meeting": string }; Returns: {
+              "name": string,"user_id": string
+            }[]
+                           },
 "meeting_claim_parts":
 { Args: { "p_lease_seconds"?: number,"p_limit"?: number,"p_meeting": string }; Returns: {
               "attempts": number,

@@ -78,6 +78,20 @@ export const NODES: NodeDef[] = [
   },
   { type: "trigger.email", category: "trigger", status: "available", handles: OUT, fields: [{ key: "connection", kind: "connection", required: true, apps: MAIL_APPS }, { key: "query", kind: "text" }], capabilities: { gmail: "gmail.search", outlook: "outlook.search" } },
   { type: "trigger.webhook", category: "trigger", status: "available", handles: OUT, fields: [] },
+  // Cendr Meeting (Mission 25): the first report of one of the author's meetings is ready ("any" kind, or one).
+  {
+    type: "trigger.meeting",
+    category: "trigger",
+    status: "available",
+    handles: OUT,
+    fields: [
+      {
+        key: "meeting_type",
+        kind: "select",
+        options: ["meeting_any", "meeting_general", "meeting_sales", "meeting_client", "meeting_internal", "meeting_brainstorming", "meeting_interview", "meeting_strategy", "meeting_project_followup"],
+      },
+    ],
+  },
   { type: "trigger.document", category: "trigger", status: "soon", handles: OUT, fields: [] },
   { type: "trigger.slack", category: "trigger", status: "soon", handles: OUT, fields: [] },
   { type: "trigger.calendar", category: "trigger", status: "soon", handles: OUT, fields: [] },

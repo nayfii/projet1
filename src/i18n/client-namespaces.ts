@@ -57,6 +57,8 @@ export const CLIENT_NAMESPACES = {
     "errors",
     "hide",
     "hideAdmin",
+    // The kinds of meeting, named in the Meeting Minutes app's adaptations (Mission 25).
+    "meetings.type",
     "members",
     "modelSettings",
     "permissions",

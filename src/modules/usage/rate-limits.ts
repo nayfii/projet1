@@ -24,6 +24,11 @@ export const RATE_LIMITS = {
    * the browser waits when refused), starting, ending, importing or retrying a meeting.
    */
   meeting: { max: 120, windowSeconds: 60 },
+  /**
+   * Cendr Meeting's AI work a person asks for (Mission 25): a follow-up e-mail, the next meeting's brief, a
+   * comparison, a report written again for another kind of meeting.
+   */
+  meeting_ai: { max: 20, windowSeconds: 60 },
   /** Live highlighting while typing (`/api/hide/detect`): no AI, but it tells whether a word is on the company's lists. */
   hide_detect: { max: 240, windowSeconds: 60 },
   /**

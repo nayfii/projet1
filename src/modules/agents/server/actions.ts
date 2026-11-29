@@ -233,6 +233,11 @@ const settingsSchema = z.object({
     memoryScope: z.enum(MEMORY_SCOPES).nullable(),
     // Credits one answer may use at most (Mission 10); null: the quotas only.
     creditBudget: z.number().positive().max(100_000).nullable().default(null),
+    // The company's additions per variant (the Meeting Minutes app: per kind of meeting, Mission 25).
+    variants: z
+      .record(z.string().regex(/^[a-z][a-z_]{1,30}$/), z.string().max(2000))
+      .refine((v) => Object.keys(v).length <= 12)
+      .optional(),
   }),
 });
 
@@ -258,6 +263,8 @@ export async function saveAgentSettingsAction(input: z.input<typeof settingsSche
       default_model: s.defaultModel ?? "",
       memory_scope: s.memoryScope ?? "",
       credit_budget: s.creditBudget === null ? "" : String(s.creditBudget),
+      // Sent only when the dialog shows them (an app with variants); otherwise the database keeps them.
+      ...(s.variants ? { variants: Object.fromEntries(Object.entries(s.variants).map(([k, v]) => [k, v.trim()])) } : {}),
     },
   });
   if (error) return { ok: false, error: toErrorCode(error) };

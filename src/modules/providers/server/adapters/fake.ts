@@ -245,7 +245,8 @@ function simulatedMinutes(text: string) {
   const lines = text
     .replace(/<data\b[^>]*>\n?|\n?<\/data>/g, "")
     .split("\n")
-    .map((l) => l.replace(/^\[[\d:]+\]\s*/, "").replace(/^\[TEST\]\s*(\((?:partie|part) \d+\)\s*)?/, "").trim())
+    // Time, then the speaker's name or label before a simulated transcript's "[TEST]" (Mission 25).
+    .map((l) => l.replace(/^\[[\d:]+\]\s*/, "").replace(/^[^:\n]{1,80}:\s*(?=\[TEST\])/, "").replace(/^\[TEST\]\s*(\((?:partie|part) \d+\)\s*)?/, "").trim())
     .filter((l) => l && !/^(Meeting|Date):/.test(l));
   const decisions = lines.filter((l) => /d[ée]cid|decided|agreed|convenu/i.test(l));
   const actions = lines.filter((l) => /^action\s*:|\bwill\b|\bva\b|\benvoie\b|\bprépare\b|\bprepares?\b|\bsends?\b/i.test(l) && !decisions.includes(l));
