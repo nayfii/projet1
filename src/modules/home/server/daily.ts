@@ -25,7 +25,6 @@ import { concernsMe, HOME_LIMITS, mixRecent, plainName, readDay, sortToday, type
  */
 
 const members = cache(listMembers);
-const myQuota = cache(getMyQuota);
 
 async function safe<T>(source: string, read: Promise<T>, fallback: T): Promise<T> {
   try {
@@ -87,7 +86,7 @@ export type AttentionItem =
 
 /** "À regarder": what is broken, late or close to a limit, for this person; for the Owner and Admins, also what their scopes show on the administration. */
 export const loadAttention = cache(async (ctx: MemberContext): Promise<AttentionItem[]> => {
-  const quota = safe("quota", myQuota(ctx.active.companyId), null);
+  const quota = safe("quota", getMyQuota(ctx.active.companyId, { deletionDueAt: ctx.active.deletionDueAt ?? null }), null);
   const [workflows, connections, documents, decisions, pluginRequests, todos, credits] = await Promise.all([
     safe("workflows", myWorkflowProblems(ctx, 3), []),
     safe("connections", myConnectionProblems(ctx), []),
@@ -112,6 +111,16 @@ export const loadAttention = cache(async (ctx: MemberContext): Promise<Attention
   if (pluginRequests > 0) items.push({ key: "plugin-requests", tone: "info", text: "pluginRequests", values: { count: pluginRequests }, href: "/integrations" });
   for (const todo of todos) items.push({ key: `admin-${todo.key}`, tone: todo.tone, todo, href: todo.href });
   return items.slice(0, HOME_LIMITS.attention);
+});
+
+/**
+ * What is mine to do comes first: "Aujourd'hui" and "À regarder" (and the briefing line counted from them, the page's
+ * largest text) are read before the other sections start theirs. Measured (PERFORMANCE_BASELINE §7.13): some twenty
+ * reads started at once queue on the database's connections, and the line people read first waited for all of them.
+ * The others follow at once; a failure of either never holds them.
+ */
+export const afterEssentials = cache(async (ctx: MemberContext): Promise<void> => {
+  await Promise.allSettled([loadToday(ctx), loadAttention(ctx)]);
 });
 
 /** "Reprendre": recent conversations (the sidebar's), meetings, documents and artifacts; the clients worked on lately. */

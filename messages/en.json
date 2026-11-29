@@ -459,14 +459,15 @@
         "title": "Your calendar today",
         "empty": "Nothing left in your {app} calendar today.",
         "connect": "Connect your calendar to see today's meetings here:",
-        "unavailable": "Not available yet: Google Calendar and Outlook can be connected once Google and Microsoft have approved Cendr's apps."
+        "unavailable": "Not available yet: Google and Microsoft must first approve Cendr's apps."
       },
       "email": {
         "title": "Your latest e-mails",
         "empty": "No recent e-mail in {app}.",
         "connect": "Connect your mailbox to see your latest e-mails here:",
-        "unavailable": "Not available yet: Gmail and Outlook can be connected once Google and Microsoft have approved Cendr's apps."
-      }
+        "unavailable": "Not available yet: Google and Microsoft must first approve Cendr's apps."
+      },
+      "failed": "Your calendar and e-mail could not be read for now."
     },
     "shortcuts": {
       "title": "Shortcuts",

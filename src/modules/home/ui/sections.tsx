@@ -4,7 +4,6 @@ import {
   ArrowRightIcon,
   BrainIcon,
   BriefcaseIcon,
-  CalendarIcon,
   CheckCircle2Icon,
   CircleAlertIcon,
   CircleDotIcon,
@@ -12,7 +11,6 @@ import {
   FileSpreadsheetIcon,
   FileTextIcon,
   LayoutGridIcon,
-  MailIcon,
   MessageSquareIcon,
   MicIcon,
   PresentationIcon,
@@ -27,11 +25,10 @@ import { hasScope, isCompanyAdmin } from "@/lib/auth/context";
 import { cn } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PROVIDERS, isProviderId } from "@/modules/integrations/providers";
-import { appsBriefing, type AppsBriefing } from "@/modules/integrations/server/briefing";
 import { favoriteApps } from "@/modules/agents/server/queries";
 import { agentText, type DynamicT } from "@/modules/agents/labels";
 import { briefingCounts, dayOf, type ContinueItem } from "../rules";
-import { loadAttention, loadContinue, loadToday } from "../server/daily";
+import { afterEssentials, loadAttention, loadContinue, loadToday } from "../server/daily";
 import { TodayList, type PluginLabel } from "./today-list";
 
 /**
@@ -186,6 +183,7 @@ function continueHref(item: ContinueItem): string {
 }
 
 export async function ContinueSection({ ctx }: { ctx: MemberContext }) {
+  await afterEssentials(ctx);
   const [{ items, clients }, t, format] = await Promise.all([loadContinue(ctx), getTranslations("home.continue"), getFormatter()]);
   if (items.length === 0 && clients.length === 0) {
     return (
@@ -244,72 +242,10 @@ export async function ContinueSection({ ctx }: { ctx: MemberContext }) {
   );
 }
 
-// ─── Agenda et e-mails ───────────────────────────────────────────────────────
-
-export async function AppsBriefingSection({ ctx }: { ctx: MemberContext }) {
-  const [briefing, t, format] = await Promise.all([appsBriefing(ctx), getTranslations("home.apps"), getFormatter()]);
-  const block = (kind: "calendar" | "email", state: AppsBriefing) => {
-    const Icon = kind === "calendar" ? CalendarIcon : MailIcon;
-    const app = state.state === "ok" || state.state === "error" ? PROVIDERS[state.provider].name : "";
-    return (
-      <div key={kind} className="px-5 py-2" data-testid={`home-apps-${kind}`} data-state={state.state}>
-        <p className="mb-1 flex items-center gap-2 text-[13px] font-medium">
-          <Icon className="size-3.5 text-muted-foreground" />
-          {t(`${kind}.title`)}
-        </p>
-        {state.state === "ok" ? (
-          state.items.length ? (
-            <ul className="space-y-1">
-              {state.items.map((e) => {
-                const when = e.at && !Number.isNaN(Date.parse(e.at)) ? format.dateTime(new Date(e.at), kind === "calendar" ? { hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short" }) : null;
-                const line = (
-                  <>
-                    <span className="block truncate">{e.title || t("noTitle")}</span>
-                    <span className="block truncate text-xs text-muted-foreground">{[when, e.meta].filter(Boolean).join(" · ")}</span>
-                  </>
-                );
-                return (
-                  <li key={e.id} className="text-[13px]">
-                    {e.link ? (
-                      <a href={e.link} target="_blank" rel="noreferrer" className="block rounded-md hover:underline">
-                        {line}
-                      </a>
-                    ) : (
-                      line
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <p className="text-xs text-muted-foreground">{t(`${kind}.empty`, { app })}</p>
-          )
-        ) : state.state === "error" ? (
-          <p className="text-xs text-muted-foreground">
-            {t(state.reason === "expired" ? "expired" : "unreachable", { app })}{" "}
-            <Link href="/integrations" className="font-medium text-foreground underline-offset-4 hover:underline">
-              {t("plugins")}
-            </Link>
-          </p>
-        ) : state.state === "not_connected" ? (
-          <p className="text-xs text-muted-foreground">
-            {t(`${kind}.connect`)}{" "}
-            <Link href="/integrations" className="font-medium text-foreground underline-offset-4 hover:underline">
-              {t("plugins")}
-            </Link>
-          </p>
-        ) : (
-          <p className="text-xs text-muted-foreground">{t(`${kind}.unavailable`)}</p>
-        )}
-      </div>
-    );
-  };
-  return <div className="pb-3">{[block("calendar", briefing.calendar), block("email", briefing.email)]}</div>;
-}
-
 // ─── Raccourcis ──────────────────────────────────────────────────────────────
 
 export async function ShortcutsSection({ ctx }: { ctx: MemberContext }) {
+  await afterEssentials(ctx);
   const [t, tHome, tTools, favorites] = await Promise.all([getTranslations("home.shortcuts"), getTranslations("home"), getTranslations("tools"), favoriteApps(ctx, 4).catch(() => [])]);
   const role = ctx.active.role;
   // What a person of this role does most (each one a page they may open).

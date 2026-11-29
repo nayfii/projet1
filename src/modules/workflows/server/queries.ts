@@ -98,24 +98,29 @@ const CHOSEN_STOPS = new Set(["paused", "cancelled", "approval_refused"]);
  */
 export async function myWorkflowProblems(ctx: MemberContext, limit = 5): Promise<{ workflowId: string; name: string; status: "failed" | "cancelled"; errorCode: string | null; at: string }[]> {
   const supabase = await createClient();
-  const { data: mine } = await supabase.from("workflows").select("id, name").eq("company_id", ctx.active.companyId).eq("owner_id", ctx.user.id).limit(100);
-  if (!mine?.length) return [];
   const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  // One request: the runs of the workflows they are the author of (the join filters on the workflow's author).
   const { data: runs } = await supabase
     .from("workflow_runs")
-    .select("workflow_id, status, error_code, created_at, finished_at")
-    .in("workflow_id", mine.map((w) => w.id))
+    .select("workflow_id, status, error_code, created_at, finished_at, workflow:workflows!inner(name, owner_id)")
+    .eq("company_id", ctx.active.companyId)
+    .eq("workflow.owner_id", ctx.user.id)
     .eq("mode", "live")
     .gte("created_at", since)
     .order("created_at", { ascending: false })
     .limit(200);
-  const names = new Map(mine.map((w) => [w.id, w.name]));
   const latest = new Map<string, NonNullable<typeof runs>[number]>();
   for (const r of runs ?? []) if (!latest.has(r.workflow_id)) latest.set(r.workflow_id, r);
   return [...latest.values()]
     .filter((r) => r.status === "failed" || (r.status === "cancelled" && r.error_code !== null && !CHOSEN_STOPS.has(r.error_code)))
     .slice(0, limit)
-    .map((r) => ({ workflowId: r.workflow_id, name: names.get(r.workflow_id) ?? "", status: r.status as "failed" | "cancelled", errorCode: r.error_code, at: r.finished_at ?? r.created_at }));
+    .map((r) => ({
+      workflowId: r.workflow_id,
+      name: (r.workflow as unknown as { name: string } | null)?.name ?? "",
+      status: r.status as "failed" | "cancelled",
+      errorCode: r.error_code,
+      at: r.finished_at ?? r.created_at,
+    }));
 }
 
 /**

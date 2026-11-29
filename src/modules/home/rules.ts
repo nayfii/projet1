@@ -4,14 +4,14 @@
  * own session (RLS), from the module that owns it.
  */
 
-/** How many items each list shows at most (every list is bounded; the full lists stay on their own pages). */
+/**
+ * How many items a list shows at most (every list is bounded; the full lists stay on their own pages).
+ * "Aujourd'hui" holds 30 at most (`TODAY_MAX`, its first 8 shown); each source reads 10–40 rows.
+ */
 export const HOME_LIMITS = {
-  today: 12,
   attention: 8,
   continue: 6,
   clients: 6,
-  shortcuts: 4,
-  briefing: 5,
 } as const;
 
 /** A day as YYYY-MM-DD in Paris (the company's day for our French-speaking customers; never the server's UTC day). */

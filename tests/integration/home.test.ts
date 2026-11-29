@@ -29,6 +29,7 @@ const { setActionDoneAction } = await import("@/modules/meetings/server/intellig
 const { loadCompanyTodos } = await import("@/modules/organizations/server/company-todos");
 const { listMembers } = await import("@/modules/organizations/server/queries");
 const { appsBriefing } = await import("@/modules/integrations/server/briefing");
+const { loadAppsBriefingAction } = await import("@/modules/home/server/briefing-actions");
 const { GET: connect } = await import("@/app/api/integrations/[provider]/connect/route");
 const { GET: callback } = await import("@/app/api/integrations/[provider]/callback/route");
 
@@ -280,6 +281,11 @@ describe("Agenda et e-mails", () => {
     const after = await appsBriefing(as(nathalie));
     expect(after.email.state).toBe("ok");
     expect(after.email.state === "ok" && after.email.items.map((m) => m.title)).toEqual(["[TEST] Devis Lumen — validé", "[TEST] Planning de la semaine"]);
+    // The page asks it through its action, with the person's own session; nobody signed in gets nothing.
+    as(nathalie);
+    expect((await loadAppsBriefingAction())?.email).toMatchObject({ state: "ok", app: "Applis de test" });
+    state.member = null;
+    expect(await loadAppsBriefingAction()).toBeNull();
     // Olivier's briefing does not read Nathalie's mailbox.
     expect((await appsBriefing(as(olivier))).email.state).toBe("not_connected");
   });

@@ -4,7 +4,7 @@ import { signIn, skipAvatarStep } from "./helpers";
 import { db, seedBusyDay } from "./home-seed";
 
 /**
- * The home page's measure (Mission 26, docs/PERFORMANCE_BASELINE.md §7.12), run on demand: HOME_PERF=1.
+ * The home page's measure (Mission 26, docs/PERFORMANCE_BASELINE.md §7.13), run on demand: HOME_PERF=1.
  * A fresh owner with a busy day (clients, meetings and their actions, a workflow waiting and one failed, a
  * connection expired, a confirmation card, tasks and deadlines in memory, documents that failed, conversations),
  * seeded in the database, then:

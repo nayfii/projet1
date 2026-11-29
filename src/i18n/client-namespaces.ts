@@ -32,7 +32,8 @@ export const CLIENT_NAMESPACES = {
     "errors",
     "exports",
     "hide",
-    // The home page's "Aujourd'hui" (its other sections are server components).
+    // The home page's "Aujourd'hui" and "Agenda et e-mails" (its other sections are server components).
+    "home.apps",
     "home.today",
     "integrations",
     "knowledgeImport",

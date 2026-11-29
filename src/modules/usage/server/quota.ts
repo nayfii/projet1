@@ -7,11 +7,12 @@ import { evaluateQuota, type QuotaState, type QuotaStatus } from "../quota";
  * While the company's deletion is scheduled (Mission 07 part 2) the database gives it no credits; the state says
  * so (`deleting`), read beside it, so the page tells the real reason rather than "limit reached".
  */
-export async function getMyQuota(companyId: string): Promise<{ status: QuotaStatus; state: QuotaState } | null> {
+export async function getMyQuota(companyId: string, known?: { deletionDueAt: string | null }): Promise<{ status: QuotaStatus; state: QuotaState } | null> {
   const supabase = await createClient();
+  // A page that already holds the request's membership passes its deletion date (one read fewer: the home page).
   const [{ data, error }, company] = await Promise.all([
     supabase.rpc("my_quota_status", { p_company: companyId }),
-    supabase.from("companies").select("deletion_due_at").eq("id", companyId).maybeSingle(),
+    known ? Promise.resolve({ data: { deletion_due_at: known.deletionDueAt } }) : supabase.from("companies").select("deletion_due_at").eq("id", companyId).maybeSingle(),
   ]);
   const row = data?.[0];
   if (error || !row) return null;

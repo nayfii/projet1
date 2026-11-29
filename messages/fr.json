@@ -459,14 +459,15 @@
         "title": "Votre agenda du jour",
         "empty": "Plus rien dans votre agenda {app} aujourd'hui.",
         "connect": "Connectez votre agenda pour voir vos rendez-vous du jour ici :",
-        "unavailable": "Pas encore disponible : Google Agenda et Outlook pourront être connectés quand les applications Cendr auront été validées par Google et Microsoft."
+        "unavailable": "Pas encore disponible : Google et Microsoft doivent d'abord valider les applications Cendr."
       },
       "email": {
         "title": "Vos derniers e-mails",
         "empty": "Aucun e-mail récent dans {app}.",
         "connect": "Connectez votre messagerie pour voir vos derniers e-mails ici :",
-        "unavailable": "Pas encore disponible : Gmail et Outlook pourront être connectés quand les applications Cendr auront été validées par Google et Microsoft."
-      }
+        "unavailable": "Pas encore disponible : Google et Microsoft doivent d'abord valider les applications Cendr."
+      },
+      "failed": "Impossible de lire votre agenda et vos e-mails pour le moment."
     },
     "shortcuts": {
       "title": "Raccourcis",

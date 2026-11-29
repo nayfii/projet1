@@ -10,7 +10,10 @@ import { PageContainer } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { hasImported } from "@/modules/knowledge-import/server/queries";
-import { AppsBriefingSection, AttentionSection, BriefingLine, ContinueSection, HomeCard, RowsSkeleton, ShortcutsSection, TodaySection } from "@/modules/home/ui/sections";
+import { AppsBriefingCard } from "@/modules/home/ui/apps-briefing";
+import { recentConversations } from "@/modules/conversations/server/queries";
+import { listClientsLite } from "@/modules/clients/server/queries";
+import { AttentionSection, BriefingLine, ContinueSection, HomeCard, RowsSkeleton, ShortcutsSection, TodaySection } from "@/modules/home/ui/sections";
 
 /** The setup checklist (CLAUDE.md §11): what onboarding no longer asks, done when the company has it. */
 async function setupCounts(ctx: MemberContext) {
@@ -36,7 +39,14 @@ export default async function HomePage() {
   const ctx = await requireMember();
   const [t, tPassword, tImport, format] = await Promise.all([getTranslations("home"), getTranslations("password"), getTranslations("knowledgeImport"), getFormatter()]);
   const canSetUp = hasScope(ctx.active, "company");
-  const [counts, imported] = await Promise.all([canSetUp ? setupCounts(ctx) : Promise.resolve(null), hasImported(ctx)]);
+  const [counts, imported] = await Promise.all([
+    canSetUp ? setupCounts(ctx) : Promise.resolve(null),
+    hasImported(ctx),
+    // The member layout's own reads (the same requests, React cache): the sections below start theirs once the
+    // frame's are done, so the frame is sent without waiting behind them (PERFORMANCE_BASELINE §7.13).
+    recentConversations(ctx.active.companyId, ctx.user.id),
+    listClientsLite(ctx.active.companyId),
+  ]);
   const firstName = ctx.profile.fullName?.split(" ")[0];
   const setupPending = canSetUp && !ctx.active.onboardingCompletedAt;
   const checklist = counts
@@ -157,9 +167,7 @@ export default async function HomePage() {
             </Suspense>
           </HomeCard>
           <HomeCard id="home-apps-title" title={t("apps.title")} icon={<CalendarIcon />}>
-            <Suspense fallback={<RowsSkeleton rows={2} />}>
-              <AppsBriefingSection ctx={ctx} />
-            </Suspense>
+            <AppsBriefingCard />
           </HomeCard>
           <HomeCard id="home-shortcuts-title" title={t("shortcuts.title")} icon={<SparklesIcon />}>
             <Suspense fallback={<RowsSkeleton rows={3} />}>
