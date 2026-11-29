@@ -3817,7 +3817,8 @@
       "connected": "Connected",
       "expired": "Reconnect",
       "soon": "Coming soon",
-      "disabled": "Switched off by your company"
+      "disabled": "Switched off by your company",
+      "requested": "Waiting for approval"
     },
     "editApps": "Change access",
     "details": "Details",
@@ -3890,7 +3891,6 @@
       "sim_files": "[TEST] Read fake files.",
       "sim_chat": "[TEST] Read and post in a fake channel."
     },
-    "lastUsed": "used {when}",
     "reconnect": "Reconnect",
     "check": "Check",
     "checkOk": "The connection works.",
@@ -3991,6 +3991,63 @@
       "type": "Type",
       "designId": "Design",
       "format": "Format"
+    },
+    "category": {
+      "mail_calendar": "Mail and calendar",
+      "communication": "Team communication",
+      "documents": "Documents and knowledge",
+      "design": "Design",
+      "crm": "CRM and sales",
+      "projects": "Project management",
+      "meetings": "Online meetings",
+      "test": "Test mode (never shown to customers)"
+    },
+    "data": {
+      "email": {
+        "read": "your e-mails",
+        "write": "drafting and sending e-mails"
+      },
+      "calendar": {
+        "read": "your calendar",
+        "write": "creating events"
+      },
+      "files": {
+        "read": "your files (without changing them)",
+        "write": "files"
+      },
+      "messages": {
+        "read": "the channels Cendr was added to",
+        "write": "posting messages"
+      },
+      "pages": {
+        "read": "the pages you share",
+        "write": "creating pages"
+      },
+      "designs": {
+        "read": "your designs",
+        "write": "creating blank designs"
+      },
+      "memory": {
+        "read": "the memory",
+        "write": "the memory"
+      },
+      "workflows": {
+        "read": "workflows",
+        "write": "workflows"
+      }
+    },
+    "afterConfirmation": "always after your confirmation",
+    "lastSync": "last synced {when}",
+    "neverSynced": "not used yet",
+    "request": {
+      "ask": "Ask to allow it",
+      "sent": "Request sent: the workspace owner will decide on {name}.",
+      "title": "Requests to allow a plugin",
+      "line": "{who} asks to use {name}",
+      "approve": "Allow for the company",
+      "decline": "Decline",
+      "approved": "{name} is allowed in the company.",
+      "declined": "Request declined."
     }
   },
   "workflows": {

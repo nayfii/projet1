@@ -3817,7 +3817,8 @@
       "connected": "Connecté",
       "expired": "À reconnecter",
       "soon": "Bientôt disponible",
-      "disabled": "Désactivé par votre entreprise"
+      "disabled": "Désactivé par votre entreprise",
+      "requested": "En attente de validation"
     },
     "editApps": "Modifier les accès",
     "details": "Détails",
@@ -3890,7 +3891,6 @@
       "sim_files": "[TEST] Lire des fichiers fictifs.",
       "sim_chat": "[TEST] Lire et publier dans un canal fictif."
     },
-    "lastUsed": "utilisé {when}",
     "reconnect": "Reconnecter",
     "check": "Vérifier",
     "checkOk": "La connexion fonctionne.",
@@ -3991,6 +3991,63 @@
       "type": "Type",
       "designId": "Design",
       "format": "Format"
+    },
+    "category": {
+      "mail_calendar": "Messagerie et agenda",
+      "communication": "Communication d'équipe",
+      "documents": "Documents et connaissances",
+      "design": "Design",
+      "crm": "CRM et ventes",
+      "projects": "Gestion de projets",
+      "meetings": "Réunions en ligne",
+      "test": "Mode test (jamais visible par les clients)"
+    },
+    "data": {
+      "email": {
+        "read": "vos e-mails",
+        "write": "brouillons et envois d'e-mails"
+      },
+      "calendar": {
+        "read": "votre agenda",
+        "write": "création d'événements"
+      },
+      "files": {
+        "read": "vos fichiers (sans les modifier)",
+        "write": "fichiers"
+      },
+      "messages": {
+        "read": "les canaux où Cendr est ajouté",
+        "write": "publication de messages"
+      },
+      "pages": {
+        "read": "les pages que vous partagez",
+        "write": "création de pages"
+      },
+      "designs": {
+        "read": "vos designs",
+        "write": "création de designs vierges"
+      },
+      "memory": {
+        "read": "la mémoire",
+        "write": "la mémoire"
+      },
+      "workflows": {
+        "read": "les workflows",
+        "write": "les workflows"
+      }
+    },
+    "afterConfirmation": "toujours après votre confirmation",
+    "lastSync": "dernière synchronisation {when}",
+    "neverSynced": "pas encore utilisé",
+    "request": {
+      "ask": "Demander à l'activer",
+      "sent": "Demande envoyée : le propriétaire de l'espace décidera pour {name}.",
+      "title": "Demandes d'activation",
+      "line": "{who} demande à utiliser {name}",
+      "approve": "Autoriser pour l'entreprise",
+      "decline": "Refuser",
+      "approved": "{name} est autorisé dans l'entreprise.",
+      "declined": "Demande refusée."
     }
   },
   "workflows": {
