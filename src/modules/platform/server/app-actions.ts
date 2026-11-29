@@ -66,6 +66,21 @@ export async function setOpenSignupAction(open: boolean): Promise<ActionResult> 
   return { ok: true };
 }
 
+/**
+ * Platform → Entreprises: how many days a company stays recoverable after its Owner asked for its deletion
+ * (Mission 07 part 2; default 30, a founder decision to confirm). Applies to deletions scheduled from now on;
+ * our team can neither schedule nor cancel a company's deletion.
+ */
+export async function setDeletionGraceAction(days: number): Promise<ActionResult> {
+  if (!(await platformAdminOrNull())) return { ok: false, error: "forbidden" };
+  const parsed = z.number().int().min(1).max(365).safeParse(days);
+  if (!parsed.success) return { ok: false, error: "validation" };
+  const { error } = await (await createClient()).rpc("platform_set_deletion_grace", { p_days: parsed.data });
+  if (error) return { ok: false, error: toErrorCode(error) };
+  revalidatePath("/platform/companies");
+  return { ok: true };
+}
+
 /** Platform → Modèles: what one web search costs in credits, and its estimated provider cost. */
 export async function setWebSearchRateAction(input: { credits: number; costUsd: number }): Promise<ActionResult> {
   if (!(await platformAdminOrNull())) return { ok: false, error: "forbidden" };

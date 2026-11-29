@@ -53,6 +53,16 @@ export const ERROR_CODES = [
   "meeting_empty",
   "meeting_too_long",
   "upload_failed",
+  // Data export and deletion (Mission 07 part 2).
+  "export_running",
+  "email_mismatch",
+  "sole_owner",
+  "two_step_required",
+  "two_step_invalid",
+  "company_name_mismatch",
+  "deletion_scheduled",
+  "grace_over",
+  "company_deleting",
   "unknown",
 ] as const;
 

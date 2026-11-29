@@ -104,6 +104,14 @@ const KNOWN = new Set<string>([
   "meeting_deleted",
   "meeting_viewed",
   "meeting_type_changed",
+  // Data export and deletion (Mission 07 part 2): counts and kinds only, never content.
+  "account_deleted",
+  "company_deletion_scheduled",
+  "company_deletion_cancelled",
+  "data_export_requested",
+  "conversation_owner_left",
+  "company_purged",
+  "settings_deletion_grace",
 ]);
 
 type EventLike = { action: string; target_id: string | null; metadata: Json };

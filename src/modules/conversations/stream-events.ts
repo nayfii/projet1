@@ -97,6 +97,8 @@ export const CHAT_REQUEST_ERRORS = [
   "confront_too_expensive",
   "images_disabled",
   "rate_limited",
+  // The Owner scheduled the company's deletion (Mission 07 part 2): no AI until then.
+  "company_deleting",
   "server_error",
 ] as const;
 export type ChatRequestError = (typeof CHAT_REQUEST_ERRORS)[number];

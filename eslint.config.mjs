@@ -38,6 +38,9 @@ const eslintConfig = defineConfig([
       "src/modules/platform/server/operations.ts",
       // Data lifecycle (Mission 07): interrupted document readings, retention sweeps, called by our clock.
       "src/modules/lifecycle/server/maintenance.ts",
+      // Data export and deletion (Mission 07 part 2): the final deletion batches only (queued files, an account
+      // its own session emptied, a company past its grace period).
+      "src/modules/lifecycle/server/erasure.ts",
       // Cendr Meeting (Mission 24): the background work's data door, bound to one meeting and its creator.
       "src/modules/meetings/server/job-data.ts",
     ],

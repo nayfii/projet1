@@ -495,6 +495,8 @@ type TurnModel = {
 async function turnModel(ctx: MemberContext, input: ChatRequestInput, scope: TurnScope, intent: TurnIntent): Promise<TurnModel | Refusal> {
   const { companyId, agent, conversation, supabase } = scope;
   const { base, mention, pending, newText, aiRequested, imageTurn } = intent;
+  // The company is being deleted (its Owner scheduled it): no AI meanwhile, said plainly (the credits are at 0 too).
+  if ((input.confront || imageTurn || aiRequested) && ctx.active.deletionDueAt) return fail("company_deleting", 423);
   // The credits are read while the model rules are (the engine's gate reads both side by side).
   const quota = !input.confront && (imageTurn || aiRequested) ? ahead(getMyQuota(companyId)) : null;
   const models = await scope.models;

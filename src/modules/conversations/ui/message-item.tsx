@@ -277,7 +277,7 @@ function UserMessage({
   // A block's result the person posted (a quiz's score, flashcards reviewed: CHAT_PARITY 15.2): their line and a card.
   const posted = postedResults(message);
   if (posted) {
-    const name = message.author?.name ?? t("someone");
+    const name = message.author ? (message.author.name ?? t("someone")) : t("formerMember");
     return (
       <div className={cn("flex flex-col gap-1.5", enter, mine ? "items-end" : "items-start")} data-testid={mine ? "my-message" : "colleague-result"}>
         {!mine ? (
@@ -296,7 +296,7 @@ function UserMessage({
   }
   // A passage selected in the workspace, to change (CHAT_PARITY 16.2): the passage quoted, then the request.
   if (picked) {
-    const name = message.author?.name ?? t("someone");
+    const name = message.author ? (message.author.name ?? t("someone")) : t("formerMember");
     return (
       <div className={cn("flex flex-col gap-1.5", enter, mine ? "items-end" : "items-start")} data-testid={mine ? "my-message" : "colleague-passage"}>
         {!mine ? (
@@ -313,7 +313,7 @@ function UserMessage({
   }
   if (edits.length > 0) {
     // A person's edit of an artifact: their line, then the new version as a card.
-    const name = message.author?.name ?? t("someone");
+    const name = message.author ? (message.author.name ?? t("someone")) : t("formerMember");
     return (
       <div className={cn("flex flex-col gap-1", enter, mine ? "items-end" : "items-start")}>
         {!mine ? (
@@ -335,7 +335,7 @@ function UserMessage({
   }
   if (!mine) {
     // A colleague's message (group conversation, or a conversation taken over after a transfer).
-    const name = message.author?.name ?? t("someone");
+    const name = message.author ? (message.author.name ?? t("someone")) : t("formerMember");
     return (
       <div className={cn("group/user flex flex-col items-start gap-2", enter)}>
         <div className="flex items-center gap-2 text-[13px]">

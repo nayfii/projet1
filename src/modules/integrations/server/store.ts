@@ -259,6 +259,15 @@ export async function readDisabledProviders(companyId: string): Promise<string[]
   return data?.disabled_providers ?? [];
 }
 
+/**
+ * Whether the company's Owner scheduled its deletion (Mission 07 part 2): its connected apps are stopped until
+ * then — no connection, no read, no write, from the chat, a meeting or a workflow (`providerAvailability`).
+ */
+export async function companyBeingDeleted(companyId: string): Promise<boolean> {
+  const { data } = await createAdminClient().from("companies").select("deletion_due_at").eq("id", companyId).maybeSingle();
+  return Boolean(data?.deletion_due_at);
+}
+
 // ─── Our team's provider apps (Plugins, our console) ───────────────────────────────────────────────
 
 /** What our console may show about a provider app: never the secret, sealed or not. */
