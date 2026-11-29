@@ -22,6 +22,7 @@ See docs/HANDOFF.md ("Restore the local environment"). Then: `pnpm typecheck && 
 ## Known test behaviours (do not "fix" by weakening a test)
 - React 19.2 may keep a hidden streamed copy of a page (`S:0`) for a moment: look inside `getByRole("main")`.
 - Magic links point to `NEXT_PUBLIC_APP_URL` (localhost:3000). Since 2026-11-29 `signIn` (`e2e/helpers.ts`) follows them at the test's own address (Playwright's `baseURL`, e.g. `E2E_BASE_URL=http://localhost:3100`): the link's origin is rewritten and the auth server's redirect back to :3000 is followed by request, never through a server on :3000. Specs using `signInHere` / `followLinksHere` reroute the same way; other links opened by hand in a spec still point at :3000 (see `e2e/workflows.spec.ts`).
+- Cendr Meeting (2026-11-29): `e2e/meetings.spec.ts` shortens recorded parts to 2.5 s (`window.__cendrMeetingPartMs`, read by the recorder only when set) and starts the built render worker itself for the video import (`WORKER_QUEUES=meetings`; skipped when `worker/dist` is missing). `tests/integration/meetings.test.ts` drives a 60-part recording through the real parts route and the browser's sending queue over a network that drops requests and answers.
 - Faster pages expose races in tests (a note still on screen, a reload before a save finished): wait for the state, never add sleeps.
 
 ## Gaps (planned in docs/MASTER_PLAN.md)

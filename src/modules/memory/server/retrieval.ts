@@ -165,7 +165,8 @@ export async function searchSpaces(
   const ranked = rerank(
     rows.map((r) => ({
       id: r.id,
-      sourceType: r.source_type as KnowledgePassage["sourceType"],
+      // `match_memory` returns memory rows only (a meeting's passages never come through here).
+      sourceType: r.source_type as "document_chunk" | "memory_entry",
       documentId: r.document_id,
       title: r.title,
       content: r.content,

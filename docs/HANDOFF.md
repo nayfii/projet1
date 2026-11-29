@@ -15,7 +15,7 @@ Do not reread the whole repository: docs/ARCHITECTURE.md maps it.
 | External services, keys, founder decisions | docs/DEPENDENCIES_AND_BLOCKERS.md |
 | Day-by-day work log | docs/DEVELOPMENT_LOG.md |
 | Detailed status per feature (history) | docs/STATUS.md |
-| Domain docs | CONSCIOUSNESS, WORKFLOWS, INTEGRATIONS, DICTATION, APPS, SECURITY, COMPLIANCE, OBSERVABILITY, DEPLOY, DESIGN, MOTION, SKILLS |
+| Domain docs | CONSCIOUSNESS, WORKFLOWS, INTEGRATIONS, DICTATION, MEETINGS, APPS, SECURITY, COMPLIANCE, OBSERVABILITY, DEPLOY, DESIGN, MOTION, SKILLS |
 
 ## Branches and environments
 - Work and push only on `preview/audit-securite-perf-visuel` (Vercel preview). Never push to `main` or production. No pull request unless asked.
@@ -29,21 +29,32 @@ Do not reread the whole repository: docs/ARCHITECTURE.md maps it.
 5. Render worker: `cd worker && SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_SECRET_KEY=<from .env.local> HYPERFRAMES_BROWSER_PATH=$(find /opt/pw-browsers -name chrome-headless-shell -type f | head -1) node dist/index.js`.
 6. Playwright: `PLAYWRIGHT_CHROMIUM_PATH=/opt/pw-browsers/chromium npx playwright test --trace off`.
 
-## Current state (2026-11-29, midday)
-- Done and pushed on `preview/audit-securite-perf-visuel` (CI green up to 969b292; 4cec0ef and 1125c73 pushed after): Missions 01–05, 06, 07 part 1, 08, 09, 10, 21, 27 (light mode), 28 pass 1 (hotspots 1–7, measured in PERFORMANCE_BASELINE §7). Our console's company lists read page by page past 1,000 rows.
-- Tests on the combined tree: unit 755, integration 415 passed / 5 skipped; e2e full run 197 passed before the last two fixes (console companies count, chat-ux answers counted inside `<main>`).
-- In progress (agents):
-  - Mission 28 follow-up: a loading boundary above the admin layout only (route group), because entering the administration was +31 % slower on the slow profile; the CLS 0.16 on the 600-message conversation.
-  - Missions 11–13, Consciousness 2.0: data model, write engine with contradictions, maintenance jobs, hybrid retrieval, Control Center. It holds heavy test runs until it is told "machine free".
-  - The chat parity matrix (`docs/CHAT_PARITY.md`, documents only) that orders Missions 14–17.
+## Current state (2026-11-29, evening)
+- Done and pushed on `preview/audit-securite-perf-visuel` (CI green):
+  - Missions 01–05, 06, 07 part 1, 08, 09, 10, 11–13 (Consciousness 2.0), 21, 27 (light mode), 28 pass 1 + follow-ups;
+  - chat parity 14.1 (block registry), 14.2 (typed parts, scenario A) and 16.1 (sandboxed HTML artifacts);
+  - memory rights checks in PL/pgSQL (14× faster), restricted memories never embedded at save time.
+- Tests on 9375452:
+  - unit 823; integration 445 passed / 5 skipped;
+  - full e2e 200 passed, 1 failed under load (consoles "prices a plan": passes alone, 8/8).
+- Agent work runs in git worktrees under `.claude/worktrees/` (ignored by git). Check each new worktree's base commit: they have been created at an old commit; reset to the branch head before work starts. Merge each branch with `--no-ff` after its checks, then run the checks on the merged tree.
+- In progress (agents, in worktrees):
+  - Cendr Meeting step A (`worktree-agent-a9a09f7d9d3e103d6`): its migration 20261129700001 is already applied to the local database and registered, so `supabase migration up` refuses from the main tree until that branch is merged. Apply migrations with psql meanwhile.
+  - Chat parity 15.1 (diagrams, formulas, highlighting) and 15.2 (quiz, flashcards) (`worktree-agent-a254f566ff142bd01`).
 
 ## Next exact action
-1. When the Mission 28 follow-up reports: rebuild, run the full e2e, commit, push, watch CI.
-2. Then tell the Consciousness agent "machine free".
-3. When the parity matrix is in, start Mission 14 (canonical message format, split of `chat-view.tsx` without behaviour change), then 15–17 by the matrix's priorities.
-4. Remaining, in plan order:
-   - Missions 18 and 20 (plugins in the chat, catalogue); 19 is blocked by the OAuth apps;
-   - 22–23 (guided workflows, agents 2.0);
-   - 24–25 Meeting A, then B: speaker separation, templates, memory, follow-up e-mail, CRM, consent. C is blocked by external access;
-   - 26 (home), 27b (accessibility, visual checks), 28 pass 2 (hotspots 8–10), 29 (scenarios), 30 (release);
-   - 07 part 2 (export and account deletion) after 08 and 28.
+1. Merge each agent branch when it reports. Run typecheck, lint, unit, integration, build and full e2e. Push, then watch CI.
+2. Then:
+   - chat parity 16.2+ (the chat edits the open artifact, selection edit, restore/compare versions, PowerPoint export);
+   - 15.3;
+   - 14.3 (split `chat-view.tsx`);
+   - 17 (deep research, reading aloud, scheduled tasks from the chat; code execution waits for the founder's choice).
+3. Remaining, in plan order:
+   - 18 and 20 (plugins in the chat, catalogue); 19 is blocked by the OAuth apps;
+   - 22–23;
+   - Meeting B (do not forget) and C (blocked);
+   - 26;
+   - 27b and 27c (accessibility, the global motion pass with the skills);
+   - 28 pass 2 (task list: slow-profile first visits, fewer messages per conversation page, console lists);
+   - 29, 30;
+   - 07 part 2 (export and account deletion).

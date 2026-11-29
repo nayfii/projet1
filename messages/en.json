@@ -62,7 +62,6 @@
     "email_send_failed": "The email couldn't be sent. Try again in a moment.",
     "email_rate_limited": "Too many emails sent for now. Try again in an hour.",
     "email_not_authorized": "This address cannot receive emails yet: the test mail service only writes to team members. Contact the administrator.",
-    "unknown": "Something went wrong. Please try again.",
     "invalid_models": "Invalid model choice: keep at least one allowed model and a valid default model.",
     "system_category": "This group is automatic: it cannot be changed or deleted.",
     "category_exists": "A group already has this name.",
@@ -90,7 +89,12 @@
     "same_password": "Choose a password different from the current one.",
     "conflict": "A newer version was saved elsewhere. Reload the page to see it.",
     "rate_limited": "Too many requests in a short time. Try again in a moment.",
-    "rate_limited_wait": "Too many requests in a short time. Try again in {seconds} s."
+    "rate_limited_wait": "Too many requests in a short time. Try again in {seconds} s.",
+    "meeting_not_recording": "This meeting is no longer recording.",
+    "meeting_empty": "Nothing was recorded in this meeting.",
+    "meeting_too_long": "A meeting lasts 4 hours at most.",
+    "upload_failed": "The file could not be uploaded. Try again.",
+    "unknown": "Something went wrong. Please try again."
   },
   "auth": {
     "signInTitle": "Sign in",
@@ -339,7 +343,8 @@
     "adminConsole": "Admin",
     "platformConsole": "Cendr console",
     "newConversation": "New conversation",
-    "workflows": "Workflows"
+    "workflows": "Workflows",
+    "meetings": "Meetings"
   },
   "home": {
     "greeting": "Hello",
@@ -526,7 +531,11 @@
       "workflow_approval_requested": "a workflow asked for approval",
       "workflow_approval_approved": "approved a workflow step",
       "workflow_approval_refused": "refused a workflow step",
-      "workflow_approval_expired": "a workflow approval expired unanswered"
+      "workflow_approval_expired": "a workflow approval expired unanswered",
+      "meeting_created": "created a meeting",
+      "meeting_linked": "linked a meeting to a client or project",
+      "meeting_shared": "shared a meeting",
+      "meeting_deleted": "deleted a meeting"
     },
     "filterCategory": "Type",
     "filterPerson": "Person",
@@ -542,7 +551,8 @@
       "agents": "Agents and tools",
       "ai": "AI and quotas",
       "video": "Video",
-      "workflows": "Workflows"
+      "workflows": "Workflows",
+      "meetings": "Meetings"
     },
     "periods": {
       "7": "Last 7 days",
@@ -1108,7 +1118,8 @@
       "title": "Conversation titles",
       "image": "Images",
       "workflow": "Workflows",
-      "summary": "Summaries of long conversations"
+      "summary": "Summaries of long conversations",
+      "meeting": "Meetings (transcription and minutes)"
     },
     "limitLabel": "Limit: {limit}",
     "noLimit": "No personal limit",
@@ -1369,6 +1380,13 @@
     "openEntry": "Open in the memory",
     "removedTitle": "Deleted source",
     "removedBody": "This passage was deleted from memory after this answer: it is no longer shown, and the AI no longer uses it.",
+    "meeting": "Meeting",
+    "meetingAt": "Transcript · {time}",
+    "meetingAbout": "Transcript · ≈ {time}",
+    "meetingTranscript": "Transcript",
+    "meetingReport": "Minutes",
+    "openMeeting": "Open the meeting at this passage",
+    "removedMeetingBody": "This meeting was deleted after this answer: the passage is no longer shown, and the AI no longer uses it.",
     "whyTitle": "Why this source",
     "whyTerm": "“{term}”",
     "whyBrief": "A key fact of the client: always given to the AI in conversations about this client.",
@@ -4413,5 +4431,165 @@
     "branchesRan": "{list} at the same time",
     "branchesArrived": "Arrived: {list}",
     "branchesFirst": "First to arrive: {first} (the others stopped)"
+  },
+  "meetings": {
+    "title": "Meetings",
+    "description": "Record a meeting or import one: Cendr transcribes it, writes its minutes and answers your questions about it.",
+    "record": "Record a meeting",
+    "defaultTitle": "Meeting of {date, date, long}",
+    "conversationTitle": "Meeting: {title}",
+    "back": "Meetings",
+    "by": "By {name}",
+    "emptyTitle": "No meetings yet",
+    "emptyBody": "Record your next meeting or import a recording: the transcript and the minutes are made in the background.",
+    "noTranscription": "Transcription is not connected yet: the OpenAI transcription key (or its account's credit) is missing. Your recordings and imports are kept; they will be transcribed once the key is in place (\"Try again\" on the meeting).",
+    "noTranscriptionShort": "Transcription not connected yet: recordings are kept meanwhile.",
+    "simulated": "Test mode: the transcript and minutes below are simulated (no real AI was called).",
+    "simulatedReport": "Test mode: the minutes below are simulated (no real AI was called).",
+    "simulatedBadge": "Test",
+    "linkedTo": "Client: {name}",
+    "linkedToProject": "Project: {name}",
+    "sharedBadge": "Shared",
+    "sharedWithYou": "Shared with you",
+    "sharedWith": "{count, plural, one {Shared with # person} other {Shared with # people}}",
+    "ask": "Ask a question",
+    "retry": "Try again",
+    "noTranscript": "No transcript yet.",
+    "yourQuestions": "Your questions about this meeting",
+    "untitledConversation": "Conversation",
+    "banner": "Questions about the meeting \"{title}\": answers rely on its transcript and cite the passages they used.",
+    "bannerOpen": "Open the meeting",
+    "status": {
+      "recording": "Recording",
+      "uploading": "Uploading",
+      "media": "Preparing the audio",
+      "transcribing": "Transcribing",
+      "summarizing": "Writing the minutes",
+      "ready": "Ready",
+      "failed": "Needs a retry"
+    },
+    "source": {
+      "recording": "Recorded here",
+      "audio": "Imported audio",
+      "video": "Imported video",
+      "transcript": "Imported transcript"
+    },
+    "import": {
+      "button": "Import",
+      "sending": "Uploading…",
+      "hint": "Audio, video (200 MB at most) or a transcript (.txt, .vtt, .srt, .docx).",
+      "unsupported": "This kind of file is not supported: audio, video, .txt, .md, .vtt, .srt or .docx.",
+      "too_large": "File too large (200 MB at most for audio or video, 4 MB for a transcript).",
+      "upload_failed": "The file could not be uploaded. Check the connection and try again.",
+      "invalid_file": "This file does not look like readable audio or video.",
+      "meeting_empty": "This file holds no text to use.",
+      "rate_limited": "Too many requests in a short time: try again in a minute.",
+      "failed": "The import did not go through. Try again."
+    },
+    "progress": {
+      "uploading": "Uploading…",
+      "media": "Waiting for the audio to be extracted",
+      "transcribing": "Transcribing",
+      "summarizing": "Writing the minutes",
+      "parts": "{done} of {total} parts transcribed",
+      "background": "This runs in the background: you can leave this page, the transcription goes on.",
+      "mediaHint": "The audio of a video or a long recording is extracted by our processing service (FFmpeg). That service is not hosted in production yet: the file is kept and will be processed once it is."
+    },
+    "failure": {
+      "not_configured": "Transcription could not start: the OpenAI transcription key is not configured. The audio is kept; try again once the key is in place.",
+      "quota": "The company's credits (or yours) are used up: the transcription waits. Try again once an admin raises the limit.",
+      "provider_quota": "The transcription provider refused the request (account without credit). The audio is kept; try again later.",
+      "auth_failed": "The transcription provider refused the access key. The audio is kept; try again once the key is fixed.",
+      "transcription_failed": "Part of the audio could not be transcribed after several tries. Try again.",
+      "part_missing": "Part of the recording cannot be found. Try again; if it keeps failing, record again.",
+      "owner_inactive": "The person who created this meeting no longer has access to the company.",
+      "meeting_empty": "Nothing was transcribed: the recording seems empty.",
+      "report_unreadable": "The minutes could not be read. Try again.",
+      "report_failed": "The minutes could not be written (provider unavailable). Try again.",
+      "no_model_available": "No model allowed by the company can write the minutes.",
+      "media_failed": "The file's audio could not be extracted. Try again, or import another format.",
+      "media_unreadable": "This file has no readable audio.",
+      "upload_abandoned": "The file never arrived (the upload was interrupted). Delete this meeting and import again.",
+      "other": "The processing did not finish. Try again."
+    },
+    "errors": {
+      "action_failed": "That did not work. Try again.",
+      "ask_failed": "The conversation could not be opened. Try again.",
+      "retry_failed": "The retry could not start. Try again.",
+      "rate_limited": "Too many requests in a short time: try again in a minute."
+    },
+    "recorder": {
+      "title": "Recording",
+      "ready": "Ready to record",
+      "starting": "Opening the microphone…",
+      "recording": "Recording",
+      "paused": "Paused",
+      "interrupted": "Recording interrupted: resume or end it",
+      "ending": "{count, plural, =0 {Ending the recording…} one {Sending the last part…} other {Sending the last # parts…}}",
+      "start": "Start recording",
+      "pause": "Pause",
+      "resume": "Resume",
+      "end": "End",
+      "offline": "Offline: recording goes on and stays on this device; it will be sent as soon as the network is back.",
+      "sending": "{count, plural, one {# part being sent} other {# parts being sent}}",
+      "waiting": "{count, plural, one {# part waits for the network} other {# parts wait for the network}}: nothing is lost.",
+      "recovered": "{count, plural, one {# part found on this device and sent} other {# parts found on this device and sent}}.",
+      "refused": "{count, plural, one {# part was refused} other {# parts were refused}} by the server.",
+      "consent": "Tell the people present that the meeting is being recorded.",
+      "howItWorks": "The audio is sent in parts of about a minute and transcribed as it goes.",
+      "noTranscription": "Transcription is not connected yet (OpenAI key missing): the audio is kept and will be transcribed later.",
+      "simulated": "Test mode: the transcription will be simulated.",
+      "problem": {
+        "unsupported": "This browser cannot record. Try a recent Chrome, Edge, Firefox or Safari.",
+        "denied": "The microphone is blocked. Allow it in the browser's settings, then try again.",
+        "noDevice": "No microphone found. Plug one in, then try again.",
+        "meeting_empty": "Nothing has been recorded yet.",
+        "ended_elsewhere": "This meeting was ended elsewhere: new parts can no longer be added."
+      }
+    },
+    "report": {
+      "title": "Minutes",
+      "shortened": "Very long meeting: the minutes were written from the start and the end of the transcript.",
+      "decisions": "Decisions",
+      "noDecisions": "No decision noted.",
+      "questions": "Open questions",
+      "noQuestions": "No open question.",
+      "actions": "Actions",
+      "action": "Action",
+      "owner": "Owner",
+      "due": "Due",
+      "unknown": "?",
+      "noActions": "No action noted.",
+      "draft": "Draft written by AI from the transcript: review it before you rely on it."
+    },
+    "transcript": {
+      "title": "Transcript"
+    },
+    "actions": {
+      "more": "More actions",
+      "rename": "Rename",
+      "renamed": "Meeting renamed",
+      "titleLabel": "Title",
+      "link": "Link to a client or project",
+      "linkBody": "A linked meeting can be read by everyone who can open that client or project. Without a link it stays private (and to the people you share it with).",
+      "linkLabel": "Link",
+      "private": "None (private)",
+      "clientOption": "Client · {name}",
+      "clientRestricted": "Client · {name} (restricted)",
+      "projectOption": "Project · {name}",
+      "linked": "Meeting linked",
+      "unlinked": "Meeting private again",
+      "share": "Share",
+      "shareBody": "The people you choose can read the meeting and ask questions about it. A meeting linked to a restricted client stays reserved to those who have access to it.",
+      "noColleagues": "Nobody else in the company yet.",
+      "sharedDone": "Sharing saved",
+      "delete": "Delete"
+    },
+    "delete": {
+      "title": "Delete this meeting?",
+      "body": "Its audio, transcript and minutes are deleted for good. Quotes of this meeting under chat answers are removed; the conversations stay.",
+      "confirm": "Delete",
+      "done": "Meeting deleted"
+    }
   }
 }

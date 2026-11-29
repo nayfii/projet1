@@ -32,6 +32,8 @@ export default async function MemberLayout({ children }: { children: React.React
       label: t("workspace"),
       items: [
         { href: "/memory", label: t("memory"), icon: "memory" },
+        // Cendr Meeting: record or import a meeting, its transcript and report, questions in the chat.
+        { href: "/meetings", label: t("meetings"), icon: "meetings" },
         { href: "/apps", label: t("library"), icon: "apps" },
         // Plugins: Google, Microsoft, Slack, Notion, Canva, connected in one click (CLAUDE.md §12).
         { href: "/integrations", label: t("plugins"), icon: "plugins" },

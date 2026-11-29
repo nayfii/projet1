@@ -48,6 +48,11 @@ export const ERROR_CODES = [
   "same_password",
   "conflict",
   "rate_limited",
+  // Cendr Meeting (Mission 24).
+  "meeting_not_recording",
+  "meeting_empty",
+  "meeting_too_long",
+  "upload_failed",
   "unknown",
 ] as const;
 

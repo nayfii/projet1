@@ -99,6 +99,7 @@ import { BlockResultsContext, latestResults, type BlockResultsApi, type ResultTo
 import { ArtifactPanel } from "@/modules/artifacts/ui/artifact-panel";
 import { ArtifactWorkspace, useStoredWidth } from "@/modules/artifacts/ui/artifact-workspace";
 import { isNetworkError, runAction } from "@/lib/action-client";
+import { MeetingBanner } from "@/modules/meetings/ui/meeting-banner";
 
 // Loaded the first time it opens: the tool editor and its checks are not part of the chat's first load.
 const TurnIntoToolDialog = dynamic(() => import("@/modules/agents/ui/turn-into-tool-dialog").then((m) => m.TurnIntoToolDialog), { ssr: false });
@@ -129,6 +130,8 @@ type Props = {
     feedMemory?: boolean;
     /** This conversation is the sender's own copy, kept after a transfer. */
     copyOf?: { toName: string | null; at: string } | null;
+    /** Questions about a meeting (Cendr Meeting): its transcript is a source of the answers. */
+    meeting?: { id: string; title: string } | null;
   } | null;
   models: PickerModel[];
   autoEnabled: boolean;
@@ -1461,6 +1464,7 @@ export function ChatView(props: Props) {
         <div className={cn("w-full", anchoredToEnd && !fresh && "mb-auto")}>
         <div className={cn("mx-auto w-full max-w-3xl px-4 sm:px-6", fresh ? "pt-8" : "py-8")}>
           {props.conversation?.copyOf ? <CopyBanner copyOf={props.conversation.copyOf} /> : null}
+          {props.conversation?.meeting ? <MeetingBanner meeting={props.conversation.meeting} /> : null}
           {props.handover ? <HandoverCard handover={props.handover} className="mb-8" /> : null}
           {props.agent?.notice ? <AgentNotice notice={props.agent.notice} className="mb-6" /> : null}
           {fresh ? (

@@ -10,6 +10,6 @@
     "esModuleInterop": true,
     "types": ["node"]
   },
-  "include": ["src/**/*.ts", "../src/modules/render/**/*.ts"],
+  "include": ["src/**/*.ts", "../src/modules/render/**/*.ts", "../src/modules/meetings/media.ts"],
   "exclude": ["../src/modules/render/server/**", "../src/modules/render/ui/**"]
 }

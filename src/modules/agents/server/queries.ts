@@ -4,6 +4,7 @@ import { createClient, type UserClient } from "@/lib/supabase/server";
 import type { Database } from "@/lib/supabase/database.types";
 import {
   DEPARTMENTS,
+  adaptedInstructions,
   MEMORY_SCOPES,
   OUTPUT_FORMATS,
   fieldSchema,
@@ -197,11 +198,10 @@ export async function resolveRunAgent(supabase: UserClient, ctx: MemberContext, 
   const agent = toDetail(data, settings, ctx, availability);
   if (!agent.usable) return null;
   // A company's adaptations of a built-in agent come after its own instructions.
-  const addition = [settings?.instructions_addition?.trim(), settings?.tone?.trim() ? `Tone: ${settings.tone.trim()}` : ""].filter(Boolean).join("\n");
   return {
     id: agent.id,
     name: agent.name,
-    instructions: addition ? `${agent.instructions}\n\nCompany adaptations:\n${addition}` : agent.instructions,
+    instructions: adaptedInstructions(agent.instructions, settings),
     outputFormat: agent.outputFormat,
     memoryScope: (settings?.memory_scope as MemoryScope | null) ?? agent.memoryScope,
     allowedModels: agent.allowedModels,

@@ -72,6 +72,15 @@ export function fieldKey(label: string, taken: ReadonlySet<string> = new Set()):
   return key;
 }
 
+/**
+ * A built-in app's instructions as it runs them in a company: its own, then the company's adaptations
+ * (Administration → Agents et outils). Used by app runs and by Cendr Meeting's report (Meeting Minutes).
+ */
+export function adaptedInstructions(instructions: string, settings: { instructions_addition?: string | null; tone?: string | null } | null | undefined): string {
+  const addition = [settings?.instructions_addition?.trim(), settings?.tone?.trim() ? `Tone: ${settings.tone.trim()}` : ""].filter(Boolean).join("\n");
+  return addition ? `${instructions}\n\nCompany adaptations:\n${addition}` : instructions;
+}
+
 /** Instruction appended for the chosen output format. */
 export function outputFormatInstruction(format: OutputFormat): string | null {
   switch (format) {

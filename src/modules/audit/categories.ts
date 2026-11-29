@@ -9,6 +9,7 @@ export const ACTIVITY_CATEGORIES = {
   ai: ["ai.", "models.", "quota."],
   video: ["render."],
   workflows: ["workflow."],
+  meetings: ["meeting."],
 } as const;
 
 export type ActivityCategory = keyof typeof ACTIVITY_CATEGORIES;

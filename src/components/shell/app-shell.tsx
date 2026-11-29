@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import {
   ActivityIcon,
+  AudioLinesIcon,
   BookOpenIcon,
   BotIcon,
   BrainIcon,
@@ -74,6 +75,7 @@ const ICONS = {
   library: BookOpenIcon,
   apps: LayoutGridIcon,
   workflows: WorkflowIcon,
+  meetings: AudioLinesIcon,
   plugins: PlugIcon,
   profile: UserIcon,
   overview: LayoutDashboardIcon,

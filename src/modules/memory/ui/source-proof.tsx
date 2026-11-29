@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 import { memoryLabel } from "../labels";
-import { BookmarkIcon, ExternalLinkIcon, FileTextIcon, SearchCheckIcon, XIcon } from "lucide-react";
+import { AudioLinesIcon, BookmarkIcon, ExternalLinkIcon, FileTextIcon, SearchCheckIcon, XIcon } from "lucide-react";
+import { formatClock } from "@/modules/meetings/rules";
 import { Sheet, SheetClose, SheetContent } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import type { PassageWhy, SourceProof } from "../types";
@@ -11,12 +12,33 @@ import type { PassageWhy, SourceProof } from "../types";
 /** Where a source comes from, in words: "Company memory", "Client memory · Client A", "Team …", "Project …". */
 export function useSourceOrigin() {
   const t = useTranslations("sources");
-  return (s: Pick<SourceProof, "spaceKind" | "clientName">) =>
-    s.spaceKind && s.spaceKind !== "client"
-      ? memoryLabel(s.spaceKind, s.clientName, t)
-      : s.clientName
-        ? t("clientMemoryNamed", { client: s.clientName })
-        : t("clientMemory");
+  return (s: Pick<SourceProof, "spaceKind" | "clientName"> & { meeting?: SourceProof["meeting"] }) =>
+    s.meeting
+      ? s.meeting.segmentId
+        ? s.meeting.startMs !== null
+          ? t(s.meeting.approximate ? "meetingAbout" : "meetingAt", { time: formatClock(s.meeting.startMs) })
+          : t("meetingTranscript")
+        : t("meetingReport")
+      : s.spaceKind && s.spaceKind !== "client"
+        ? memoryLabel(s.spaceKind, s.clientName, t)
+        : s.clientName
+          ? t("clientMemoryNamed", { client: s.clientName })
+          : t("clientMemory");
+}
+
+/** Where a source opens: the document at its passage, the memory at its entry, the meeting at its passage. */
+function sourceHref(source: SourceProof): string | null {
+  if (source.removed) return null;
+  if (source.meeting) return `/meetings/${source.meeting.id}${source.meeting.segmentId ? `#segment-${source.meeting.segmentId}` : "#report"}`;
+  if (source.sourceType === "document_chunk" && source.documentId) {
+    return `/memory/documents/${source.documentId}${source.charStart !== null ? `?from=${source.charStart}&to=${source.charEnd}` : ""}`;
+  }
+  return source.spaceId ? `/memory/${source.spaceId}${source.entryId ? `#entry-${source.entryId}` : ""}` : null;
+}
+
+function SourceIcon({ source }: { source: SourceProof }) {
+  const Icon = source.sourceType === "meeting_segment" ? AudioLinesIcon : source.sourceType === "document_chunk" ? FileTextIcon : BookmarkIcon;
+  return <Icon className="size-3.5 shrink-0 text-muted-foreground" />;
 }
 
 /** Source Proof under an answer: each cited passage, with its origin and date, opening the exact passage. */
@@ -42,7 +64,7 @@ export function SourceList({ sources, onOpen }: { sources: SourceProof[]; onOpen
             </span>
             <span className="min-w-0 flex-1">
               <span className="flex items-center gap-1.5 text-[13px] font-medium">
-                {s.sourceType === "document_chunk" ? <FileTextIcon className="size-3.5 shrink-0 text-muted-foreground" /> : <BookmarkIcon className="size-3.5 shrink-0 text-muted-foreground" />}
+                <SourceIcon source={s} />
                 <span className="truncate">{s.removed ? t("removedTitle") : s.title}</span>
               </span>
               {s.removed ? null : <span className="mt-0.5 line-clamp-2 block text-xs text-muted-foreground">{s.excerpt}</span>}
@@ -65,13 +87,7 @@ export function SourceSheet({ source, onClose }: { source: SourceProof | null; o
   const tCommon = useTranslations("common");
   const format = useFormatter();
   const origin = useSourceOrigin();
-  const href = source && !source.removed
-    ? source.sourceType === "document_chunk" && source.documentId
-      ? `/memory/documents/${source.documentId}${source.charStart !== null ? `?from=${source.charStart}&to=${source.charEnd}` : ""}`
-      : source.spaceId
-        ? `/memory/${source.spaceId}${source.entryId ? `#entry-${source.entryId}` : ""}`
-        : null
-    : null;
+  const href = source ? sourceHref(source) : null;
 
   return (
     <Sheet open={source !== null} onOpenChange={(open) => !open && onClose()}>
@@ -85,7 +101,7 @@ export function SourceSheet({ source, onClose }: { source: SourceProof | null; o
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">{source.removed ? t("removedTitle") : source.title}</p>
                 <p className="text-xs text-muted-foreground">
-                  {source.sourceType === "document_chunk" ? t("document") : t("entry")} · {origin(source)}
+                  {source.sourceType === "meeting_segment" ? t("meeting") : source.sourceType === "document_chunk" ? t("document") : t("entry")} · {origin(source)}
                   {source.page ? ` · ${t("page", { page: source.page })}` : ""}
                 </p>
                 {source.sourceDate ? (
@@ -101,7 +117,7 @@ export function SourceSheet({ source, onClose }: { source: SourceProof | null; o
             <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
               {source.removed ? (
                 <p className="text-sm text-muted-foreground" data-testid="source-removed">
-                  {t("removedBody")}
+                  {source.sourceType === "meeting_segment" ? t("removedMeetingBody") : t("removedBody")}
                 </p>
               ) : (
                 <>
@@ -118,7 +134,7 @@ export function SourceSheet({ source, onClose }: { source: SourceProof | null; o
                 <Button asChild variant="outline" className="w-full">
                   <Link href={href}>
                     <ExternalLinkIcon />
-                    {source.sourceType === "document_chunk" ? t("openDocument") : t("openEntry")}
+                    {source.sourceType === "meeting_segment" ? t("openMeeting") : source.sourceType === "document_chunk" ? t("openDocument") : t("openEntry")}
                   </Link>
                 </Button>
               </div>

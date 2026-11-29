@@ -14,7 +14,7 @@ export const CLIENT_NAMESPACES = {
   root: ["system"],
   /** Sign-in, password, invitation, two-step and "suspended" screens (the sign-in frame). */
   auth: ["auth", "errors", "invite", "password", "shell", "twoStep"],
-  /** The member app (chat, clients, Conscience, Applis, Plugins, Workflows, profile). */
+  /** The member app (chat, clients, Conscience, Réunions, Applis, Plugins, Workflows, profile). */
   member: [
     "appearance",
     "apps",
@@ -33,6 +33,7 @@ export const CLIENT_NAMESPACES = {
     "hide",
     "integrations",
     "knowledgeImport",
+    "meetings",
     "memory",
     "password",
     "personalMemory",

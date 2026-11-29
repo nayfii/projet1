@@ -70,6 +70,56 @@ Details stay in the domain docs and docs/STATUS.md; this is the chronological tr
 - **Tests**: unit `memory-maintenance.test.ts` (18), `memory-rerank.test.ts` (8); integration `consciousness-2.test.ts` (18: per-scope non-leak through retrieval with and without the rerank, why, Control Center, versions, flags, maintenance and contradiction proposals; group intersection; another company and our team get nothing; scenario B with a decision, a task and a deadline and a chat turn; scenario J for why, flags and versions; re-indexing charged and skipping a blocked memory), `consciousness-eval.test.ts` (ranks, harder set, `EVAL_RERANK`, `EVAL_LABEL`); `data-lifecycle.test.ts` expects the clock's five new counts; e2e `memory.spec.ts` (why in the sheet) and `consciousness.spec.ts` (Control Center, learned confidence). `operations.test.ts` now uses the simulated provider (the clock's re-indexing made a real embeddings call there: this environment has an OpenAI key without credit, so it was refused and the sweep paused, as designed — synthetic test texts only). Final runs on this tree: typecheck and lint clean; unit 788 (43 files); integration 434 passed, 5 skipped (34 files); e2e against a production build on :3000 with the worker: consciousness + memory 13/13, full suite 172 passed, 24 on demand skipped, 5 failed + 25 not run in our console's files (two-step sign-in of `platform@demo.local` in the long sequence) — those five files then passed alone, 37/37.
 - **Left**: real-model quality and search by meaning (OpenAI credit); relations between facts; learning into team/project memory (not decided); founder decision on embedding memories kept away from the embeddings provider at save time (DEPENDENCIES); `my_memory_spaces` cost per memory (Mission 28).
 
+## 2026-11-29 — Mission 24: Cendr Meeting, step A
+- **Why**: the founder's "a first version, then the rest" (MASTER_PLAN 24–25): record or import a meeting, transcript
+  and report in the background, link, questions in the chat, rights and deletion. Built on what exists: the
+  dictation's cutter and transcription (`transcribeSpeech` gained a `use` option: feature, timeout, simulated text),
+  the engine (`callMedia`, `callModel` with its gate and failover), Hide's ephemeral masker, the Meeting Minutes
+  app's instructions (`adaptedInstructions`, now shared with app runs), Source Proof, the database-as-queue pattern
+  (leases), `after()` and the clock, the render worker for FFmpeg, the lifecycle sweeps. Design: docs/MEETINGS.md.
+- **Data** — migration `20261129700001_meetings.sql` (additive): `meetings`, `meeting_parts`, `meeting_segments`
+  (`speaker` empty, for step B), `meeting_shares`; rights in SQL (`private.user_can_read_meeting`: private unless
+  shared or linked; a restricted client gates everyone; no policy for our team); checked functions for every write;
+  bucket `meeting-media` with storage rules (creator's folder only); `conversations.meeting_id` + guard trigger;
+  `message_sources.meeting_id / meeting_segment_id / start_ms`, `source_type` widened, read policy replaced (a
+  meeting's quote readable while the meeting is; a removed one stays visible empty); deletion trigger empties
+  quotes; usage feature `meeting`; claim functions for parts, meetings and the worker; two lifecycle sweeps.
+- **Recording** (`ui/recorder.ts`, `ui/part-store.ts`, `upload-queue.ts`): parts of ~1 min cut at pauses, pieces kept
+  in IndexedDB every 4 s, a sending queue with backoff that keeps order and wakes on `online`; parts route idempotent
+  (file with the person's session, then `meeting_add_part` checks the stored object); end waits for the queue;
+  resumable after a closed tab. Recording indicator: red dot + words + time, `role="status"`, polite.
+- **Import**: transcripts read on our server (subtitles keep times; passages ≤ 700 characters and ~1 min); audio and
+  video uploaded by the browser to the creator's folder, checked by first bytes; short audio is one part; video
+  and long audio go to the render worker (`WORKER_QUEUES`; `media.ts`: first audio track → mono Opus, 5-minute
+  parts; unprivileged, no keys) — not hosted in production yet, the page says so.
+- **Background**: `jobs.ts` (`runMeetingJobs`) on leases — parts transcribed while recording (3 side by side), then
+  the report (app instructions + JSON shape, transcript masked by Hide, `asData`), stopping honestly on no key /
+  no credit / refused key (`not_configured`, `quota`, `provider_quota`, `auth_failed`) with "Réessayer"; picked up
+  by `after()`, the clock (`/api/cron/workflows`) and a page following a meeting whose lease ran out.
+- **Chat**: `readMeetingLink` read ahead in the scope stage (one parallel RPC), `meetingKnowledge` beside the memory
+  gateway: a short meeting whole, else up to 8 passages by full-text search (`match_meeting_segments`, the asker's
+  rights), plus the report; numbered first, masked like memory; group rule via `conversation_meeting`; prompt line
+  `Meeting "…" · transcript at about 12:34`; Source Proof opens `/meetings/<id>#segment-<id>`; banner in the chat.
+- **UI**: "Réunions" in the member menu (list with status, record, import), the meeting page (recorder, progress,
+  report, transcript, ask, rename / link / share / delete / retry), FR/EN (`meetings` namespace), design and motion
+  tokens only (existing `.dictation-wave`, `Meter`, `.motion-stagger`, `.motion-lift`, `EmptyState`), checked in
+  Clair and Sombre, at 390 px, with reduced motion.
+- **Tests**: unit 789 (+20, `tests/unit/meetings.test.ts`, FFmpeg for real); integration 429 passed / 5 skipped
+  (+14, `tests/integration/meetings.test.ts`: a 60-minute recording through a network losing requests and answers,
+  Hide in the report, imports, rights incl. our team, chat, deletion, clock, no key); e2e `meetings.spec.ts` 8/8
+  (network cut, closed tab, video through the real worker), `chat.spec.ts` 16/16 and `dictation.spec.ts` 9/9 on
+  the same build. `e2e/helpers.ts` `signIn` follows the e-mail link and its redirect at the run's own address.
+  `data-lifecycle.test.ts` expects the two new sweep counts; `consciousness-eval.test.ts` reads the now-nullable
+  `spaceId`.
+- **Performance** (production builds of c15c981 and this branch): shared first-load JS 129.4 → 129.4 KB gzip; chat
+  page 462.0 → 462.8 KB (banner, Source Proof lines); member home 287.7 → 287.8 KB; the recorder only on
+  `/meetings/[id]` (306 KB total, list 292 KB); member messages +9.9 KB raw / +2.7 KB gzip per page (the `meetings`
+  namespace, as Workflows and Plugins live in the member set). Time to first token, alternated runs, desktop,
+  simulated provider (load 3.3–4.3): 600 messages 328 / 276 → 279 / 295 / 262 ms, new chat 146 / 179 → 162 / 145 /
+  186 ms — unchanged within noise.
+- **Left / blocked**: real transcription (OpenAI credit), the worker hosted (video imports), step B (speakers,
+  templates, memory, follow-up, consent, retention, encryption), playback of recordings.
+
 ## 2026-11-29 — Mission 28 (pass 1): performance hotspots 1–7 of PERFORMANCE_BASELINE
 - **Why**: the founder's rule (fluidity is non-negotiable) and the seven top hotspots measured in Mission 04; each fixed on its own, measured with `e2e/perf-baseline.spec.ts` against production builds (HEAD and HEAD + the fixes so far, back to back, 5 runs; numbers in docs/PERFORMANCE_BASELINE.md §7).
 - **1, composer menus**: `modal={false}` on the model picker, "+" and Hide modes menus (a modal Radix menu restyled the whole page through `body { pointer-events: none }`). Desktop Event Timing 88 / 88 / 48 → 40 / 24 / 24 ms; CPU 4× 304 / 224 / 248 → 80 / 80 / 72 ms. Keyboard and focus unchanged.
