@@ -727,13 +727,13 @@ Home → Clients at CPU 4× shows why: the request and its answer are the same (
 ~50 ms, while the network was busy; without it all of that is committed with the page when it arrives
 (one ~95 ms frame instead of < 50 ms). Marking the menu at once and starting the request before drawing it
 recovered part of it (the menu: 10–15 ms; the request had started 45 ms late). By §5's rule the +31 % on
-entering the administration is blocking unless accepted; options are in DEVELOPMENT_LOG (Mission 28, "Left").
+entering the administration was blocking: fixed with a route group (§7.10).
 
 **Budgets (§5)**, after: cold-load LCP ≤ 1.0 s on every page except our console's companies list (1.6 s; 1.5 s
 before: hotspot 9, render-bound, the list grew to 1,321 companies); FCP ≤ 300 ms everywhere; TBT ≤ 50 ms on
 every page but the conversations (141 / 151 ms, budget 150: the 600-message one is at the limit; 243 / 282 ms
 before) and the companies list (857 ms, 861 before); CLS: 0.16 on the 600-message conversation on the desktop
-(see below); low-end LCP ≤ 2.8 s and usable ≤ 2.2 s everywhere (conversations 2.0 s, were 7.9 s); low-end TBT
+(fixed since, §7.9); low-end LCP ≤ 2.8 s and usable ≤ 2.2 s everywhere (conversations 2.0 s, were 7.9 s); low-end TBT
 over 100 ms on most pages before and after (this machine's state that day: before 89–1 598, after 95–766 ms);
 JavaScript and HTML within budget (sign-in JavaScript 259 KB, unchanged and over its 240 KB); interactions,
 typing, animation frames, streaming (desktop ≤ 60 % → 3.5 %; long tasks 0) and memory within budget; time to
@@ -741,9 +741,44 @@ first token: 278 ms (30 messages), 292 ms (new chat); 600 messages 510 ms in thi
 the stage-5 pair): over the 400 ms budget before and after — the server reads the conversation (R6), nothing
 here changed on the server.
 
-**Not achieved / open**: (1) low-end first visits to the fast pages: +6 to +13 %, and +31 % into the
-administration (above); (2) a layout shift of 0.16 on the
-desktop cold load of the 600-message conversation (all 5 runs; 0 for 30 messages; HEAD showed 0.35 on some runs
-of the same page) — to find in pass 2 (the newest messages' block grows after the first paint, which a
-column-reverse scroller turns into a shift); (3) the conversation page still sends up to 1,000 messages to draw
+**Not achieved / open** (after §7.9–7.10): (1) low-end first visits to the fast member pages: +6 to +13 %
+(under §5's 20 %; entering the administration is fixed, §7.10); (2) the layout shift of the 600-message conversation is fixed (§7.9); (3) the conversation page still sends up to 1,000 messages to draw
 20 (its `loading.tsx` stays for that reason, §7.5); (4) Plugins' and the console home's LCP; (5) hotspots 8–10.
+
+### 7.9 The layout shift on the 600-message conversation (CLS 0.16)
+
+*Diagnosis* (a probe recording `layout-shift` sources and the scroller's geometry every frame, desktop cold
+load): one shift of 0.159 about 0.9–1.9 s after load, its sources the last answer and the question above it,
+moving into view from above. The last answer's Markdown grew from 381 to 452 px after hydration: it holds a
+ready-to-send e-mail card (the spec's prompt asks for one, `[[email]]`), whose text field was sized by a
+layout effect (`el.style.height = scrollHeight`) after the page was drawn. In a column-reverse scroller the
+newest message's growth moves everything above it (before, in normal flow, the same growth was below the
+first paint's view and the jump to the bottom came after it). *Fix* (`markdown.tsx`, `CopyBlock`): the field is
+sized by CSS, `field-sizing: content`, already in the server's HTML; the measuring effect stays only for
+browsers without `field-sizing` (as the message box does). Probe after: no layout shift at all on that page
+(before: 0.159 on every load).
+
+### 7.10 Entering the administration on the slow profile
+
+*Why* (§7.8: +31 %): with `admin/loading.tsx`, Next.js prefetched the administration's frame (its layout, the
+menu) with the link and committed it at the click, while the network worked; without it, that frame is drawn
+with the page when it arrives. A loading boundary above the administration's layout would not help: the frame
+is below it, so it is still drawn at the end (measured: 855–906 ms, no better). *Change*: the administration's
+layout moved up into a route group, `src/app/(administration)/layout.tsx`, with
+`src/app/(administration)/loading.tsx` (the page skeleton) right inside it; the pages are unchanged in
+`src/app/(administration)/admin/…` (same addresses). Entering from the member app commits the frame and the
+skeleton at once, as before; moving between administration pages stays inside that boundary (the `admin`
+segment does not change), so it shows no fallback and keeps no 300 ms wait.
+
+| Click → content visible (median of 5, alternated, load 1.1–2.9) | HEAD (`58b20ce`) | Pass 1 | Pass 1 + route group |
+|---|---:|---:|---:|
+| Low-end, Home → Admin overview (entering) | 690 | 920 | **690** |
+| Low-end, → Admin usage (inside) | 790 | 787 | 804 |
+| Desktop, → Admin usage (inside) | 345 | 89 | **87** (skeleton 0/5) |
+| Desktop, Home → Admin overview (entering) | 351 | 121 | 363 (as HEAD: the crossing shows the frame and waits for React's reveal) |
+| Other steps (both profiles) | — | — | unchanged within noise |
+
+The crossing on the desktop goes back to HEAD's time (the price of drawing the frame early); everything inside
+the administration keeps pass 1's gain. A probe of the same click at CPU 4× (warm code): HEAD 682–773 ms,
+pass 1 871–929 ms, the route group 685–720 ms.
+

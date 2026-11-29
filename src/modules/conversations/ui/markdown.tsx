@@ -113,6 +113,7 @@ function FoldedCode({ children }: { children: React.ReactNode }) {
 }
 
 type CopyKind = "email" | "message" | "linkedin" | "prompt" | "text";
+const FIELD_SIZING = typeof CSS !== "undefined" && CSS.supports("field-sizing", "content");
 const COPY_ICONS: Record<CopyKind, typeof MailIcon> = { email: MailIcon, message: MessageCircleIcon, linkedin: Share2Icon, prompt: SparklesIcon, text: FileTextIcon };
 
 /**
@@ -128,9 +129,12 @@ function CopyBlock({ kind, text }: { kind: CopyKind; text: string }) {
   // The model is still writing: follow its text until the person edits it.
   const [edited, setEdited] = React.useState(false);
   if (!edited && value !== text) setValue(text);
+  // Sized to its text by CSS (`field-sizing`), already in the server's HTML: measuring it after hydration made the
+  // card grow under the page's first paint (a layout shift, PERFORMANCE_BASELINE §7.9). Measured only where the
+  // browser cannot size a field to its content.
   React.useLayoutEffect(() => {
     const el = area.current;
-    if (!el) return;
+    if (!el || FIELD_SIZING) return;
     el.style.height = "auto";
     el.style.height = `${el.scrollHeight}px`;
   }, [value]);
@@ -168,7 +172,7 @@ function CopyBlock({ kind, text }: { kind: CopyKind; text: string }) {
         }}
         aria-label={t(`kind.${kind}`)}
         spellCheck
-        className="block w-full resize-none bg-transparent px-3.5 py-3 text-[14.5px] leading-relaxed outline-none"
+        className="block w-full resize-none [field-sizing:content] bg-transparent px-3.5 py-3 text-[14.5px] leading-relaxed outline-none"
       />
     </div>
   );

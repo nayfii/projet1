@@ -25,7 +25,8 @@ const AREAS: Record<ClientArea, { provider: string; routes: string[]; via?: stri
   root: { provider: "src/app/layout.tsx", routes: ["src/app/layout.tsx", "src/app/error.tsx", "src/app/not-found.tsx"] },
   auth: { provider: "src/app/(auth)/layout.tsx", routes: ["src/app/(auth)/", "src/app/auth/", "src/app/suspended/", "src/app/invite/"], via: "@/app/(auth)/layout" },
   member: { provider: "src/app/(member)/layout.tsx", routes: ["src/app/(member)/"] },
-  admin: { provider: "src/app/admin/layout.tsx", routes: ["src/app/admin/"] },
+  // The layout sits at the route group, above the `admin` segment (its loading shape is for entering it).
+  admin: { provider: "src/app/(administration)/layout.tsx", routes: ["src/app/(administration)/"] },
   onboarding: { provider: "src/app/onboarding/layout.tsx", routes: ["src/app/onboarding/"] },
   platform: { provider: "src/app/platform/layout.tsx", routes: ["src/app/platform/"] },
   studio: { provider: "src/app/studio/layout.tsx", routes: ["src/app/studio/"] },
