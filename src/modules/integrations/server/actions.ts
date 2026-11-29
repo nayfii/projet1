@@ -3,12 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { memberOrNull } from "@/lib/auth/guards";
-import type { ActionResult } from "@/lib/errors";
+import { toErrorCode, type ActionResult } from "@/lib/errors";
 import { isProviderId, PROVIDER_IDS, PROVIDERS } from "../providers";
 import { canGovernIntegrations, checkConnection, runCapability, type RunError } from "./access";
 import { oauthClientFor } from "./clients";
 import { revokeTokens } from "./oauth";
-import { loadConnection, loadTokens, logIntegration, markRevoked, setDisabledProviders } from "./store";
+import { loadConnection, loadTokens, logIntegration, markRevoked, readDisabledProviders, setDisabledProviders } from "./store";
 
 /**
  * Revoke: the person who made the connection, or the Owner / an Admin with the "models" scope (any
@@ -61,6 +61,37 @@ export async function setProviderEnabledAction(input: { provider: string; enable
   else disabled.add(parsed.data.provider);
   await setDisabledProviders(ctx.active.companyId, ctx.user.id, [...disabled]);
   await logIntegration(ctx.active.companyId, ctx.user.id, "integration.settings", null, { provider: parsed.data.provider, enabled: parsed.data.enabled });
+  revalidatePath("/integrations");
+  return { ok: true };
+}
+
+/**
+ * A member asks the Owner to allow a plugin the company switched off (Mission 20). One pending request per
+ * person and plugin; the Owner and "models" Admins see it on the Plugins page. Logged without content.
+ */
+export async function requestPluginAction(input: { provider: string }): Promise<ActionResult> {
+  const ctx = await memberOrNull();
+  if (!ctx) return { ok: false, error: "forbidden" };
+  const parsed = z.object({ provider: z.enum(PROVIDER_IDS) }).safeParse(input);
+  if (!parsed.success) return { ok: false, error: "validation" };
+  // Only a plugin the company switched off can be asked for (the others are already allowed, or not built).
+  if (!(await readDisabledProviders(ctx.active.companyId)).includes(parsed.data.provider)) return { ok: false, error: "validation" };
+  const { createClient } = await import("@/lib/supabase/server");
+  const { error } = await (await createClient()).rpc("request_integration", { p_company: ctx.active.companyId, p_provider: parsed.data.provider });
+  if (error) return { ok: false, error: toErrorCode(error) };
+  revalidatePath("/integrations");
+  return { ok: true };
+}
+
+/** The Owner (or a "models" Admin) answers a request: allowing switches the plugin on for the whole company. */
+export async function decidePluginRequestAction(input: { requestId: string; approve: boolean }): Promise<ActionResult> {
+  const ctx = await memberOrNull();
+  if (!ctx || !canGovernIntegrations(ctx)) return { ok: false, error: "forbidden" };
+  const parsed = z.object({ requestId: z.uuid(), approve: z.boolean() }).safeParse(input);
+  if (!parsed.success) return { ok: false, error: "validation" };
+  const { createClient } = await import("@/lib/supabase/server");
+  const { error } = await (await createClient()).rpc("decide_integration_request", { p_request: parsed.data.requestId, p_approve: parsed.data.approve });
+  if (error) return { ok: false, error: toErrorCode(error) };
   revalidatePath("/integrations");
   return { ok: true };
 }

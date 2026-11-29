@@ -15,7 +15,7 @@ import { capabilityDescriptor, chatCapabilities, type CapabilityDescriptor } fro
 import { citedApps, selectCapabilities, type AppActivity, type PluginActionView, type PluginSource } from "../chat";
 import { isProviderId, type CapabilityOutput, type ProviderId } from "../providers";
 import { providerAvailability, runCapability, type RunError } from "./access";
-import { checkInput, toolSignature } from "./inputs";
+import { checkInput, inputFields, toolSignature } from "./inputs";
 import { insertPluginAction, logIntegration, type PluginActionRow } from "./store";
 
 /**
@@ -206,7 +206,10 @@ const FAILURE: Record<RunError | "rate_limited_here", string> = {
 /** A stored proposal as its card shows it (fields in the schema's order, values as text). */
 export function toActionView(row: PluginActionRow, account: string | null): PluginActionView {
   const descriptor = capabilityDescriptor(row.capability);
+  const order = inputFields(row.capability);
+  const rank = (key: string) => (order.includes(key) ? order.indexOf(key) : order.length);
   const fields = Object.entries(row.input ?? {})
+    .sort(([a], [b]) => rank(a) - rank(b))
     .map(([key, value]) => ({ key, value: Array.isArray(value) ? value.map(String).join(", ") : value === null || value === undefined ? "" : String(value) }))
     .filter((f) => f.value.trim() !== "")
     .map((f) => ({ ...f, spans: (row.spans?.[f.key] ?? []).filter((s) => Number.isInteger(s.start) && Number.isInteger(s.end) && s.start >= 0 && s.end <= f.value.length && s.start < s.end) }));

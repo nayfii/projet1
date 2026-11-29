@@ -74,6 +74,12 @@ export function parseInput<T = Record<string, unknown>>(capabilityId: string, in
   return schema.parse(input) as T;
 }
 
+/** The order of a capability's fields (a stored input loses it: the database sorts JSON keys). */
+export function inputFields(capabilityId: string): string[] {
+  const schema = CAPABILITY_INPUTS[capabilityId];
+  return schema instanceof z.ZodObject ? Object.keys(schema.shape) : [];
+}
+
 /** Whether a value would be accepted (the chat checks a proposed write before showing it). */
 export function checkInput(capabilityId: string, input: unknown): { ok: true; value: Record<string, unknown> } | { ok: false; fields: string[] } {
   const schema = CAPABILITY_INPUTS[capabilityId];
