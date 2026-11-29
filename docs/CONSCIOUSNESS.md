@@ -26,9 +26,10 @@ This document describes what is built (November 2026, V1.1), how it works and wh
                     Context Gateway (memory/server/gateway.ts)
      1 authorised spaces (RLS + group intersection) − provider-restricted spaces
      2 wait ≤ 2.5 s for learning in progress in this client's memory (other conversations)
-     3 client key facts (brief, always given, max 8)
-     4 hybrid search on current facts and documents (max 6)
-     5 hot memory: the person's own not-yet-learned words (to them only)
+     3 client key facts (brief, always given, max 8)        ┐ side by side
+     4 hybrid search on current facts and documents (max 6) │ (Mission 13)
+       + deterministic rerank, "why" kept for Source Proof  │
+     5 hot memory: the person's own not-yet-learned words   ┘ (to them only)
      6 conflicts flagged (two current facts, one subject)
                               │ passages masked by Hide, numbered [S1]…, marked KEY FACT / CONFLICT
                               ▼
@@ -41,7 +42,9 @@ This document describes what is built (November 2026, V1.1), how it works and wh
 ```
 
 - **Canonical storage**: `memory_entries` (Cendr's Postgres, EU). Provider-side memory or caches are
-  never relied on. Embeddings record their model (`embedding_model`): a provider change re-indexes.
+  never relied on. Embeddings record their model (`embedding_model`): after a change of embeddings model,
+  our maintenance indexes again what the former model indexed (§10.3; before Mission 12 this sentence
+  claimed it, but nothing did it).
 - **No context cache**: every request rebuilds its context with the requester's session, so removed
   access, an expired grant, a correction or a deletion apply to the very next answer.
 
@@ -240,7 +243,8 @@ memory on real models (Claude, ChatGPT, Gemini) still needs that run; nothing he
 ## 9. Known limits and next steps
 
 - Team and project memories are built (V1.1). Automatic learning still writes to client memory only;
-  team and project memories are fed deliberately (saved from a chat, typed, uploaded).
+  team and project memories are fed deliberately (saved from a chat, typed, uploaded). Learning into them
+  is not a founder decision (only client memory is fed automatically, CLAUDE.md §11): not built.
 - A project has no members list of its own: it follows its client's access (or is open).
 - Sharing a single fact with someone outside a client is not built (temporary access to the whole
   client is).
@@ -253,3 +257,150 @@ memory on real models (Claude, ChatGPT, Gemini) still needs that run; nothing he
 - A chat turn reads at most the 500 most recent messages (and about 240,000 characters); older ones are
   counted and the model is told how many were left out. A summary of them is Mission 10.
 - An answer already delivered cannot be unsent: revocation applies to the next request.
+
+## 10. Consciousness 2.0 (Missions 11–13, 2026-11-29)
+
+Extended, never rebuilt: the same tables, gateway, learning job, rules and clock. Migrations
+`20261129610001_consciousness_model.sql`, `20261129620001_consciousness_maintenance.sql`,
+`20261129630001_consciousness_retrieval.sql` (additive: checks widened, nullable columns, new tables and
+functions; `match_memory` dropped and created again in the same file with the same arguments plus one
+defaulted, so every caller works unchanged).
+
+### 10.1 Data model (Mission 11)
+
+| Asked by the master plan | What it is | Where |
+|---|---|---|
+| Category | The entry's **kind**, which already existed (fact, decision, commitment, preference, contact, procedure, note) — plus **task** (owner, due date, done or not: `attributes.done`) and **deadline** (what must happen by when). No second "category" column: one notion, one column. | `memory_entries.kind`, `memory_suggestions.fact_kind`, `learning.ts` `FACT_KINDS` |
+| Confidence | Already there (0–1, set by the learning); now shown on the entry and in Source Proof, and weighed by the rerank. | `confidence` |
+| Freshness | "Fresh at" = the last change of the text or the last confirmation (`confirmed_at`, now with `confirmed_by`). A kind goes **stale** after a number of days without either (fact 180, contact / preference / procedure 365, commitment 120, task 90); decisions, deadlines and notes are dated and never go stale. A task past its due date and not done is **overdue**. "Still true" confirms; "No longer true" sets "valid until" to now. | `freshness.ts` (`STALE_AFTER_DAYS`), SQL `private.memory_is_stale` (same thresholds, passed by our server), RPCs `confirm_memory_entry`, `set_memory_entry_expired` |
+| Valid until | Already there (`expires_at`). New third state **expired**: past that date the fact is history — never given to a model (it already was not), not counted as current, not compared, not replaced; listed in the memory's history with "Rétablir". The state follows the date both ways (trigger). | `status ∈ {active, superseded, expired}`, trigger `memory_entries_state` |
+| History | Versions by replacement already existed (`superseded`, `superseded_by`). Added: the **earlier texts of an edited entry** (each edit by a person keeps the previous title, text and kind, who replaced it and when), readable with the memory's own rights, deleted with the entry. A re-index is not an edit. | `memory_entry_versions`, trigger `memory_entries_keep_version`; "Versions précédentes" on the entry |
+
+### 10.2 Write engine (Mission 12)
+
+The learning job, the deterministic rules and the founder's rule are unchanged: client memory is fed
+automatically (facts only, undoable, "do not feed the memory", company switch); team and project memories stay
+deliberate. What the rules now tell apart (`learning.ts` `planWrite`, comparisons shared in `compare.ts`):
+
+| Case | Before | Now |
+|---|---|---|
+| A newer value for the same subject (same key) | replaces the older one (history kept) | **unchanged** |
+| The same fact again | confirms it | unchanged — but without figures, a short sentence with one word changed ("chez Scaleway" → "chez OVH") was taken for a repeat and the change was dropped; the bar is now 0.85 instead of 0.75 there |
+| A task now done (same key, `done: true`) | — | replaces the task to do |
+| A value dated **before** the current one (an older value mentioned) | replaced the current one | **contradiction**: proposed to the person, nothing overwritten (tasks, deadlines and commitments move both ways: an update) |
+| Another key of the **same family** ("budget" / "budget_annuel", "decision:hosting_provider" / "decision:hosting") with another value — or, for decisions, another decision | a second current fact (two truths) | **contradiction** proposed to the person |
+| An assistant's claim or an ungrounded figure that also contradicts a current fact | proposed "to confirm" | proposed as a contradiction, with the fact it contradicts |
+
+A contradiction is a suggestion with reason `conflict` and `conflicts_with` (the current fact). Its author
+chooses, under the answer or on the Conscience page: **Remplacer l'ancien** (the new fact replaces it, history
+kept), **Garder les deux** (two subjects; refused when they share one key — never two current values for one
+subject) or **Garder l'actuel** (the proposal is declined). `decide_memory_conflict` checks the person, the memory and the state
+in SQL.
+
+### 10.3 Maintenance (Mission 12)
+
+On our clock (`/api/cron/workflows` → `lifecycle/server/maintenance.ts` `runMaintenance`, beside Mission 07's
+sweeps; each bounded, a failure never stops the others; counts in the `lifecycle.sweep` heartbeat):
+
+1. **Obsolescence** — facts whose "valid until" date has come become expired (≤ 500 a pass); retrieval already
+   left them out between passes. Flags whose entries are no longer both current are closed.
+2. **Duplicates and contradictions** — entries changed since the last pass (`scanned_at` null; ≤ 100 a pass,
+   one pass at a time) are compared with their three closest current neighbours **in the same memory** (same
+   subject key; cosine ≥ 0.9 with the same embeddings model; trigram ≥ 0.5 when either has no vector), then
+   classified on our server with the learning's comparisons (`maintenance-rules.ts`): one subject with two
+   values → contradiction; close entries of one kind whose figures differ → contradiction; the same thing
+   written twice → duplicate; anything else → nothing. A flag (`memory_flags`, ids only, one per pair for
+   ever) waits for a person who may write that memory: **keep one** (the other becomes history, replaced by
+   it) or **keep both** (never flagged again). Nothing is merged or deleted by the maintenance.
+3. **Re-indexing** — current entries and passages of ready documents indexed with another embeddings model
+   than the configured one (or none) are indexed again: up to 3 batches of 96 a pass (30 s at most), the
+   same text as at indexing, **charged like any indexing** (one usage row per call, real token counts) to the
+   author or editor, the uploader, else the company's owner; never for a memory kept away from the embeddings
+   provider (`blocked_providers`); an entry edited meanwhile is left for the next pass; a provider failure
+   pauses the work for 60 minutes. A document whose passages all have a vector again loses its "words only"
+   note. Data flow: docs/SECURITY.md §2.
+
+A lease per sweep (`memory_maintenance`) keeps two clocks from doing the same work and keeps the last run,
+shown in the Control Center. The compared texts never leave our server and are never logged.
+
+### 10.4 Retrieval (Mission 13)
+
+`match_memory` was already hybrid (meaning + exact words, reciprocal-rank fusion, current facts only). Added:
+
+- **Words by prefix** (`p_prefix`, the gateway asks for it): a question's word also finds its longer forms
+  (cut to 7 letters; numbers whole) — "remboursés" finds "remboursements", "nuit" finds "nuitée".
+- The same call returns **what matched and what weighs** (rank by meaning, rank by words, similarity, kind,
+  subject key, confidence, origin, freshness, valid until): no extra query.
+- A **deterministic rerank** (`rerank.ts`, no model call): 0.65 × the fused rank normalised + 0.35 × the
+  share of the question's words found in the passage − 0.15 when stale − up to 0.21 for a fact learned with a
+  low confidence; at most 3 passages of one document unless nothing else is left. It reorders a pool of 3 ×
+  the passages kept, inside the memories the person may read: it can never add one (tested).
+- **Gateway stages side by side**: the client's key facts (with the facts they replaced, read at the same time),
+  the search and the person's recent words; the subject keys come with the passages, so conflicts take one
+  count; the owners' names are read once. Before: brief → replaced → probes → search → names → two conflict
+  reads, one after the other.
+- **"Why was this used"**: each passage keeps its reasons (`PassageWhy`: key fact or found by meaning / words /
+  both, the question's words found in it, freshness, stale, valid until, origin, confidence of a learned
+  fact), saved with Source Proof (`message_sources.why`) and shown in the passage's panel ("Pourquoi cette
+  source"); "N memories used" shows how each was found, its confidence and staleness. The answer's trace
+  keeps the codes only (`used[].v`), never words. A deletion empties `why` with the quote (§4b).
+
+### 10.5 Control Center (Mission 13)
+
+On the Conscience page ("Santé de la mémoire"), per level the viewer may read (personal — their own notes —
+company, teams, projects, clients): current facts, documents, proposals to confirm, open contradictions and
+duplicates, stale facts, entries waiting for re-indexing; when the maintenance last ran; then up to 12 items
+to settle, contradictions first, each with its memory, both texts and its choices (writers of that memory
+only; others read "Seule une personne qui peut modifier cette mémoire peut trancher"). Counts come from one
+SQL call (`memory_control_center`: security definer, the memories the caller may read computed once with
+`private.can_read_space`, then counted set by set; nothing for a non-member — our team included); nothing is
+estimated. The page reads its list of memories once and gives it to the overview (it was read twice), so the
+page checks rights twice, as before, not three times.
+
+### 10.6 Tests and measurements
+
+- Unit: `tests/unit/memory-maintenance.test.ts` (kinds, contradictions at write time, freshness, flags),
+  `tests/unit/memory-rerank.test.ts` (prefix words, rerank, variety, never adds, why, Source Proof copy),
+  `tests/unit/learning.test.ts` (unchanged, green).
+- Integration: `tests/integration/consciousness-2.test.ts` — per scope, nothing of a memory reaches someone who
+  may not read it through retrieval (rerank on and off), Source Proof's why, the Control Center, versions,
+  flags, maintenance or contradiction proposals; group intersection with the rerank; another company and our
+  team get nothing; scenario B with a decision, a task and a deadline, a contradiction waiting for a person,
+  a chat turn saving why; scenario J for why, flags and versions. `consciousness-eval.test.ts` gained ranks and
+  a harder set (below). The existing suites are unchanged.
+
+**Measured** (2026-11-29, local database, **simulated index**: words hashed — this measures the pipeline and
+the word search, not a real embeddings model; same data each run; "before" = the code before these missions
+run from a git worktree against the same database, three runs each, alternated):
+
+| Measure | Before | After (rerank off) | After |
+|---|---|---|---|
+| Eval set (17 questions): needed fact reached the model | 17 / 17 | 17 / 17 | 17 / 17 |
+| Eval set: recall@1 / @3 / @6, MRR (client questions put the client's key facts first) | 0.53 / 0.59 / 0.76, 0.62 | same | same |
+| Harder set (8 questions: long documents repeating the words, other word forms, an old uncertain twin): recall@1, MRR | **0.63, 0.81** | 0.75–0.88, 0.88–0.94 | **1.00, 1.00** (3 / 3 runs) |
+| Harder set: recall@3 | 1.00 | 1.00 | 1.00 |
+| Pure synonyms (2 questions, no word in common) | 0 / 2 | 0 / 2 | 0 / 2 — needs a real embeddings model |
+| Facts from memories Alice may not read (17 + 7 probing + 10 harder questions) | 0 | 0 | 0 |
+| Passages per request (avg) / characters (avg) | 5.6 / 1,590 | 5.8 / 1,660 | 5.8 / 1,660 |
+| Context Gateway, eval set (24 requests per run): p50 / p95 | 137–172 / 191–228 ms (medians 152 / 213) | 119–125 / 155–171 ms | **123–131 / 166–201 ms (medians 131 / 169)** |
+| Context Gateway, client conversation (`consciousness.test.ts`, 20 requests): p50 / p95 | 108–115 / 134–154 ms | — | **69–96 / 89–133 ms** |
+
+The gateway is faster because its stages run side by side and need fewer round trips (§10.4); the rerank's
+larger pool (3 × the passages kept) costs about 5–10 ms at the median against the same code without it. The
+time to first token includes this retrieval: it does not regress (server-side, the retrieval part is 14–34 %
+shorter at the median, 21–29 % at p95; the browser's time to first token was not re-measured here). Not measured here: answer quality and search by meaning with real models — the OpenAI key of this
+environment has no credit (docs/DEPENDENCIES_AND_BLOCKERS.md #1); the same eval runs with
+`EVAL_REAL_EMBEDDINGS=1` once it has. Results: `test-results/consciousness-eval[-label].json`
+(`EVAL_RERANK=0`, `EVAL_LABEL`).
+
+### 10.7 Not done, by design or blocked
+
+- Relations between facts (a relation table): no feature needs them yet.
+- Automatic learning into team and project memories: not a founder decision (client memory only).
+- No automatic merge of duplicates or settlement of contradictions: a person decides (founder's rule).
+- Real-model quality: blocked by provider credit. The rerank's weights were set on this synthetic set; with
+  real embeddings they must be checked again (the meaning part will matter more).
+- Indexing at save time still embeds memories kept away from the embeddings provider (re-indexing does not):
+  a founder decision (docs/SECURITY.md §2, DEPENDENCIES).
+- `my_memory_spaces` (the rights of each memory, read once per chat turn and once per Conscience page) costs
+  about 1 ms per memory: a company with 1,000 client memories pays about 1 s (measured locally). Mission 28.

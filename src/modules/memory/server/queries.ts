@@ -48,7 +48,7 @@ export async function listEntries(spaceId: string) {
   const { data } = await supabase
     .from("memory_entries")
     .select(
-      "id, title, content, kind, source_type, source_ref, created_at, updated_at, author:profiles!memory_entries_author_id_fkey(full_name, email), editor:profiles!memory_entries_updated_by_fkey(full_name, email)",
+      "id, title, content, kind, source_type, source_ref, created_at, updated_at, confidence, confirmed_at, expires_at, attributes, author:profiles!memory_entries_author_id_fkey(full_name, email), editor:profiles!memory_entries_updated_by_fkey(full_name, email)",
     )
     .eq("space_id", spaceId)
     // Current facts; replaced versions are listed as history.
@@ -67,6 +67,11 @@ export async function listEntries(spaceId: string) {
     updatedAt: e.updated_at,
     author: e.author?.full_name ?? e.author?.email ?? null,
     editor: e.editor?.full_name ?? e.editor?.email ?? null,
+    // Consciousness 2.0: freshness and trust, shown on the entry.
+    confidence: e.confidence,
+    confirmedAt: e.confirmed_at,
+    expiresAt: e.expires_at,
+    attributes: (e.attributes ?? {}) as { due?: string; done?: boolean },
   }));
 }
 export type EntryRow = Awaited<ReturnType<typeof listEntries>>[number];

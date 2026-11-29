@@ -6,6 +6,8 @@ import type { KnowledgePassage, MemoryTrace } from "../types";
 export type { MemoryTrace };
 import { embedQueryCharging } from "./indexer";
 import { conversationScope, MAX_PASSAGES, myMemorySpaces, ownerNamesOf, searchSpaces, type MemorySpace } from "./retrieval";
+import { freshness } from "../freshness";
+import { originOf } from "../rerank";
 
 /**
  * Cendr Context Gateway (docs/CONSCIOUSNESS.md §4): what a model receives from memory, whichever
@@ -16,7 +18,8 @@ import { conversationScope, MAX_PASSAGES, myMemorySpaces, ownerNamesOf, searchSp
  * 2. a learning still running in this client's memory (a fact told to another model seconds ago)
  *    is waited for, briefly — only when the question needs the memory (not for "merci", "ok"…);
  * 3. the client's key facts (decisions, commitments, budgets, dates, contacts), always given;
- * 4. passages found for the question (meaning + exact words), current facts only;
+ * 4. passages found for the question (meaning + exact words), current facts only, ordered by a
+ *    deterministic rerank (`rerank.ts`), each with why it was given (shown in Source Proof);
  * 5. the person's own recent messages about this client that learning has not processed yet;
  * 6. conflicts flagged: two current facts on one subject are given as such, never as settled.
  *
@@ -38,7 +41,7 @@ const RECENT_WINDOW_MS = 30 * 60_000;
  */
 export type MemoryContext = { passages: KnowledgePassage[]; recent: string[]; trace: MemoryTrace; avoid: string[] };
 
-const KIND_PRIORITY: Record<string, number> = { decision: 0, commitment: 0, fact: 1, contact: 1, preference: 2, procedure: 2, note: 3 };
+const KIND_PRIORITY: Record<string, number> = { decision: 0, commitment: 0, task: 0, deadline: 0, fact: 1, contact: 1, preference: 2, procedure: 2, note: 3 };
 
 /** Greetings and thanks need no search (the brief is still given to a client conversation). */
 export function needsSearch(query: string): boolean {
@@ -70,6 +73,8 @@ export async function buildMemoryContext(
     ownRecent: boolean;
     /** The person's readable memories (`myMemorySpaces`), when the caller already read them in this request. */
     spaces?: MemorySpace[] | Promise<MemorySpace[]>;
+    /** false: the search keeps the database's order (measured baseline; the chat always reranks). */
+    rerank?: boolean;
   },
 ): Promise<MemoryContext> {
   const started = Date.now();
@@ -103,27 +108,34 @@ export async function buildMemoryContext(
   trace.waitedMs = pending.waitedMs;
   trace.pending = pending.pending;
 
-  // The person's own recent words are read while the brief, the search and the conflicts are.
-  const [passages, recent] = await Promise.all([
-    (async () => {
-      const brief = clientSpace ? await clientBrief(supabase, clientSpace, names) : [];
-      const found = search
-        ? await searchSpaces(supabase, ctx, scope, {
-            query: options.query,
-            embedding,
-            excludeIds: new Set(brief.map((b) => b.id)),
-            limit: MAX_PASSAGES,
-          })
-        : [];
-      const numbered = [...brief, ...found].map((p, i) => ({ ...p, position: i + 1 }));
-      await flagConflicts(supabase, numbered);
-      return numbered;
-    })(),
+  // Side by side (Mission 13): the brief, the search and the person's own recent words. The search asks for
+  // as many more as the brief may hold, so that once the brief's facts are left out six remain.
+  const [brief, searched, recent] = await Promise.all([
+    clientSpace ? clientBrief(supabase, clientSpace, names) : Promise.resolve([]),
+    search
+      ? searchSpaces(supabase, ctx, scope, {
+          query: options.query,
+          embedding,
+          names,
+          limit: MAX_PASSAGES + (clientSpace ? BRIEF_MAX_FACTS : 0),
+          rerank: options.rerank,
+        })
+      : Promise.resolve([]),
     clientSpace && options.ownRecent ? ownRecentMessages(supabase, ctx, clientSpace.spaceId, options.conversationId) : Promise.resolve([]),
     charged,
   ]);
+  const inBrief = new Set(brief.map((b) => b.id));
+  const found = searched.filter((p) => !inBrief.has(p.id)).slice(0, MAX_PASSAGES);
+  const passages = [...brief, ...found].map((p, i) => ({ ...p, position: i + 1 }));
+  await flagConflicts(supabase, passages);
   trace.recent = recent.length;
-  trace.used = passages.map((p) => ({ t: p.sourceType === "document_chunk" ? "d" : "e", id: p.id, s: p.spaceId, r: p.reason ?? "search" }));
+  trace.used = passages.map((p) => ({
+    t: p.sourceType === "document_chunk" ? "d" : "e",
+    id: p.id,
+    s: p.spaceId,
+    r: p.reason ?? "search",
+    ...(p.why && p.why.via !== "brief" ? { v: p.why.via } : {}),
+  }));
   trace.ms = Date.now() - started;
   const given = new Set(passages.map((p) => p.spaceId));
   if (recent.length && clientSpace) given.add(clientSpace.spaceId);
@@ -144,22 +156,39 @@ async function waitForLearning(supabase: UserClient, spaceId: string, conversati
   return { waitedMs: pending === 0 && Date.now() - started < 50 ? 0 : Date.now() - started, pending };
 }
 
-/** The client's key facts: current, not expired, most important and most recent first. */
+/**
+ * The client's key facts: current, not expired, most important and most recent first. The facts they
+ * replaced lately are read at the same time (Mission 13: one round trip instead of two).
+ */
 async function clientBrief(supabase: UserClient, space: MemorySpace, names: Map<string, string>): Promise<KnowledgePassage[]> {
-  const { data } = await supabase
-    .from("memory_entries")
-    .select("id, title, content, kind, effective_at, expires_at, updated_at")
-    .eq("space_id", space.spaceId)
-    .eq("status", "active")
-    .order("updated_at", { ascending: false })
-    .limit(40);
-  const now = Date.now();
+  const since = new Date(Date.now() - 90 * 24 * 3600 * 1000).toISOString();
+  const [{ data }, { data: older }] = await Promise.all([
+    supabase
+      .from("memory_entries")
+      .select("id, title, content, kind, subject_key, effective_at, expires_at, updated_at, confirmed_at, confidence, source_type")
+      .eq("space_id", space.spaceId)
+      .eq("status", "active")
+      .order("updated_at", { ascending: false })
+      .limit(40),
+    supabase
+      .from("memory_entries")
+      .select("content, superseded_by, superseded_at")
+      .eq("space_id", space.spaceId)
+      .eq("status", "superseded")
+      .gte("superseded_at", since)
+      .order("superseded_at", { ascending: false })
+      .limit(60),
+  ]);
+  const now = new Date();
   const kept = (data ?? [])
-    .filter((e) => !e.expires_at || new Date(e.expires_at).getTime() > now)
+    .filter((e) => !e.expires_at || new Date(e.expires_at).getTime() > now.getTime())
     .sort((a, b) => (KIND_PRIORITY[a.kind] ?? 3) - (KIND_PRIORITY[b.kind] ?? 3) || b.updated_at.localeCompare(a.updated_at))
     .slice(0, BRIEF_MAX_FACTS);
-  const replaced = await recentlyReplaced(supabase, kept.map((e) => e.id));
-  return kept.map((e, i) => ({
+  const replaced = recentlyReplaced(older ?? [], new Set(kept.map((e) => e.id)));
+  return kept.map((e, i) => {
+    const fresh = freshness({ kind: e.kind, updatedAt: e.updated_at, confirmedAt: e.confirmed_at, expiresAt: e.expires_at }, now);
+    const origin = originOf(e.source_type);
+    return {
       position: i + 1,
       sourceType: "memory_entry" as const,
       id: e.id,
@@ -175,8 +204,19 @@ async function clientBrief(supabase: UserClient, space: MemorySpace, names: Map<
       sourceDate: e.effective_at ?? e.updated_at,
       reason: "brief" as const,
       kind: e.kind,
+      subjectKey: e.subject_key,
+      why: {
+        via: "brief" as const,
+        terms: [],
+        freshAt: fresh.freshAt,
+        stale: fresh.stale,
+        validUntil: e.expires_at,
+        confidence: origin === "learned" && e.confidence !== null ? Math.round(e.confidence * 100) / 100 : null,
+        origin,
+      },
       ...(replaced.has(e.id) ? { replaced: replaced.get(e.id) } : {}),
-    }));
+    };
+  });
 }
 
 /**
@@ -184,47 +224,35 @@ async function clientBrief(supabase: UserClient, space: MemorySpace, names: Map<
  * so it says "the budget went from 15 000 € to 18 000 €" rather than taking an earlier answer for a
  * mistake (found with a real model).
  */
-async function recentlyReplaced(supabase: UserClient, ids: string[]): Promise<Map<string, { content: string; on: string }>> {
+function recentlyReplaced(older: { content: string; superseded_by: string | null; superseded_at: string | null }[], ids: Set<string>): Map<string, { content: string; on: string }> {
   const notes = new Map<string, { content: string; on: string }>();
-  if (ids.length === 0) return notes;
-  const since = new Date(Date.now() - 90 * 24 * 3600 * 1000).toISOString();
-  const { data } = await supabase
-    .from("memory_entries")
-    .select("content, superseded_by, superseded_at")
-    .in("superseded_by", ids)
-    .gte("superseded_at", since)
-    .order("superseded_at", { ascending: false });
-  for (const old of data ?? []) {
-    if (!old.superseded_by || !old.superseded_at || notes.has(old.superseded_by)) continue;
+  // Newest replacement first: each current fact names the value it replaced last.
+  for (const old of older) {
+    if (!old.superseded_by || !old.superseded_at || !ids.has(old.superseded_by) || notes.has(old.superseded_by)) continue;
     const content = old.content.length > BRIEF_FACT_CHARS ? `${old.content.slice(0, BRIEF_FACT_CHARS)}…` : old.content;
     notes.set(old.superseded_by, { content, on: old.superseded_at.slice(0, 10) });
   }
   return notes;
 }
 
-/** Two current facts about the same subject in one memory: both are flagged. */
+/**
+ * Two current facts about the same subject in one memory: both are flagged. The subject keys come with
+ * the passages (brief and search), so one count is enough.
+ */
 async function flagConflicts(supabase: UserClient, passages: KnowledgePassage[]): Promise<void> {
-  const entryIds = passages.filter((p) => p.sourceType === "memory_entry").map((p) => p.id);
-  if (entryIds.length === 0) return;
-  const { data: keyed } = await supabase.from("memory_entries").select("id, space_id, subject_key, kind").in("id", entryIds).not("subject_key", "is", null);
-  if (!keyed?.length) return;
-  for (const k of keyed) {
-    const p = passages.find((x) => x.id === k.id);
-    if (p && !p.kind) p.kind = k.kind;
-  }
+  const keyed = passages.filter((p) => p.sourceType === "memory_entry" && p.subjectKey);
+  if (keyed.length === 0) return;
   const { data: same } = await supabase
     .from("memory_entries")
     .select("id, space_id, subject_key")
-    .in("space_id", [...new Set(keyed.map((k) => k.space_id))])
-    .in("subject_key", [...new Set(keyed.map((k) => k.subject_key!))])
-    .eq("status", "active");
+    .in("space_id", [...new Set(keyed.map((k) => k.spaceId))])
+    .in("subject_key", [...new Set(keyed.map((k) => k.subjectKey!))])
+    .eq("status", "active")
+    .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`);
   const count = new Map<string, number>();
   for (const s of same ?? []) count.set(`${s.space_id}|${s.subject_key}`, (count.get(`${s.space_id}|${s.subject_key}`) ?? 0) + 1);
-  for (const k of keyed) {
-    if ((count.get(`${k.space_id}|${k.subject_key}`) ?? 0) > 1) {
-      const p = passages.find((x) => x.id === k.id);
-      if (p) p.conflict = true;
-    }
+  for (const p of keyed) {
+    if ((count.get(`${p.spaceId}|${p.subjectKey}`) ?? 0) > 1) p.conflict = true;
   }
 }
 

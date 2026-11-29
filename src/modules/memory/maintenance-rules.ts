@@ -1,0 +1,61 @@
+import { numbersIn, sameNumbers, sameValues, valuesDiffer, wordSimilarity, type ComparableAttributes } from "./compare";
+
+/**
+ * Our maintenance compares each changed entry with its closest current neighbours in the same memory
+ * (SQL `memory_flag_candidates`) and decides, with the learning's own comparisons (`compare.ts`), whether
+ * the pair is a duplicate, a contradiction, or simply two related entries. A flagged pair goes to a person
+ * who may write the memory (keep one, or keep both): nothing is merged or replaced without them.
+ */
+
+export type PairEntry = { id: string; kind: string; key: string | null; title: string; content: string; attributes: ComparableAttributes };
+
+export type PairVerdict = { kind: "duplicate"; reason: "same_content" } | { kind: "contradiction"; reason: "same_subject" | "similar_values" } | null;
+
+/** Close enough in words to be about the same thing. */
+const SAME_TOPIC_WORDS = 0.6;
+/** Without numbers or values to compare, only a near-identical text is called a duplicate. */
+const SAME_TEXT_WORDS = 0.85;
+/** Close enough in meaning (embeddings) to count as the same text, when the numbers agree. */
+const SAME_MEANING = 0.95;
+
+const attributesOf = (e: PairEntry): ComparableAttributes => {
+  const a = e.attributes ?? {};
+  return {
+    ...(typeof a.amount === "number" ? { amount: a.amount } : {}),
+    ...(typeof a.date === "string" ? { date: a.date } : {}),
+    ...(typeof a.due === "string" ? { due: a.due } : {}),
+    ...(typeof a.person === "string" ? { person: a.person } : {}),
+  };
+};
+
+/**
+ * `similarity`: how close the two are by meaning (cosine of their vectors) or, when either has no vector,
+ * by trigrams (0 to 1), as measured by the database.
+ */
+export function classifyPair(a: PairEntry, b: PairEntry, similarity: number): PairVerdict {
+  const textA = `${a.title} ${a.content}`;
+  const textB = `${b.title} ${b.content}`;
+  const words = wordSimilarity(textA, textB);
+  const [va, vb] = [attributesOf(a), attributesOf(b)];
+  const hasValues = numbersIn(a.content).length > 0 || numbersIn(b.content).length > 0 || Object.keys(va).length > 0 || Object.keys(vb).length > 0;
+  const agree = sameValues(va, vb) || (!valuesDiffer(va, vb) && sameNumbers(a.content, b.content));
+
+  // One subject, two current values: a contradiction unless they say the same thing.
+  if (a.key && a.key === b.key) {
+    const same = agree && (hasValues ? words >= SAME_TOPIC_WORDS || similarity >= SAME_MEANING : words >= SAME_TEXT_WORDS);
+    return same ? { kind: "duplicate", reason: "same_content" } : { kind: "contradiction", reason: "same_subject" };
+  }
+  if (!hasValues) return words >= SAME_TEXT_WORDS ? { kind: "duplicate", reason: "same_content" } : null;
+  if (agree && (words >= SAME_TOPIC_WORDS || similarity >= SAME_MEANING)) return { kind: "duplicate", reason: "same_content" };
+  // Close entries of one kind whose values differ ("budget 48 000 €" and "budget 52 000 €").
+  const bothValued = (numbersIn(a.content).length > 0 && numbersIn(b.content).length > 0) || valuesDiffer(va, vb);
+  if (a.kind === b.kind && a.kind !== "contact" && bothValued && !agree && words >= SAME_TOPIC_WORDS) {
+    return { kind: "contradiction", reason: "similar_values" };
+  }
+  return null;
+}
+
+/** A pair in the order the database stores it (entry_a < entry_b). */
+export function orderedPair(x: string, y: string): [string, string] {
+  return x < y ? [x, y] : [y, x];
+}

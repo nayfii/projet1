@@ -7,6 +7,7 @@ import { memberOrNull } from "@/lib/auth/guards";
 import { toErrorCode, type ActionResult } from "@/lib/errors";
 import { createClient } from "@/lib/supabase/server";
 import { isMemoryTrace, toLearningState, type LearningState } from "../types";
+import { freshness } from "../freshness";
 import { indexEntry } from "./indexer";
 import { runLearningJob } from "./learning";
 
@@ -40,7 +41,14 @@ export async function retryLearningAction(input: { jobId: string }): Promise<Lea
 }
 
 export type LearnedFact = { id: string; title: string; content: string; kind: string; status: string; replaced: string | null; canWrite: boolean };
-export type ProposedFact = { id: string; title: string; content: string; reason: string | null };
+export type ProposedFact = {
+  id: string;
+  title: string;
+  content: string;
+  reason: string | null;
+  /** A contradiction: the current fact it contradicts, and whether both may be kept (two subjects). */
+  conflict?: { title: string; content: string; sameSubject: boolean } | null;
+};
 
 /** What a learning wrote (current versions) and what it proposes to confirm, as the viewer may see them. */
 export async function learnedFactsAction(input: { jobId: string }): Promise<{ facts: LearnedFact[]; proposed: ProposedFact[]; clientName: string | null; spaceId: string } | null> {
@@ -57,7 +65,11 @@ export async function learnedFactsAction(input: { jobId: string }): Promise<{ fa
     job.entry_ids.length
       ? supabase.from("memory_entries").select("content, superseded_by").in("superseded_by", job.entry_ids)
       : Promise.resolve({ data: [] as { content: string; superseded_by: string | null }[] }),
-    supabase.from("memory_suggestions").select("id, title, content, reason, status").eq("source_ref->>job_id", job.id).eq("status", "pending"),
+    supabase
+      .from("memory_suggestions")
+      .select("id, title, content, reason, status, subject_key, conflict:memory_entries!memory_suggestions_conflicts_with_fkey(title, content, subject_key)")
+      .eq("source_ref->>job_id", job.id)
+      .eq("status", "pending"),
     supabase.from("memory_spaces").select("client:clients(name)").eq("id", job.space_id).maybeSingle(),
     // This memory's row only (a company with many clients has more memories than one request returns).
     supabase.rpc("my_memory_spaces", { p_company: ctx.active.companyId }).eq("space_id", job.space_id),
@@ -66,7 +78,13 @@ export async function learnedFactsAction(input: { jobId: string }): Promise<{ fa
   const previous = new Map((replaced ?? []).map((r) => [r.superseded_by!, r.content]));
   return {
     facts: (entries ?? []).map((e) => ({ ...e, replaced: previous.get(e.id) ?? null, canWrite })),
-    proposed: (suggestions ?? []).map((s) => ({ id: s.id, title: s.title, content: s.content, reason: s.reason })),
+    proposed: (suggestions ?? []).map((s) => ({
+      id: s.id,
+      title: s.title,
+      content: s.content,
+      reason: s.reason,
+      conflict: s.conflict ? { title: s.conflict.title, content: s.conflict.content, sameSubject: Boolean(s.subject_key) && s.subject_key === s.conflict.subject_key } : null,
+    })),
     clientName: space?.client?.name ?? null,
     spaceId: job.space_id,
   };
@@ -124,6 +142,12 @@ export type UsedMemory = {
   kind: string | null;
   /** Opens the memory (entries) or the document. */
   href: string;
+  /** How the search found it (absent for a key fact, and on answers before Consciousness 2.0). */
+  via?: "meaning" | "words" | "both";
+  /** Entries: not changed nor confirmed for longer than their kind allows (now). */
+  stale?: boolean;
+  /** Entries learned automatically: their confidence (0–1). */
+  confidence?: number | null;
 };
 
 /**
@@ -142,8 +166,22 @@ export async function usedMemoryAction(input: { messageId: string }): Promise<{ 
   const chunkIds = trace.used.filter((u) => u.t === "d").map((u) => u.id);
   const [{ data: entries }, { data: chunks }, { data: spaces }] = await Promise.all([
     entryIds.length
-      ? supabase.from("memory_entries").select("id, space_id, title, content, kind, effective_at, updated_at").in("id", entryIds)
-      : Promise.resolve({ data: [] as { id: string; space_id: string; title: string; content: string; kind: string; effective_at: string | null; updated_at: string }[] }),
+      ? supabase.from("memory_entries").select("id, space_id, title, content, kind, effective_at, updated_at, confirmed_at, expires_at, confidence, source_type").in("id", entryIds)
+      : Promise.resolve({
+          data: [] as {
+            id: string;
+            space_id: string;
+            title: string;
+            content: string;
+            kind: string;
+            effective_at: string | null;
+            updated_at: string;
+            confirmed_at: string | null;
+            expires_at: string | null;
+            confidence: number | null;
+            source_type: string;
+          }[],
+        }),
     chunkIds.length
       ? supabase.from("document_chunks").select("id, space_id, content, document:documents(id, filename, created_at)").in("id", chunkIds)
       : Promise.resolve({ data: [] as { id: string; space_id: string; content: string; document: { id: string; filename: string; created_at: string } | null }[] }),
@@ -157,11 +195,35 @@ export async function usedMemoryAction(input: { messageId: string }): Promise<{ 
     if (u.t === "e") {
       const e = (entries ?? []).find((x) => x.id === u.id);
       if (!e) continue;
-      items.push({ id: e.id, type: "entry", title: e.title, excerpt: e.content.slice(0, 280), where, date: e.effective_at ?? e.updated_at, reason: u.r, kind: e.kind, href: `/memory/${e.space_id}` });
+      items.push({
+        id: e.id,
+        type: "entry",
+        title: e.title,
+        excerpt: e.content.slice(0, 280),
+        where,
+        date: e.effective_at ?? e.updated_at,
+        reason: u.r,
+        kind: e.kind,
+        href: `/memory/${e.space_id}`,
+        ...(u.v ? { via: u.v } : {}),
+        stale: freshness({ kind: e.kind, updatedAt: e.updated_at, confirmedAt: e.confirmed_at, expiresAt: e.expires_at }).stale,
+        confidence: e.source_type === "auto" ? e.confidence : null,
+      });
     } else {
       const c = (chunks ?? []).find((x) => x.id === u.id);
       if (!c?.document) continue;
-      items.push({ id: c.id, type: "document", title: c.document.filename, excerpt: c.content.slice(0, 280), where, date: c.document.created_at, reason: u.r, kind: null, href: `/memory/documents/${c.document.id}` });
+      items.push({
+        id: c.id,
+        type: "document",
+        title: c.document.filename,
+        excerpt: c.content.slice(0, 280),
+        where,
+        date: c.document.created_at,
+        reason: u.r,
+        kind: null,
+        href: `/memory/documents/${c.document.id}`,
+        ...(u.v ? { via: u.v } : {}),
+      });
     }
   }
   return { items, recent: trace.recent, waitedMs: trace.waitedMs, pending: trace.pending, blocked: trace.blocked.map((b) => ({ kind: b.kind, clientName: b.clientName })) };
@@ -229,4 +291,77 @@ async function spacesWithOwners(supabase: Awaited<ReturnType<typeof createClient
   if (!full.error) return full;
   const basic = await supabase.from("memory_spaces").select("id, kind, client:clients(name)").in("id", ids);
   return { ...basic, data: basic.data as unknown as typeof full.data };
+}
+
+/** "Still true": a person who may write the memory confirms a current fact (its freshness starts again). */
+export async function confirmFactAction(input: { entryId: string }): Promise<ActionResult> {
+  const ctx = await memberOrNull();
+  const parsed = z.object({ entryId: z.uuid() }).safeParse(input);
+  if (!ctx || !parsed.success) return { ok: false, error: "validation" };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("confirm_memory_entry", { p_entry: parsed.data.entryId });
+  if (error) return { ok: false, error: toErrorCode(error) };
+  revalidatePath("/memory");
+  return { ok: true };
+}
+
+/** "No longer true" (expired: kept as history, never given to a model) and its undo. */
+export async function setFactExpiredAction(input: { entryId: string; expired: boolean }): Promise<ActionResult> {
+  const ctx = await memberOrNull();
+  const parsed = z.object({ entryId: z.uuid(), expired: z.boolean() }).safeParse(input);
+  if (!ctx || !parsed.success) return { ok: false, error: "validation" };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_memory_entry_expired", { p_entry: parsed.data.entryId, p_expired: parsed.data.expired });
+  if (error) return { ok: false, error: toErrorCode(error) };
+  revalidatePath("/memory");
+  return { ok: true };
+}
+
+/** A duplicate or a contradiction our maintenance found: keep one (the other becomes history) or keep both. */
+export async function resolveFlagAction(input: { flagId: string; keep: string | null }): Promise<ActionResult> {
+  const ctx = await memberOrNull();
+  const parsed = z.object({ flagId: z.uuid(), keep: z.uuid().nullable() }).safeParse(input);
+  if (!ctx || !parsed.success) return { ok: false, error: "validation" };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("resolve_memory_flag", { p_flag: parsed.data.flagId, ...(parsed.data.keep ? { p_keep: parsed.data.keep } : {}) });
+  if (error) return { ok: false, error: toErrorCode(error) };
+  revalidatePath("/memory");
+  return { ok: true };
+}
+
+/**
+ * A learned fact that contradicts a current one, decided by the person it was proposed to: the new one
+ * replaces the old, both are kept (two subjects), or the current one stays.
+ */
+export async function decideConflictAction(input: { suggestionId: string; choice: "replace" | "both" | "keep" }): Promise<ActionResult> {
+  const ctx = await memberOrNull();
+  const parsed = z.object({ suggestionId: z.uuid(), choice: z.enum(["replace", "both", "keep"]) }).safeParse(input);
+  if (!ctx || !parsed.success) return { ok: false, error: "validation" };
+  const supabase = await createClient();
+  const { data: entryId, error } = await supabase.rpc("decide_memory_conflict", { p_suggestion: parsed.data.suggestionId, p_choice: parsed.data.choice });
+  if (error) return { ok: false, error: toErrorCode(error) };
+  if (entryId) {
+    const { data: entry } = await supabase.from("memory_entries").select("id, title, content").eq("id", entryId).maybeSingle();
+    if (entry) await indexEntry(supabase, ctx, entry);
+  }
+  revalidatePath("/memory");
+  return { ok: true };
+}
+
+export type EntryVersion = { id: string; title: string; content: string; replacedAt: string; editor: string | null };
+
+/** Earlier texts of an entry (each edit), as the viewer may read them; newest first, at most 20. */
+export async function entryVersionsAction(input: { entryId: string }): Promise<EntryVersion[] | null> {
+  const ctx = await memberOrNull();
+  const parsed = z.object({ entryId: z.uuid() }).safeParse(input);
+  if (!ctx || !parsed.success) return null;
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("memory_entry_versions")
+    .select("id, title, content, replaced_at, editor:profiles!memory_entry_versions_edited_by_fkey(full_name, email)")
+    .eq("entry_id", parsed.data.entryId)
+    .order("replaced_at", { ascending: false })
+    .limit(20);
+  if (error) return null;
+  return (data ?? []).map((v) => ({ id: v.id, title: v.title, content: v.content, replacedAt: v.replaced_at, editor: v.editor?.full_name ?? v.editor?.email ?? null }));
 }

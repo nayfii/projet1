@@ -1,3 +1,7 @@
+import type { PassageWhy } from "./rerank";
+
+export type { PassageWhy };
+
 /** The five levels of Consciousness are personal notes (separate) plus these four kinds of memory. */
 export type MemoryKind = "company" | "client" | "team" | "project";
 
@@ -25,6 +29,10 @@ export type KnowledgePassage = {
   conflict?: boolean;
   /** A key fact that recently replaced an earlier value: the model says the value changed, not that it was wrong. */
   replaced?: { content: string; on: string };
+  /** Why it was given (how it matched, the question's words in it, freshness, confidence): kept with Source Proof. */
+  why?: PassageWhy;
+  /** Memory entries: their subject key (conflicts are flagged on it). */
+  subjectKey?: string | null;
 };
 
 /** Source Proof shown under an answer: the exact passage the answer cited, and where it comes from. */
@@ -49,12 +57,14 @@ export type SourceProof = {
    * (docs/CONSCIOUSNESS.md §4b). Title and excerpt are then empty.
    */
   removed?: boolean;
+  /** Why it was given to the model (Consciousness 2.0); absent on answers older than it. */
+  why?: PassageWhy | null;
 };
 
 /** Context Gateway trace, saved on the answer: exactly what memory the model received (ids only). */
 export type MemoryTrace = {
   /** What the model received: t = entry or document passage, s = memory, r = why. */
-  used: { t: "e" | "d"; id: string; s: string; r: "brief" | "search" }[];
+  used: { t: "e" | "d"; id: string; s: string; r: "brief" | "search"; v?: "meaning" | "words" | "both" }[];
   /** The person's own recent messages given while their learning was not done yet. */
   recent: number;
   /** Time spent waiting for a learning in progress (ms). */

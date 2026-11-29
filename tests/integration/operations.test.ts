@@ -7,6 +7,8 @@ import { addMember, createCompany, createUser, makePlatformAdmin, serviceClient,
  * health check says up or down without any data.
  */
 vi.stubEnv("CRON_SECRET", "test-cron-secret");
+// The clock now also re-indexes memory (Consciousness 2.0): never a real provider call from a test.
+vi.stubEnv("AI_FAKE_PROVIDER", "true");
 vi.mock("next/server", async (importOriginal) => ({ ...(await importOriginal<typeof import("next/server")>()), after: () => undefined }));
 
 const { GET: health } = await import("@/app/api/health/route");

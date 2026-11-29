@@ -9,6 +9,8 @@ import { toast } from "sonner";
 import {
   BookmarkIcon,
   CheckIcon,
+  HistoryIcon,
+  CalendarClockIcon,
   FileTextIcon,
   LightbulbIcon,
   MoreHorizontalIcon,
@@ -37,6 +39,8 @@ import { DocumentUploader } from "./document-uploader";
 import { AppFilePicker, type PickerConnection } from "@/modules/integrations/ui/app-file-picker";
 import { useActionTransition, runAction } from "@/lib/action-client";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { confirmFactAction, entryVersionsAction, setFactExpiredAction, type EntryVersion } from "../server/consciousness-actions";
+import { freshness } from "../freshness";
 
 type Tab = "entries" | "documents" | "suggestions";
 
@@ -168,6 +172,7 @@ function EntriesList({
   const [deleting, setDeleting] = React.useState<EntryRow | null>(null);
   const [busy, startBusy] = useActionTransition();
   const [highlight, setHighlight] = React.useState<string | null>(null);
+  const tc = useTranslations("consciousness.control");
 
   React.useEffect(() => {
     const id = window.location.hash.replace("#entry-", "");
@@ -195,6 +200,21 @@ function EntriesList({
       />
     );
   }
+
+  // "Still true" restarts its freshness; "No longer true" keeps it as history (undo in the notice).
+  const setFact = (entry: EntryRow, what: "confirm" | "expire") =>
+    startBusy(async () => {
+      const result = await runAction(() => (what === "confirm" ? confirmFactAction({ entryId: entry.id }) : setFactExpiredAction({ entryId: entry.id, expired: true })));
+      if (!result) return;
+      if (!result.ok) return void toast.error(tErrors(result.error));
+      toast.success(
+        what === "confirm" ? tc("confirmed") : tc("expired"),
+        what === "expire"
+          ? { action: { label: tc("undo"), onClick: () => void setFactExpiredAction({ entryId: entry.id, expired: false }).then(() => router.refresh()) } }
+          : undefined,
+      );
+      router.refresh();
+    });
 
   const promote = (entry: EntryRow) =>
     startBusy(async () => {
@@ -224,6 +244,8 @@ function EntriesList({
                   <span>· {t("editedBy", { editor: e.editor, date: format.dateTime(new Date(e.updatedAt), { dateStyle: "medium" }) })}</span>
                 ) : null}
               </p>
+              <EntryFreshness entry={e} />
+              {e.updatedAt !== e.createdAt ? <EntryVersions entryId={e.id} /> : null}
             </div>
             {space.canWrite || space.kind === "client" ? (
               <DropdownMenu>
@@ -243,6 +265,18 @@ function EntriesList({
                     <DropdownMenuItem onSelect={() => promote(e)}>
                       <SparklesIcon />
                       {t("proposePromotion")}
+                    </DropdownMenuItem>
+                  ) : null}
+                  {space.canWrite ? (
+                    <DropdownMenuItem onSelect={() => setFact(e, "confirm")}>
+                      <CheckIcon />
+                      {tc("stillTrue")}
+                    </DropdownMenuItem>
+                  ) : null}
+                  {space.canWrite ? (
+                    <DropdownMenuItem onSelect={() => setFact(e, "expire")}>
+                      <CalendarClockIcon />
+                      {tc("noLongerTrue")}
                     </DropdownMenuItem>
                   ) : null}
                   {space.canWrite ? (
@@ -466,4 +500,89 @@ export function SuggestionCard({
 function ConfirmDelete({ open, title, body, onCancel, onConfirm }: { open: boolean; title: string; body: string; onCancel: () => void; onConfirm: () => Promise<void> }) {
   const t = useTranslations("memory");
   return <ConfirmDialog open={open} onOpenChange={(o) => !o && onCancel()} title={title} body={body} confirmLabel={t("delete")} destructive onConfirm={onConfirm} />;
+}
+
+/** Freshness and trust of an entry (Consciousness 2.0): last confirmed, valid until, confidence, stale. */
+function EntryFreshness({ entry }: { entry: EntryRow }) {
+  const t = useTranslations("consciousness.control");
+  const format = useFormatter();
+  const date = (iso: string) => format.dateTime(new Date(iso), { dateStyle: "medium" });
+  const fresh = freshness({ kind: entry.kind, updatedAt: entry.updatedAt, confirmedAt: entry.confirmedAt, expiresAt: entry.expiresAt, attributes: entry.attributes });
+  const parts = [
+    entry.confirmedAt ? t("confirmedOn", { date: date(entry.confirmedAt) }) : null,
+    entry.expiresAt ? t("validUntil", { date: date(entry.expiresAt) }) : null,
+    entry.sourceType === "auto" && entry.confidence !== null ? t("confidence", { confidence: Math.round(entry.confidence * 100) }) : null,
+  ].filter((p): p is string => Boolean(p));
+  if (parts.length === 0 && !fresh.stale) return null;
+  return (
+    <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground" data-testid="entry-freshness">
+      {parts.map((p) => (
+        <span key={p}>{p}</span>
+      ))}
+      {fresh.stale ? <Badge variant="outline">{fresh.overdue ? t("type.overdue") : t("staleBadge")}</Badge> : null}
+    </p>
+  );
+}
+
+/** Earlier texts of an edited entry, read when opened (with the reader's rights). */
+function EntryVersions({ entryId }: { entryId: string }) {
+  const t = useTranslations("consciousness.control");
+  const format = useFormatter();
+  const [versions, setVersions] = React.useState<EntryVersion[] | null | undefined>(undefined);
+  return (
+    <details
+      className="mt-2 text-xs"
+      onToggle={(event) => {
+        if ((event.currentTarget as HTMLDetailsElement).open && versions === undefined) void entryVersionsAction({ entryId }).then(setVersions);
+      }}
+    >
+      <summary className="inline-flex cursor-pointer items-center gap-1 rounded text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+        <HistoryIcon className="size-3.5" />
+        {t("versions")}
+      </summary>
+      {versions === undefined ? (
+        <p className="motion-fade-late mt-2 text-muted-foreground">{t("loading")}</p>
+      ) : !versions || versions.length === 0 ? (
+        <p className="motion-fade mt-2 text-muted-foreground">{t("noVersions")}</p>
+      ) : (
+        <ul className="motion-fade mt-2 space-y-2 border-l pl-3">
+          {versions.map((v) => (
+            <li key={v.id}>
+              <p className="whitespace-pre-wrap text-foreground/80">{v.content}</p>
+              <p className="text-[11px] text-muted-foreground">
+                {t("replacedOn", { date: format.dateTime(new Date(v.replacedAt), { dateStyle: "medium" }), editor: v.editor ?? t("someone") })}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </details>
+  );
+}
+
+/** A fact past its "valid until" date, on the memory's history: current again (writers of the memory). */
+export function RestoreExpiredButton({ entryId }: { entryId: string }) {
+  const t = useTranslations("consciousness.control");
+  const tErrors = useTranslations("errors");
+  const router = useRouter();
+  const [busy, startBusy] = useActionTransition();
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      className="ml-2 h-6 px-1.5 text-xs"
+      disabled={busy}
+      onClick={() =>
+        startBusy(async () => {
+          const result = await runAction(() => setFactExpiredAction({ entryId, expired: false }));
+          if (!result) return;
+          if (!result.ok) return void toast.error(tErrors(result.error));
+          toast.success(t("restored"));
+          router.refresh();
+        })
+      }
+    >
+      {t("restore")}
+    </Button>
+  );
 }

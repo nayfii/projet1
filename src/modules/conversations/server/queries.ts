@@ -147,10 +147,13 @@ async function loadTimeline(supabase: UserClientLike, conversationId: string, id
     char_end: number | null;
     /** Set when the memory entry or document was deleted: the quote was removed with it. */
     removed_at?: string | null;
+    /** Why the passage was given (Consciousness 2.0); absent on a database before it. */
+    why?: SourceProof["why"];
     space: { kind: SourceProof["spaceKind"]; client: { name: string } | null; team?: { name: string } | null; project?: { name: string } | null } | null;
   };
   // A database without team and project memories yet (a preview before the V1.1 migration): clients only.
   const sourceRows =
+    (await sources(`${SOURCE_COLUMNS}, removed_at, why, space:memory_spaces(kind, client:clients(name), team:teams(name), project:projects(name))`)) ??
     (await sources(`${SOURCE_COLUMNS}, removed_at, space:memory_spaces(kind, client:clients(name), team:teams(name), project:projects(name))`)) ??
     (await sources(`${SOURCE_COLUMNS}, space:memory_spaces(kind, client:clients(name), team:teams(name), project:projects(name))`)) ??
     (await sources(`${SOURCE_COLUMNS}, space:memory_spaces(kind, client:clients(name))`)) ??
@@ -174,6 +177,7 @@ async function loadTimeline(supabase: UserClientLike, conversationId: string, id
       charStart: r.char_start,
       charEnd: r.char_end,
       ...(r.removed_at ? { removed: true } : {}),
+      ...(r.why && !r.removed_at ? { why: r.why } : {}),
     });
     sourcesByMessage.set(r.message_id, list);
   }

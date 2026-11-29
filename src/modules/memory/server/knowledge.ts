@@ -2,7 +2,9 @@ import "server-only";
 import type { MemoryKind } from "../types";
 import type { MemberContext } from "@/lib/auth/guards";
 import { createClient } from "@/lib/supabase/server";
-import { myMemorySpaces, ownerNamesOf } from "./retrieval";
+import { myMemorySpaces, ownerNamesOf, type MemorySpace } from "./retrieval";
+import { STALE_AFTER_DAYS } from "../freshness";
+import { embeddingModelName, embeddingsAvailable } from "@/modules/providers/server/embeddings";
 
 /**
  * What Cendr knows, for people (Client Room brief, Consciousness hub). Read with the viewer's own
@@ -81,20 +83,28 @@ export async function clientKnowledge(spaceId: string) {
 }
 export type ClientKnowledge = Awaited<ReturnType<typeof clientKnowledge>>;
 
-/** Superseded versions of a memory's facts (history), newest first, with what replaced them. */
+/**
+ * History of a memory's facts, newest first: replaced versions (with what replaced them) and facts past
+ * their "valid until" date (expired: `after` is null, `expired` true; "Restore" makes them current again).
+ */
 export async function listFactHistory(spaceId: string) {
   const supabase = await createClient();
-  const { data } = await supabase
-    .from("memory_entries")
-    .select("id, title, content, superseded_at, superseded_by")
-    .eq("space_id", spaceId)
-    .eq("status", "superseded")
-    .order("superseded_at", { ascending: false })
-    .limit(30);
+  const [{ data }, { data: expiredRows }] = await Promise.all([
+    supabase
+      .from("memory_entries")
+      .select("id, title, content, superseded_at, superseded_by")
+      .eq("space_id", spaceId)
+      .eq("status", "superseded")
+      .order("superseded_at", { ascending: false })
+      .limit(30),
+    supabase.from("memory_entries").select("id, title, content, expires_at").eq("space_id", spaceId).eq("status", "expired").order("expires_at", { ascending: false }).limit(30),
+  ]);
   const next = [...new Set((data ?? []).map((h) => h.superseded_by).filter((id): id is string => Boolean(id)))];
   const { data: replacements } = next.length ? await supabase.from("memory_entries").select("id, content").in("id", next) : { data: [] as { id: string; content: string }[] };
   const after = new Map((replacements ?? []).map((r) => [r.id, r.content]));
-  return (data ?? []).map((h) => ({ id: h.id, title: h.title, before: h.content, after: h.superseded_by ? (after.get(h.superseded_by) ?? null) : null, at: h.superseded_at! }));
+  const replaced = (data ?? []).map((h) => ({ id: h.id, title: h.title, before: h.content, after: h.superseded_by ? (after.get(h.superseded_by) ?? null) : null, at: h.superseded_at!, expired: false }));
+  const expired = (expiredRows ?? []).map((h) => ({ id: h.id, title: h.title, before: h.content, after: null, at: h.expires_at!, expired: true }));
+  return [...replaced, ...expired].sort((a, b) => b.at.localeCompare(a.at));
 }
 
 export type ActivityItem = {
@@ -110,9 +120,10 @@ export type ActivityItem = {
 };
 
 /** The Consciousness hub: real counts, recent memory activity, what waits for this person. */
-export async function consciousnessOverview(ctx: MemberContext) {
+export async function consciousnessOverview(ctx: MemberContext, readable?: MemorySpace[] | Promise<MemorySpace[]>) {
   const supabase = await createClient();
-  const spaces = await myMemorySpaces(supabase, ctx.active.companyId);
+  // The page's own list when it has one (the rights of every memory are checked once per page).
+  const spaces = await (readable ?? myMemorySpaces(supabase, ctx.active.companyId));
   const ids = spaces.map((s) => s.spaceId);
   const weekAgo = new Date(Date.now() - 7 * 24 * 3600_000).toISOString();
   const [{ data: recent }, { count: learnedWeek }, { data: proposals }, { data: requests }, ownerNames] = await Promise.all([
@@ -129,7 +140,8 @@ export async function consciousnessOverview(ctx: MemberContext) {
       : Promise.resolve({ count: 0 }),
     supabase
       .from("memory_suggestions")
-      .select("id, space_id, kind, title, content, reason, created_at")
+      // A contradiction shows the fact it contradicts (read with the viewer's rights).
+      .select("id, space_id, kind, title, content, reason, created_at, subject_key, conflict:memory_entries!memory_suggestions_conflicts_with_fkey(id, title, content, subject_key)")
       .eq("company_id", ctx.active.companyId)
       .eq("status", "pending")
       .order("created_at", { ascending: false })
@@ -166,10 +178,112 @@ export async function consciousnessOverview(ctx: MemberContext) {
       learnedThisWeek: learnedWeek ?? 0,
     },
     activity,
-    proposals: (proposals ?? []).map((p) => ({ ...p, where: where(p.space_id) })),
+    proposals: (proposals ?? []).map(({ conflict, subject_key, ...p }) => ({
+      ...p,
+      where: where(p.space_id),
+      conflict: conflict ? { title: conflict.title, content: conflict.content, sameSubject: Boolean(subject_key) && subject_key === conflict.subject_key } : null,
+    })),
     // Requests this person may decide (pending, not their own), and their own requests.
     toDecide: allRequests.filter((r) => r.status === "pending" && r.requester_id !== ctx.user.id),
     mine: allRequests.filter((r) => r.requester_id === ctx.user.id).slice(0, 5),
   };
 }
 export type ConsciousnessOverview = Awaited<ReturnType<typeof consciousnessOverview>>;
+
+export type ControlLevel = {
+  level: MemoryKind | "personal";
+  memories: number;
+  facts: number;
+  documents: number;
+  toConfirm: number;
+  contradictions: number;
+  duplicates: number;
+  stale: number;
+  /** Entries and passages to index again with the configured model (null: no embeddings provider). */
+  toReindex: number | null;
+};
+
+export type AttentionEntry = { id: string; title: string; content: string; kind: string; freshAt: string };
+
+export type AttentionItem = {
+  type: "contradiction" | "duplicate" | "stale";
+  flagId: string | null;
+  reason: string;
+  spaceId: string;
+  canWrite: boolean;
+  where: { kind: MemoryKind; clientName: string | null };
+  a: AttentionEntry;
+  b: AttentionEntry | null;
+};
+
+const LEVEL_ORDER: Record<ControlLevel["level"], number> = { personal: 0, company: 1, team: 2, project: 3, client: 4 };
+
+/**
+ * The Control Center of the Conscience page (Consciousness 2.0), in one SQL call (`memory_control_center`):
+ * per level of memory the viewer may read, real counts; what needs a person (contradictions, duplicates,
+ * stale facts); when our maintenance last ran. Read with the viewer's session; the function checks every
+ * memory with the viewer's own rights, so nothing about a memory they may not read appears. `spaces` only
+ * names the memories (the page's own list). Null on a database before the migration (section hidden).
+ */
+export async function memoryControlCenter(
+  ctx: MemberContext,
+  spaces: { spaceId: string; kind: MemoryKind; clientName: string | null }[] | Promise<{ spaceId: string; kind: MemoryKind; clientName: string | null }[]>,
+) {
+  const supabase = await createClient();
+  const model = embeddingsAvailable() ? embeddingModelName() : null;
+  // One call: the memories the viewer may read are checked once there, with their own rights.
+  const { data, error } = await supabase.rpc("memory_control_center", { p_company: ctx.active.companyId, p_stale: STALE_AFTER_DAYS, p_limit: 12, ...(model ? { p_model: model } : {}) });
+  if (error || !data) return null;
+  type Raw = {
+    levels: { level: string; memories: number; facts: number; documents: number; to_confirm: number; contradictions: number; duplicates: number; stale: number; to_reindex: number | null }[];
+    attention: {
+      item: string;
+      flag_id: string | null;
+      reason: string;
+      space_id: string;
+      can_write: boolean;
+      a_id: string;
+      a_title: string;
+      a_content: string;
+      a_kind: string;
+      a_date: string;
+      b_id: string | null;
+      b_title: string | null;
+      b_content: string | null;
+      b_kind: string | null;
+      b_date: string | null;
+    }[];
+    last_run_at: string | null;
+  };
+  const raw = data as unknown as Raw;
+  const bySpace = new Map((await spaces).map((s) => [s.spaceId, s]));
+  const rows: ControlLevel[] = (raw.levels ?? [])
+    .map((r) => ({
+      level: r.level as ControlLevel["level"],
+      memories: Number(r.memories),
+      facts: Number(r.facts),
+      documents: Number(r.documents),
+      toConfirm: Number(r.to_confirm),
+      contradictions: Number(r.contradictions),
+      duplicates: Number(r.duplicates),
+      stale: Number(r.stale),
+      // Null when no embeddings provider is configured (nothing to count then).
+      toReindex: r.to_reindex === null ? null : Number(r.to_reindex),
+    }))
+    .sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level]);
+  const items: AttentionItem[] = (raw.attention ?? []).map((r) => {
+    const space = bySpace.get(r.space_id);
+    return {
+      type: r.item as AttentionItem["type"],
+      flagId: r.flag_id,
+      reason: r.reason,
+      spaceId: r.space_id,
+      canWrite: r.can_write,
+      where: { kind: space?.kind ?? "company", clientName: space?.clientName ?? null },
+      a: { id: r.a_id, title: r.a_title, content: r.a_content, kind: r.a_kind, freshAt: r.a_date },
+      b: r.b_id ? { id: r.b_id, title: r.b_title ?? "", content: r.b_content ?? "", kind: r.b_kind ?? "note", freshAt: r.b_date ?? r.a_date } : null,
+    };
+  });
+  return { levels: rows, attention: items, lastRunAt: raw.last_run_at ?? null, reindexAvailable: model !== null };
+}
+export type MemoryControlCenter = NonNullable<Awaited<ReturnType<typeof memoryControlCenter>>>;

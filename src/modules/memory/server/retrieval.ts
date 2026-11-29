@@ -6,6 +6,7 @@ import { keywordQuery } from "../keywords";
 import type { KnowledgePassage, MemoryKind } from "../types";
 import { embeddingModelName } from "@/modules/providers/server/embeddings";
 import { embedQuery } from "./indexer";
+import { rerank } from "../rerank";
 
 export const MAX_PASSAGES = 6;
 const PASSAGE_MAX_CHARS = 1_600;
@@ -113,43 +114,79 @@ export async function ownerNamesOf(supabase: UserClient, scope: MemorySpace[]): 
   return names;
 }
 
+/** Candidates read for the rerank: a few times what is kept (MAX_PASSAGES), within the database's cap of 50. */
+export const RERANK_POOL = 3;
+
 /**
- * Hybrid search (meaning + exact words) inside the given spaces, current facts only. `embedding`:
- * a vector already computed for this question (undefined: computed here; null: words only).
+ * Hybrid search (meaning + exact words, words matched by prefix) inside the given spaces, current facts
+ * only, then the deterministic rerank (`rerank.ts`: no model call). `embedding`: a vector already computed
+ * for this question (undefined: computed here; null: words only). `names`: the owners' names when the
+ * caller already read them. `rerank: false` keeps the database's order (the measured baseline).
  */
 export async function searchSpaces(
   supabase: UserClient,
   ctx: MemberContext,
   scope: MemorySpace[],
-  options: { query: string; embeddingQuery?: string; embedding?: string | null; excludeIds?: ReadonlySet<string>; limit?: number },
+  options: {
+    query: string;
+    embeddingQuery?: string;
+    embedding?: string | null;
+    excludeIds?: ReadonlySet<string>;
+    limit?: number;
+    names?: Map<string, string>;
+    rerank?: boolean;
+  },
 ): Promise<KnowledgePassage[]> {
   const query = options.query.trim();
   if (!query || scope.length === 0) return [];
   const ids = scope.map((s) => s.spaceId);
-
-  // Nothing to search: no embedding call, no cost.
-  const [entries, chunks] = await Promise.all([
-    supabase.from("memory_entries").select("id").in("space_id", ids).eq("status", "active").limit(1),
-    supabase.from("document_chunks").select("id").in("space_id", ids).limit(1),
-  ]);
-  if (!entries.data?.length && !chunks.data?.length) return [];
+  // Nothing to search (the counts come with the readable memories): no embedding call, no cost, no query.
+  if (scope.every((s) => s.entryCount === 0 && s.documentCount === 0)) return [];
 
   const embedding = options.embedding !== undefined ? options.embedding : await embedQuery(supabase, ctx, options.embeddingQuery?.trim() || query);
   const limit = options.limit ?? MAX_PASSAGES;
-  const { data } = await supabase.rpc("match_memory", {
-    p_space_ids: ids,
-    p_keywords: keywordQuery(query),
-    p_embedding: embedding ?? undefined,
-    p_embedding_model: embeddingModelName(),
-    p_limit: limit + (options.excludeIds?.size ?? 0),
-  });
-  const rows = (data ?? []).filter((r) => ids.includes(r.space_id) && !options.excludeIds?.has(r.id)).slice(0, limit);
+  const exclude = options.excludeIds?.size ?? 0;
+  const [{ data }, ownerNames] = await Promise.all([
+    supabase.rpc("match_memory", {
+      p_space_ids: ids,
+      p_keywords: keywordQuery(query),
+      p_embedding: embedding ?? undefined,
+      p_embedding_model: embeddingModelName(),
+      p_limit: Math.min(50, limit * (options.rerank === false ? 1 : RERANK_POOL) + exclude),
+      p_prefix: true,
+    }),
+    options.names ? Promise.resolve(options.names) : ownerNamesOf(supabase, scope),
+  ]);
+  // Rows of a memory outside the scope never get through (RLS already re-checked each one).
+  const rows = (data ?? []).filter((r) => ids.includes(r.space_id) && !options.excludeIds?.has(r.id));
   if (rows.length === 0) return [];
 
-  const ownerNames = await ownerNamesOf(supabase, scope);
   const spaceById = new Map(scope.map((s) => [s.spaceId, s]));
+  const ranked = rerank(
+    rows.map((r) => ({
+      id: r.id,
+      sourceType: r.source_type as KnowledgePassage["sourceType"],
+      documentId: r.document_id,
+      title: r.title,
+      content: r.content,
+      score: Number(r.score ?? 0),
+      // Absent on a database before the Consciousness 2.0 migration: neutral.
+      meaningRank: r.meaning_rank ?? null,
+      wordsRank: r.words_rank ?? null,
+      similarity: r.similarity ?? null,
+      kind: r.kind ?? null,
+      confidence: r.confidence ?? null,
+      origin: r.origin ?? (r.source_type === "document_chunk" ? "document" : null),
+      freshAt: r.fresh_at ?? r.source_date ?? null,
+      validUntil: r.valid_until ?? null,
+    })),
+    query,
+    { limit, enabled: options.rerank !== false },
+  );
+  const byId = new Map(rows.map((r) => [r.id, r]));
 
-  return rows.map((r, i) => {
+  return ranked.map(({ candidate, why }, i) => {
+    const r = byId.get(candidate.id)!;
     const space = spaceById.get(r.space_id)!;
     return {
       position: i + 1,
@@ -166,6 +203,9 @@ export async function searchSpaces(
       charEnd: r.char_end,
       sourceDate: r.source_date,
       reason: "search" as const,
+      ...(r.kind && r.kind !== "note" ? { kind: r.kind } : {}),
+      subjectKey: r.subject_key ?? null,
+      why,
     };
   });
 }

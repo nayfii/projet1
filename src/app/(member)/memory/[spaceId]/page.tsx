@@ -8,7 +8,7 @@ import { requireMember } from "@/lib/auth/guards";
 import { PageContainer, PageHeader } from "@/components/ui/page-header";
 import { Badge } from "@/components/ui/badge";
 import { listDocuments, listEntries, listMemorySpaces, listSuggestions, MEMORY_LIST_LIMIT, memoryTotals } from "@/modules/memory/server/queries";
-import { MemorySpaceView } from "@/modules/memory/ui/memory-space-view";
+import { MemorySpaceView, RestoreExpiredButton } from "@/modules/memory/ui/memory-space-view";
 import { hasScope } from "@/lib/auth/context";
 import { listFactHistory } from "@/modules/memory/server/knowledge";
 import { ProviderPolicy } from "@/modules/memory/ui/provider-policy";
@@ -76,7 +76,9 @@ export default async function MemorySpacePage({ params }: PageProps<"/memory/[sp
               <li key={h.id} className="text-[13px] leading-snug">
                 <span className="text-muted-foreground line-through">{h.before}</span>
                 {h.after ? <span className="ml-2">{"→ "}{h.after}</span> : null}
+                {h.expired ? <span className="ml-2 text-[11.5px] text-muted-foreground">{tc("expiredSince")}</span> : null}
                 <span className="ml-2 text-[11.5px] text-muted-foreground">{new Date(h.at).toLocaleDateString()}</span>
+                {h.expired && space.canWrite ? <RestoreExpiredButton entryId={h.id} /> : null}
               </li>
             ))}
           </ul>

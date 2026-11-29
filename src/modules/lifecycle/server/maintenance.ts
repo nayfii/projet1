@@ -2,10 +2,23 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { logEvent } from "@/lib/log";
 import { DOCUMENT_EXTENSIONS, type AttachmentExtension } from "@/modules/documents/file-types";
-import { processDocument } from "@/modules/memory/server/indexer";
+import { embedCharged, processDocument } from "@/modules/memory/server/indexer";
+import { classifyPair, orderedPair } from "@/modules/memory/maintenance-rules";
+import type { ComparableAttributes } from "@/modules/memory/compare";
+import { embeddingModelName, embeddingsAvailable } from "@/modules/providers/server/embeddings";
+import { embeddingsConfig } from "@/lib/env";
 import { PENDING_DAYS } from "@/modules/knowledge-import/server/queries";
 import { STATE_TTL_MS } from "@/modules/integrations/server/store";
-import { DOCUMENT_LEASE_MINUTES, INTERRUPTED_ANSWER_MINUTES, SWEEP_BATCH } from "../rules";
+import {
+  DOCUMENT_LEASE_MINUTES,
+  INTERRUPTED_ANSWER_MINUTES,
+  MEMORY_FLAG_SIMILARITY,
+  MEMORY_REINDEX_BATCH,
+  MEMORY_REINDEX_PAUSE_MINUTES,
+  MEMORY_REINDEX_ROUNDS,
+  MEMORY_SCAN_BATCH,
+  SWEEP_BATCH,
+} from "../rules";
 
 /**
  * AUDITED service-role module (docs/ARCHITECTURE.md §5): the data lifecycle work that must not depend
@@ -13,6 +26,15 @@ import { DOCUMENT_LEASE_MINUTES, INTERRUPTED_ANSWER_MINUTES, SWEEP_BATCH } from 
  * for a memory's documents, when that memory's page is opened. Reads no content for anyone: it finishes
  * reading a document that was already accepted, and applies retention rules already decided
  * (`../rules.ts`). Logs carry counts only.
+ *
+ * Consciousness maintenance (Mission 12, docs/CONSCIOUSNESS.md §10) runs on the same clock: facts past
+ * their "valid until" date become history; entries changed since the last pass are compared with their
+ * closest neighbours in the same memory, on our server, and a duplicate or a contradiction is flagged for a
+ * person who may write that memory (ids only; nothing merged or replaced here); entries and passages
+ * indexed with another embeddings model than the configured one are indexed again, in bounded batches,
+ * charged to the company like any indexing (to the author, the uploader, else the owner), never for a memory
+ * that keeps its content away from the embeddings provider. Compared texts never leave our server and
+ * are never logged.
  */
 
 export type MaintenanceResult = {
@@ -24,6 +46,15 @@ export type MaintenanceResult = {
   proposals: number;
   /** Connection sign-in states past their lifetime, deleted. */
   oauthStates: number;
+  /** Consciousness: facts past their "valid until" date, now history. */
+  factsExpired: number;
+  /** Consciousness: flags closed because one of their entries is no longer current. */
+  flagsClosed: number;
+  /** Consciousness: entries compared with their neighbours, and the duplicates or contradictions flagged. */
+  entriesCompared: number;
+  flagsRaised: number;
+  /** Consciousness: entries and passages indexed again with the configured embeddings model. */
+  reindexed: number;
 };
 
 /**
@@ -77,7 +108,10 @@ export async function recoverStuckDocuments(options: { spaceId?: string; limit?:
 }
 
 /** Returns 0 when the function is missing (a preview before the migration) or fails; logs the failure. */
-async function sweep(name: "lifecycle_purge_import_proposals" | "lifecycle_purge_oauth_states" | "lifecycle_stop_interrupted_answers", args: Record<string, number>): Promise<number> {
+async function sweep(
+  name: "lifecycle_purge_import_proposals" | "lifecycle_purge_oauth_states" | "lifecycle_stop_interrupted_answers" | "memory_expire_due" | "memory_close_flags",
+  args: Record<string, number>,
+): Promise<number> {
   const { data, error } = await createAdminClient().rpc(name, args as never);
   if (error) {
     if (error.code !== "PGRST202" && error.code !== "42883") logEvent("error", "lifecycle.sweep_failed", { sweep: name, code: error.code });
@@ -86,24 +120,165 @@ async function sweep(name: "lifecycle_purge_import_proposals" | "lifecycle_purge
   return Number(data ?? 0);
 }
 
+const missing = (code: string | undefined) => code === "PGRST202" || code === "42883" || code === "42P01" || code === "PGRST205";
+
+/**
+ * Compares entries changed since the last pass with their neighbours and flags duplicates and
+ * contradictions for a person. One pass at a time (lease); `companyId`: only that company's entries.
+ */
+export async function scanMemoryFlags(options: { companyId?: string; limit?: number } = {}): Promise<{ compared: number; flagged: number }> {
+  const admin = createAdminClient();
+  const lease = "memory.scan";
+  const { data: claimed, error: claimError } = await admin.rpc("memory_maintenance_claim", { p_name: lease, p_minutes: 10 });
+  if (claimError) {
+    if (!missing(claimError.code)) logEvent("error", "lifecycle.memory_scan_failed", { code: claimError.code });
+    return { compared: 0, flagged: 0 };
+  }
+  if (!claimed) return { compared: 0, flagged: 0 };
+  let compared = 0;
+  let flagged = 0;
+  try {
+    const { data: pairs, error } = await admin.rpc("memory_flag_candidates", {
+      p_limit: options.limit ?? MEMORY_SCAN_BATCH,
+      p_min_similarity: MEMORY_FLAG_SIMILARITY,
+      ...(options.companyId ? { p_company: options.companyId } : {}),
+    });
+    if (error) throw error;
+    compared = new Set((pairs ?? []).map((p) => p.a_id)).size;
+    const flags = new Map<string, { company_id: string; space_id: string; kind: string; reason: string; entry_a: string; entry_b: string }>();
+    for (const p of pairs ?? []) {
+      const verdict = classifyPair(
+        { id: p.a_id, kind: p.a_kind, key: p.a_key, title: p.a_title, content: p.a_content, attributes: (p.a_attributes ?? {}) as ComparableAttributes },
+        { id: p.b_id, kind: p.b_kind, key: p.b_key, title: p.b_title, content: p.b_content, attributes: (p.b_attributes ?? {}) as ComparableAttributes },
+        Number(p.similarity ?? 0),
+      );
+      if (!verdict) continue;
+      const [a, b] = orderedPair(p.a_id, p.b_id);
+      flags.set(`${a}|${b}`, { company_id: p.company_id, space_id: p.space_id, kind: verdict.kind, reason: verdict.reason, entry_a: a, entry_b: b });
+    }
+    if (flags.size > 0) {
+      const { data: inserted, error: insertError } = await admin
+        .from("memory_flags")
+        .upsert([...flags.values()], { onConflict: "entry_a,entry_b", ignoreDuplicates: true })
+        .select("id");
+      if (insertError) throw insertError;
+      flagged = inserted?.length ?? 0;
+    }
+  } catch (error) {
+    logEvent("error", "lifecycle.memory_scan_failed", { code: (error as { code?: string }).code ?? "unknown" });
+  } finally {
+    await admin.rpc("memory_maintenance_finish", { p_name: lease, p_detail: { compared, flagged } });
+  }
+  return { compared, flagged };
+}
+
+/**
+ * Indexes again, with the configured embeddings model, what was indexed with another one (or not at all):
+ * a few bounded batches per pass, charged like any indexing. A provider failure pauses the work for a while
+ * (the next passes do not call it again and again). `companyId`: only that company.
+ */
+export async function reindexMemory(options: { companyId?: string; batch?: number; rounds?: number } = {}): Promise<number> {
+  if (!embeddingsAvailable()) return 0;
+  const admin = createAdminClient();
+  const lease = "memory.reindex";
+  const { data: claimed, error: claimError } = await admin.rpc("memory_maintenance_claim", { p_name: lease, p_minutes: 10 });
+  if (claimError) {
+    if (!missing(claimError.code)) logEvent("error", "lifecycle.memory_reindex_failed", { code: claimError.code });
+    return 0;
+  }
+  if (!claimed) return 0;
+  const model = embeddingModelName();
+  const started = Date.now();
+  let done = 0;
+  let pause = 0;
+  let failure: string | null = null;
+  try {
+    for (let round = 0; round < (options.rounds ?? MEMORY_REINDEX_ROUNDS) && Date.now() - started < 30_000; round++) {
+      const { data: rows, error } = await admin.rpc("memory_reindex_candidates", {
+        p_model: model,
+        p_provider: embeddingsConfig().provider,
+        p_limit: options.batch ?? MEMORY_REINDEX_BATCH,
+        ...(options.companyId ? { p_company: options.companyId } : {}),
+      });
+      if (error) throw error;
+      // Whom each call is charged to: one company and one person per call (exact token counts).
+      const groups = new Map<string, NonNullable<typeof rows>>();
+      for (const row of rows ?? []) {
+        if (!row.charged_to) continue;
+        const key = `${row.company_id}|${row.charged_to}`;
+        groups.set(key, [...(groups.get(key) ?? []), row]);
+      }
+      if (groups.size === 0) break;
+      const items: { id: string; item: string; v: string; at: string; document: string | null }[] = [];
+      for (const group of groups.values()) {
+        const result = await embedCharged({ user: { id: group[0].charged_to! }, active: { companyId: group[0].company_id } }, group.map((r) => r.body));
+        if (!result.ok) {
+          failure = result.code;
+          break;
+        }
+        group.forEach((r, i) => items.push({ id: r.id, item: r.item, v: result.vectors[i], at: r.version, document: r.document_id }));
+      }
+      // A vector is ~15 KB of text: stored a few dozen at a time (bounded request bodies).
+      for (let i = 0; i < items.length; i += 32) {
+        const { data: stored, error: storeError } = await admin.rpc("memory_reindex_store", { p_items: items.slice(i, i + 32), p_model: model });
+        if (storeError) throw storeError;
+        done += Number(stored ?? 0);
+      }
+      if (failure) {
+        pause = MEMORY_REINDEX_PAUSE_MINUTES;
+        logEvent("warn", "lifecycle.memory_reindex_paused", { code: failure, minutes: pause });
+        break;
+      }
+    }
+  } catch (error) {
+    logEvent("error", "lifecycle.memory_reindex_failed", { code: (error as { code?: string }).code ?? "unknown" });
+  } finally {
+    await admin.rpc("memory_maintenance_finish", { p_name: lease, p_detail: { reindexed: done, ...(failure ? { paused: 1 } : {}) }, p_pause_minutes: pause });
+  }
+  if (done) logEvent("info", "lifecycle.memory_reindexed", { count: done });
+  return done;
+}
+
+/**
+ * Facts past their "valid until" date become history, then the flags they leave behind are closed.
+ * Recorded as one pass (the Control Center says when the maintenance last ran).
+ */
+export async function expireMemory(): Promise<{ expired: number; closed: number }> {
+  const expired = await sweep("memory_expire_due", { p_limit: SWEEP_BATCH });
+  const closed = await sweep("memory_close_flags", { p_limit: SWEEP_BATCH });
+  const admin = createAdminClient();
+  const { error } = await admin.rpc("memory_maintenance_claim", { p_name: "memory.expire", p_minutes: 1 });
+  if (!error) await admin.rpc("memory_maintenance_finish", { p_name: "memory.expire", p_detail: { expired, closed } });
+  return { expired, closed };
+}
+
 /**
  * One pass of every sweep, each bounded (a batch per call; the clock comes back). A failing sweep never
  * stops the others, nor the workflows' clock that calls this.
  */
 export async function runMaintenance(): Promise<MaintenanceResult> {
-  const settle = async (work: () => Promise<number>) => {
+  const settle = async <T,>(work: () => Promise<T>, fallback: T): Promise<T> => {
     try {
       return await work();
     } catch (error) {
       logEvent("error", "lifecycle.sweep_crashed", { message: error instanceof Error ? error.name : "unknown" });
-      return 0;
+      return fallback;
     }
   };
-  const [answers, proposals, oauthStates] = await Promise.all([
-    settle(() => sweep("lifecycle_stop_interrupted_answers", { p_minutes: INTERRUPTED_ANSWER_MINUTES, p_limit: SWEEP_BATCH })),
-    settle(() => sweep("lifecycle_purge_import_proposals", { p_days: PENDING_DAYS, p_limit: SWEEP_BATCH })),
-    settle(() => sweep("lifecycle_purge_oauth_states", { p_minutes: STATE_TTL_MS / 60_000, p_limit: SWEEP_BATCH })),
+  // Consciousness, one step after the other: expiry first (an expired fact is not compared), then the
+  // comparison, then the index. Beside the other sweeps; a failure in one never stops the others.
+  const memory = (async () => {
+    const expiry = await settle(expireMemory, { expired: 0, closed: 0 });
+    const scanned = await settle(() => scanMemoryFlags(), { compared: 0, flagged: 0 });
+    const reindexed = await settle(() => reindexMemory(), 0);
+    return { factsExpired: expiry.expired, flagsClosed: expiry.closed, entriesCompared: scanned.compared, flagsRaised: scanned.flagged, reindexed };
+  })();
+  const [answers, proposals, oauthStates, memoryResult] = await Promise.all([
+    settle(() => sweep("lifecycle_stop_interrupted_answers", { p_minutes: INTERRUPTED_ANSWER_MINUTES, p_limit: SWEEP_BATCH }), 0),
+    settle(() => sweep("lifecycle_purge_import_proposals", { p_days: PENDING_DAYS, p_limit: SWEEP_BATCH }), 0),
+    settle(() => sweep("lifecycle_purge_oauth_states", { p_minutes: STATE_TTL_MS / 60_000, p_limit: SWEEP_BATCH }), 0),
+    memory,
   ]);
-  const documents = await settle(() => recoverStuckDocuments({ limit: 3 }));
-  return { documents, answers, proposals, oauthStates };
+  const documents = await settle(() => recoverStuckDocuments({ limit: 3 }), 0);
+  return { documents, answers, proposals, oauthStates, ...memoryResult };
 }

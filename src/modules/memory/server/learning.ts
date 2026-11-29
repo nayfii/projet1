@@ -9,6 +9,7 @@ import { conversationValues } from "@/modules/hide/server/masker";
 import { decideFact, learnFactsSystem, parseCandidateFacts, planWrite, type CandidateFact, type FactAttributes, type KnownFact } from "../learning";
 import { runMemoryTask } from "./ai-tasks";
 import { indexEntry } from "./indexer";
+import { currentFacts } from "./retrieval";
 
 /**
  * The write path of Cendr Consciousness (docs/CONSCIOUSNESS.md §3), run on our server after an
@@ -75,20 +76,30 @@ export async function runLearningJob(supabase: UserClient, ctx: MemberContext, j
       .maybeSingle();
     if (!question?.content.trim() || question.no_memory) return await finish({ status: "skipped", ...empty });
 
-    // Facts already known (active, with a key): the model reuses their keys, and duplicates are caught.
+    // Facts already known (current, with a key): the model reuses their keys, and duplicates and
+    // contradictions are caught. An expired fact is history: never confirmed, replaced or contradicted.
     const [{ data: knownRows }, { data: space }, { data: alreadyRows }] = await Promise.all([
-      supabase
-        .from("memory_entries")
-        .select("id, subject_key, title, content, attributes")
-        .eq("space_id", job.space_id)
-        .eq("status", "active")
+      currentFacts(
+        supabase
+          .from("memory_entries")
+          .select("id, subject_key, title, content, attributes, kind, effective_at")
+          .eq("space_id", job.space_id),
+      )
         .order("updated_at", { ascending: false })
         .limit(MAX_KNOWN),
       supabase.from("memory_spaces").select("blocked_providers").eq("id", job.space_id).maybeSingle(),
       // A retried job never writes the same fact twice.
       supabase.from("memory_entries").select("subject_key").eq("space_id", job.space_id).eq("source_ref->>job_id", jobId),
     ]);
-    const known: KnownFact[] = (knownRows ?? []).map((r) => ({ id: r.id, key: r.subject_key, title: r.title, content: r.content, attributes: (r.attributes ?? {}) as FactAttributes }));
+    const known: KnownFact[] = (knownRows ?? []).map((r) => ({
+      id: r.id,
+      key: r.subject_key,
+      title: r.title,
+      content: r.content,
+      attributes: (r.attributes ?? {}) as FactAttributes,
+      kind: r.kind,
+      effectiveAt: r.effective_at,
+    }));
     const already = new Set((alreadyRows ?? []).map((r) => r.subject_key));
 
     // The model that wrote the answer reads the exchange (it already received it, as masked by Hide).
@@ -116,7 +127,7 @@ export async function runLearningJob(supabase: UserClient, ctx: MemberContext, j
 
     const counts = { ...empty };
     const entryIds: string[] = [];
-    const proposals: { fact: CandidateFact; reason: "assistant_claim" | "uncertain" }[] = [];
+    const proposals: { fact: CandidateFact; reason: "assistant_claim" | "uncertain" | "conflict"; conflictsWith?: string }[] = [];
     // Real values back in every field (and in the subject key) before the rules: a placeholder left
     // means a value this person was not shown, never stored.
     for (const fact of parseCandidateFacts(result.text, (text) => restorePlaceholders(text, values))) {
@@ -130,12 +141,20 @@ export async function runLearningJob(supabase: UserClient, ctx: MemberContext, j
       const restored = fact;
       if (decision === "confirm") {
         // An answer restating what the memory already holds (a colleague asked for it): nothing to confirm.
-        if (planWrite(restored, known).action === "confirm") continue;
-        proposals.push({ fact: restored, reason: fact.statedBy === "user" ? "uncertain" : "assistant_claim" });
+        const check = planWrite(restored, known);
+        if (check.action === "confirm") continue;
+        // Contradicting a current fact: said as such, with that fact (approving it then replaces it).
+        if (check.action === "conflict") proposals.push({ fact: restored, reason: "conflict", conflictsWith: check.existingId });
+        else proposals.push({ fact: restored, reason: fact.statedBy === "user" ? "uncertain" : "assistant_claim" });
         continue;
       }
       if (already.has(fact.key)) continue;
       const plan = planWrite(restored, known);
+      // A contradiction is shown to the person, never settled here (docs/CONSCIOUSNESS.md §10).
+      if (plan.action === "conflict") {
+        proposals.push({ fact: restored, reason: "conflict", conflictsWith: plan.existingId });
+        continue;
+      }
       if (plan.action === "confirm") {
         await supabase.from("memory_entries").update({ confirmed_at: new Date().toISOString() }).eq("id", plan.existingId);
         counts.confirmed++;
@@ -160,7 +179,7 @@ export async function runLearningJob(supabase: UserClient, ctx: MemberContext, j
       if (error || !created) continue;
       entryIds.push(created.id);
       counts.learned++;
-      known.unshift({ id: created.id, key: restored.key, title: restored.title, content: restored.content, attributes: restored.attributes });
+      known.unshift({ id: created.id, key: restored.key, title: restored.title, content: restored.content, attributes: restored.attributes, kind: restored.kind, effectiveAt: restored.effectiveDate });
       if (plan.action === "supersede") {
         if (await supersede(supabase, job.space_id, restored.key, plan.existingId, created.id)) counts.superseded++;
       }
@@ -170,7 +189,7 @@ export async function runLearningJob(supabase: UserClient, ctx: MemberContext, j
       const { data: rows } = await supabase
         .from("memory_suggestions")
         .insert(
-          proposals.slice(0, 4).map(({ fact, reason }) => ({
+          proposals.slice(0, 4).map(({ fact, reason, conflictsWith }) => ({
             space_id: job.space_id,
             kind: "new_entry",
             title: fact.title,
@@ -180,6 +199,7 @@ export async function runLearningJob(supabase: UserClient, ctx: MemberContext, j
             subject_key: fact.key,
             attributes: fact.attributes as { [key: string]: Json },
             reason,
+            ...(conflictsWith ? { conflicts_with: conflictsWith } : {}),
           })),
         )
         .select("id");

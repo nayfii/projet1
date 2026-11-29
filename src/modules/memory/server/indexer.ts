@@ -47,6 +47,20 @@ async function chargeEmbedding(ctx: ChargedTo, tokens: number, status: "ok" | "e
   });
 }
 
+/**
+ * Re-indexing by our maintenance (Mission 12): the texts of one company and one charged person, embedded
+ * with the configured model and charged like any indexing (one usage row per call, real token counts).
+ */
+export async function embedCharged(chargedTo: ChargedTo, texts: string[]): Promise<{ ok: true; vectors: string[] } | { ok: false; code: string }> {
+  if (!embeddingsAvailable()) return { ok: false, code: "missing_key" };
+  if (texts.length === 0) return { ok: true, vectors: [] };
+  const started = Date.now();
+  // The same text as at indexing (`indexEntry`: title and content; a passage: its content).
+  const result = await embedTexts(texts);
+  await chargeEmbedding(chargedTo, result.ok ? result.tokens : 0, result.ok ? "ok" : "error", result.ok ? null : result.error.code, started);
+  return result.ok ? { ok: true, vectors: result.vectors.map(toVectorLiteral) } : { ok: false, code: result.error.code };
+}
+
 /** Embeds the query of a chat turn. Null when embeddings are unavailable (word search still works). */
 export async function embedQuery(supabase: UserClient, ctx: MemberContext, text: string): Promise<string | null> {
   const { vector, charged } = await embedQueryCharging(supabase, ctx, text);

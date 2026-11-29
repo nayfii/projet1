@@ -3,10 +3,10 @@
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 import { memoryLabel } from "../labels";
-import { BookmarkIcon, ExternalLinkIcon, FileTextIcon, XIcon } from "lucide-react";
+import { BookmarkIcon, ExternalLinkIcon, FileTextIcon, SearchCheckIcon, XIcon } from "lucide-react";
 import { Sheet, SheetClose, SheetContent } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
-import type { SourceProof } from "../types";
+import type { PassageWhy, SourceProof } from "../types";
 
 /** Where a source comes from, in words: "Company memory", "Client memory · Client A", "Team …", "Project …". */
 export function useSourceOrigin() {
@@ -109,6 +109,7 @@ export function SourceSheet({ source, onClose }: { source: SourceProof | null; o
                   <blockquote className="whitespace-pre-wrap rounded-lg border-l-2 border-brand bg-brand-soft/40 px-4 py-3 text-sm leading-relaxed">
                     {source.excerpt}
                   </blockquote>
+                  {source.why ? <SourceWhy why={source.why} document={source.sourceType === "document_chunk"} /> : null}
                 </>
               )}
             </div>
@@ -126,5 +127,58 @@ export function SourceSheet({ source, onClose }: { source: SourceProof | null; o
         ) : null}
       </SheetContent>
     </Sheet>
+  );
+}
+
+/**
+ * Why this passage was given to the model (Consciousness 2.0): a key fact always given, or how the search
+ * found it (by meaning, by the question's words — named), how fresh it is, whether it was learned
+ * automatically and with what confidence. Saved with the answer: it says what weighed then.
+ */
+function SourceWhy({ why, document }: { why: PassageWhy; document: boolean }) {
+  const t = useTranslations("sources");
+  const format = useFormatter();
+  const date = (iso: string) => format.dateTime(new Date(iso), { dateStyle: "medium" });
+  const terms = why.terms.map((term) => t("whyTerm", { term })).join(", ");
+  const how =
+    why.via === "brief"
+      ? t("whyBrief")
+      : why.via === "meaning"
+        ? t("whyMeaning")
+        : terms
+          ? t(why.via === "both" ? "whyBoth" : "whyWords", { terms })
+          : t(why.via === "both" ? "whyBothNoTerms" : "whyWordsNoTerms");
+  const lines = [
+    how,
+    why.freshAt ? (document ? t("whyAdded", { date: date(why.freshAt) }) : t("whyFresh", { date: date(why.freshAt) })) : null,
+    why.stale ? t("whyStale") : null,
+    why.validUntil ? t("whyValidUntil", { date: date(why.validUntil) }) : null,
+    why.origin === "learned"
+      ? why.confidence !== null
+        ? t("whyLearnedConfidence", { confidence: Math.round(why.confidence * 100) })
+        : t("whyLearned")
+      : why.origin === "person"
+        ? t("whyPerson")
+        : why.origin === "import"
+          ? t("whyImport")
+          : why.origin === "workflow"
+            ? t("whyWorkflow")
+            : null,
+  ].filter((l): l is string => Boolean(l));
+  return (
+    <section className="mt-5 space-y-1.5" data-testid="source-why">
+      <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+        <SearchCheckIcon className="size-3.5" />
+        {t("whyTitle")}
+      </p>
+      <ul className="space-y-1 text-[13px] leading-snug text-foreground/90">
+        {lines.map((line) => (
+          <li key={line} className="flex gap-2">
+            <span aria-hidden className="mt-[0.45rem] size-1 shrink-0 rounded-full bg-muted-foreground/60" />
+            {line}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
