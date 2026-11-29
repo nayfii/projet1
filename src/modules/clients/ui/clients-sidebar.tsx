@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { useShownPathname } from "@/components/shell/navigation-pending";
 import { useTranslations } from "next-intl";
 import { BriefcaseIcon, LockIcon, PlusIcon } from "lucide-react";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -14,7 +14,8 @@ export type SidebarClient = { id: string; name: string; visibility: "open" | "re
 /** Sidebar: the clients worked on lately, a way to all of them, and "+" to add one in place. */
 export function ClientsSidebarSection({ clients, canRestrict }: { clients: SidebarClient[]; canRestrict: boolean }) {
   const t = useTranslations("clients");
-  const pathname = usePathname();
+  // The page shown, or the one just clicked (components/shell/navigation-pending.tsx).
+  const pathname = useShownPathname();
   const [adding, setAdding] = React.useState(false);
   return (
     <div className="space-y-0.5">

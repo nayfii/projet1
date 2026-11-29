@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
   BookOpenIcon,
@@ -29,7 +29,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { LiquidGlass } from "@/components/ui/liquid-glass";
 import { HoverPill } from "@/components/shell/hover-pill";
 import { useSidebarFold } from "@/components/shell/use-sidebar-fold";
-import { NavigationPending } from "@/components/shell/navigation-pending";
+import { NavigationPending, NavigationProvider, useShownPathname } from "@/components/shell/navigation-pending";
 import { cn } from "@/lib/utils";
 import { CommandMenu } from "./command";
 import { CreateDialog, type CreateKind, type CreateDefaults } from "./create";
@@ -111,54 +111,58 @@ export function StudioShell({ children }: { children: React.ReactNode }) {
   }, [router, ui]);
 
   return (
-    <ShellContext.Provider value={ui}>
-      <RememberSpacePath space="studio" />
-      {/* The same glass frame as our console: the theme's background shows through. */}
-      <div className="flex min-h-dvh overflow-x-clip" data-space="studio">
-        <aside ref={asideRef} data-shell-sidebar className="shell-sidebar sticky top-0 hidden h-dvh shrink-0 md:block">
-          <div className="shell-panel-frame">
-            <LiquidGlass material="panel" reach={56} className="flex h-full flex-col overflow-hidden rounded-[22px]">
-              <SidebarBody collapsed={collapsed} onToggle={toggleSidebar} />
-            </LiquidGlass>
-          </div>
-        </aside>
-        <div ref={columnRef} className="flex min-w-0 flex-1 flex-col">
-          {/* Small screens: a bar with the menu, search and "new". */}
-          <LiquidGlass material="panel" reach={14} className="sticky top-0 z-30 flex h-14 items-center gap-2 rounded-none border-b px-3 md:hidden">
-            <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
-              <SheetTrigger asChild>
-                <Button variant="ghost" size="icon-sm" aria-label={t("openMenu")}>
-                  <MenuIcon />
-                </Button>
-              </SheetTrigger>
-              <SheetContent title={t("navigation")}>
-                <SidebarBody collapsed={false} onNavigate={() => setMenuOpen(false)} />
-              </SheetContent>
-            </Sheet>
-            <span className="text-[15px] font-semibold tracking-tight">{t("name")}</span>
-            <div className="ml-auto flex items-center gap-1">
-              <Button variant="ghost" size="icon-sm" aria-label={t("search")} onClick={() => setCommandOpen(true)}>
-                <SearchIcon />
-              </Button>
-              <NewMenu compact />
+    // The menu marks a clicked link's page at once; the page area shows a skeleton if it waits.
+    <NavigationProvider>
+      <ShellContext.Provider value={ui}>
+        <RememberSpacePath space="studio" />
+        {/* The same glass frame as our console: the theme's background shows through. */}
+        <div className="flex min-h-dvh overflow-x-clip" data-space="studio">
+          <aside ref={asideRef} data-shell-sidebar className="shell-sidebar sticky top-0 hidden h-dvh shrink-0 md:block">
+            <div className="shell-panel-frame">
+              <LiquidGlass material="panel" reach={56} className="flex h-full flex-col overflow-hidden rounded-[22px]">
+                <SidebarBody collapsed={collapsed} onToggle={toggleSidebar} />
+              </LiquidGlass>
             </div>
-          </LiquidGlass>
-          <main className="min-w-0 flex-1 animate-space-in" id="studio-main">
-            <NavigationPending variant="studio">{children}</NavigationPending>
-          </main>
+          </aside>
+          <div ref={columnRef} className="flex min-w-0 flex-1 flex-col">
+            {/* Small screens: a bar with the menu, search and "new". */}
+            <LiquidGlass material="panel" reach={14} className="sticky top-0 z-30 flex h-14 items-center gap-2 rounded-none border-b px-3 md:hidden">
+              <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
+                <SheetTrigger asChild>
+                  <Button variant="ghost" size="icon-sm" aria-label={t("openMenu")}>
+                    <MenuIcon />
+                  </Button>
+                </SheetTrigger>
+                <SheetContent title={t("navigation")}>
+                  <SidebarBody collapsed={false} onNavigate={() => setMenuOpen(false)} />
+                </SheetContent>
+              </Sheet>
+              <span className="text-[15px] font-semibold tracking-tight">{t("name")}</span>
+              <div className="ml-auto flex items-center gap-1">
+                <Button variant="ghost" size="icon-sm" aria-label={t("search")} onClick={() => setCommandOpen(true)}>
+                  <SearchIcon />
+                </Button>
+                <NewMenu compact />
+              </div>
+            </LiquidGlass>
+            <main className="min-w-0 flex-1 animate-space-in" id="studio-main">
+              <NavigationPending variant="studio">{children}</NavigationPending>
+            </main>
+          </div>
+          <StudioPanel />
         </div>
-        <StudioPanel />
-      </div>
-      <CommandMenu open={commandOpen} onOpenChange={setCommandOpen} />
-      {creating ? <CreateDialog kind={creating.kind} defaults={creating.defaults} onClose={() => setCreating(null)} /> : null}
-    </ShellContext.Provider>
+        <CommandMenu open={commandOpen} onOpenChange={setCommandOpen} />
+        {creating ? <CreateDialog kind={creating.kind} defaults={creating.defaults} onClose={() => setCreating(null)} /> : null}
+      </ShellContext.Provider>
+    </NavigationProvider>
   );
 }
 
 function SidebarBody({ collapsed, onToggle, onNavigate }: { collapsed: boolean; onToggle?: () => void; onNavigate?: () => void }) {
   const t = useTranslations("studio.shell");
   const tn = useTranslations("studio.nav");
-  const pathname = usePathname();
+  // The page shown, or the one a clicked link opens.
+  const pathname = useShownPathname();
   const ui = useShell();
   return (
     <div className="flex h-full min-h-0 w-full flex-col overflow-hidden">

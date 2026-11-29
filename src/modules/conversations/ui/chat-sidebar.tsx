@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
+import { useShownPathname } from "@/components/shell/navigation-pending";
 import { useFormatter, useTranslations } from "next-intl";
 import {
   ArchiveIcon,
@@ -40,7 +41,8 @@ import { useChatList, type ChatListItem } from "./chat-list";
 export function ChatSidebarSection() {
   const t = useTranslations("chat");
   const tCommon = useTranslations("common");
-  const pathname = usePathname();
+  // The conversation shown, or the one just clicked: highlighted at once (components/shell/navigation-pending.tsx).
+  const pathname = useShownPathname();
   const { items } = useChatList();
   const [searching, setSearching] = React.useState(false);
   const [showArchived, setShowArchived] = React.useState(false);

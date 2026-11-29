@@ -560,7 +560,7 @@ messages the conversation opened with no longer fade in (only new ones do: princ
 
 | Cold load, conversation of 30 messages (median) | HEAD (`58b20ce`) | After step 5 | Final build |
 |---|---:|---:|---:|
-| Low-end LCP | **7 964 ms** | **2 492 ms** | FINAL_LE_LCP30 |
+| Low-end LCP | **7 964 ms** | **2 492 ms** | 2 020 ms |
 | Desktop LCP · TBT | 1 012 · 223 ms | 1 112 · 166 ms (messages still faded) | 656 · 122 ms |
 | 600 messages, desktop LCP · TBT | 1 196 · 264 ms | 900 · 159 ms | 528 · 148 ms |
 
@@ -608,6 +608,16 @@ covered by a provider. Server components still read the whole catalogue (nothing
 | Administration · onboarding · our console · Studio | 190 420 | 52 712 · 35 130 · 70 880 · 14 356 |
 | Root (notifications, error page) | — | 339 |
 
-HTML_PLACEHOLDER
+| Cold load (median) | HEAD (`58b20ce`) | After |
+|---|---:|---:|
+| Sign-in: HTML transferred (decoded) | 69 KB (230 KB) | **12 KB (42 KB)** |
+| Member pages: HTML transferred | 77–84 KB | 51–56 KB |
+| Conversation (30 · 600 messages) | 86 · 111 KB | 60 · 84 KB |
+| Admin overview · usage | 74 · 84 KB | 29 · 36 KB |
+| Console home · Studio overview | 80 · 73 KB | 44 · 18 KB |
+| Low-end FCP (every page) | 1.58–1.71 s | 1.58–1.72 s (unchanged) |
+
+The low-end FCP does not move: it is three round trips of 562 ms (document, stylesheet, then the first
+paint), not the document's size. On a real 3G/4G link the smaller documents count; here only the bytes show.
 
 FINAL_PLACEHOLDER

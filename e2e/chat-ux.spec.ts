@@ -28,7 +28,10 @@ test.use({
   },
 });
 
-const answers = () => page.locator("article");
+// The answers shown in the page. Right after a reload the conversation streams behind its loading shape: for
+// a moment React holds a second, hidden copy of the messages outside <main> (the streamed segment, before it
+// is revealed), which a page-wide count would include.
+const answers = () => page.locator("main article");
 const composer = () => page.getByRole("textbox", { name: "Écrivez votre message…" });
 
 async function send(text: string) {

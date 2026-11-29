@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import {
   ActivityIcon,
   BookOpenIcon,
@@ -63,7 +62,7 @@ import { setLocale } from "@/modules/identity/server/actions";
 import { cn } from "@/lib/utils";
 import { HoverPill } from "./hover-pill";
 import { useSidebarFold } from "./use-sidebar-fold";
-import { NavigationPending } from "./navigation-pending";
+import { NavigationPending, NavigationProvider, useShownPathname } from "./navigation-pending";
 import { APPEARANCE_COOKIE_MAX_AGE, SIDEBAR_WIDTH, SIDEBAR_WIDTH_COOKIE } from "@/lib/theme";
 import { useActionTransition } from "@/lib/action-client";
 
@@ -149,50 +148,53 @@ export function AppShell(props: ShellProps) {
   const { collapsed, toggle, asideRef, columnRef } = useSidebarFold();
 
   return (
-    <div className="flex min-h-dvh">
-      {/* Desktop: a floating panel (a widget) along the left; collapsed, a narrow rail of icons (widths in
-          appearance.css). The small round arrow on its edge folds and unfolds it. */}
-      <aside ref={asideRef} data-shell-sidebar className="shell-sidebar sticky top-0 hidden h-dvh shrink-0 md:block">
-        <div className="shell-panel-frame">
-          <LiquidGlass material="panel" reach={56} className="shell-panel flex h-full flex-col overflow-hidden rounded-[22px]">
-            <SidebarBody {...props} rail={collapsed} />
-          </LiquidGlass>
-          {collapsed ? null : <SidebarResizer label={props.labels.resizeSidebar} aside={asideRef} />}
-          {/* Centred on the line under the page header (56 px from the top). */}
-          <button
-            type="button"
-            onClick={toggle}
-            aria-label={collapsed ? props.labels.expandSidebar : props.labels.collapseSidebar}
-            aria-expanded={!collapsed}
-            className="absolute -right-3 top-[34px] z-10 flex size-6 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-[0_4px_14px_-4px_var(--glass-shadow-color)] transition-transform duration-[var(--dur-micro)] hover:scale-110 active:scale-95"
-          >
-            <ChevronLeftIcon className={cn("size-3.5 transition-transform duration-[var(--dur-layout)]", collapsed && "rotate-180")} />
-          </button>
-        </div>
-      </aside>
+    // The menu marks a clicked link's page at once; the page area shows a skeleton if it waits (navigation-pending.tsx).
+    <NavigationProvider>
+      <div className="flex min-h-dvh">
+        {/* Desktop: a floating panel (a widget) along the left; collapsed, a narrow rail of icons (widths in
+            appearance.css). The small round arrow on its edge folds and unfolds it. */}
+        <aside ref={asideRef} data-shell-sidebar className="shell-sidebar sticky top-0 hidden h-dvh shrink-0 md:block">
+          <div className="shell-panel-frame">
+            <LiquidGlass material="panel" reach={56} className="shell-panel flex h-full flex-col overflow-hidden rounded-[22px]">
+              <SidebarBody {...props} rail={collapsed} />
+            </LiquidGlass>
+            {collapsed ? null : <SidebarResizer label={props.labels.resizeSidebar} aside={asideRef} />}
+            {/* Centred on the line under the page header (56 px from the top). */}
+            <button
+              type="button"
+              onClick={toggle}
+              aria-label={collapsed ? props.labels.expandSidebar : props.labels.collapseSidebar}
+              aria-expanded={!collapsed}
+              className="absolute -right-3 top-[34px] z-10 flex size-6 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-[0_4px_14px_-4px_var(--glass-shadow-color)] transition-transform duration-[var(--dur-micro)] hover:scale-110 active:scale-95"
+            >
+              <ChevronLeftIcon className={cn("size-3.5 transition-transform duration-[var(--dur-layout)]", collapsed && "rotate-180")} />
+            </button>
+          </div>
+        </aside>
 
-      <div ref={columnRef} className="flex min-w-0 flex-1 flex-col">
-        <LiquidGlass material="panel" reach={14} className="shell-topbar sticky top-0 z-30 flex h-14 items-center gap-3 rounded-none border-b px-4 md:hidden">
-          <Sheet open={open} onOpenChange={setOpen}>
-            <SheetTrigger asChild>
-              <Button variant="ghost" size="icon-sm" aria-label={props.labels.openMenu}>
-                <MenuIcon />
-              </Button>
-            </SheetTrigger>
-            <SheetContent title={props.labels.navigation}>
-              {/* Close the mobile menu as soon as a link is followed. */}
-              <div className="contents" onClick={(e) => (e.target as HTMLElement).closest("a") && setOpen(false)}>
-                <SidebarBody {...props} rail={false} />
-              </div>
-            </SheetContent>
-          </Sheet>
-          <Logo />
-        </LiquidGlass>
-        <main className={cn("flex-1", props.spaceSwitch && "animate-space-in")}>
-          <NavigationPending>{props.children}</NavigationPending>
-        </main>
+        <div ref={columnRef} className="flex min-w-0 flex-1 flex-col">
+          <LiquidGlass material="panel" reach={14} className="shell-topbar sticky top-0 z-30 flex h-14 items-center gap-3 rounded-none border-b px-4 md:hidden">
+            <Sheet open={open} onOpenChange={setOpen}>
+              <SheetTrigger asChild>
+                <Button variant="ghost" size="icon-sm" aria-label={props.labels.openMenu}>
+                  <MenuIcon />
+                </Button>
+              </SheetTrigger>
+              <SheetContent title={props.labels.navigation}>
+                {/* Close the mobile menu as soon as a link is followed. */}
+                <div className="contents" onClick={(e) => (e.target as HTMLElement).closest("a") && setOpen(false)}>
+                  <SidebarBody {...props} rail={false} />
+                </div>
+              </SheetContent>
+            </Sheet>
+            <Logo />
+          </LiquidGlass>
+          <main className={cn("flex-1", props.spaceSwitch && "animate-space-in")}>
+            <NavigationPending>{props.children}</NavigationPending>
+          </main>
+        </div>
       </div>
-    </div>
+    </NavigationProvider>
   );
 }
 
@@ -209,7 +211,8 @@ function SidebarBody({
   spaceSwitch,
   rail,
 }: ShellProps & { rail: boolean }) {
-  const pathname = usePathname();
+  // The page shown, or the one a clicked link opens: the current row and the lens move at once.
+  const pathname = useShownPathname();
   const navRef = React.useRef<HTMLElement>(null);
   const lens = useSelectionLens(navRef, `${pathname}|${rail}`);
   return (
