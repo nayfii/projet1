@@ -52,8 +52,10 @@ anywhere). Transitive packages added with them: 102, all MIT, ISC, BSD-3-Clause 
 | `katex` | 0.18.11 (2026-10-01) | MIT | formulas in answers (15.1) | moved from 0.16.47 the same day for advisory GHSA-238p-pmpm-9mq7 (low: an existing prototype pollution could bypass `trust`). Mermaid keeps its own 0.16 copy for maths inside diagrams (lazy, rarely used); revisit when Mermaid moves to 0.18 |
 | `remark-math` | 6.0.0 (2023-09-19) | MIT | reads `$$…$$` in answers for KaTeX (15.1) | with `micromark-extension-math` 3.1.0 and `mdast-util-math` 3.0.0 (MIT) |
 | `highlight.js` | 11.12.0 (2026-08-12) | BSD-3-Clause | code highlighting in answers (15.1) | core and 25 languages only |
+| `diff` (jsdiff) | 9.0.0 (2026-04-13) | BSD-3-Clause | comparing two versions of an artifact (16.3): by word, line and table row | no dependency; loaded with the comparison view only (4.6 KB gzip with it), computed in idle time with jsdiff's own time limit |
+| `pptxgenjs` | 4.0.1 (2025-06-26) | MIT | PowerPoint downloads of presentations (16.4) | **on our server only** (dynamic import in `exports/server/render.ts`, `serverExternalPackages`; in no browser bundle). Brings `image-size` 1.2.1 (MIT) with `queue` 6.0.2 (MIT), and `https` 1.0.0 (ISC): an empty placeholder package (its tarball holds only `package.json`; Node's own `https` module is what pptxgenjs loads). `jszip` 3.10.2 (MIT OR GPL-3.0, used under MIT) was already installed |
 
-Quizzes and flashcards (15.2) added no library.
+Quizzes and flashcards (15.2) added no library. The chat editing the open artifact (16.2) added none.
 
 Missions 18 and 20 (2026-11-29) added **no package**: tool calls use the AI SDK already installed (`ai` 7.0.143:
 `tool`, `jsonSchema`, `stepCountIs`), input schemas zod's own `toJSONSchema`. The e2e of plugins in the chat needs

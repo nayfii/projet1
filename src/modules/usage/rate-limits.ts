@@ -31,6 +31,11 @@ export const RATE_LIMITS = {
    * answer), each write proposed, and each confirmation of a write.
    */
   plugin: { max: 60, windowSeconds: 60 },
+  /**
+   * Files our server builds from an answer or an artifact (PDF, Word, Excel, CSV, PowerPoint, HTML: CHAT_PARITY 16.4).
+   * No AI and no credits, but server time: a person downloading by hand never reaches it.
+   */
+  export: { max: 60, windowSeconds: 60 },
 } as const satisfies Record<string, { max: number; windowSeconds: number }>;
 
 export type RateBucket = keyof typeof RATE_LIMITS;

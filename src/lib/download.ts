@@ -36,7 +36,7 @@ export function useDownload() {
       }
       if (!response.ok) {
         const code = ((await response.json().catch(() => null)) as { error?: string } | null)?.error;
-        toast.error(code === "no_table" ? t("noTable") : t("failed"));
+        toast.error(code === "no_table" ? t("noTable") : code === "rate_limited" ? t("tooMany") : t("failed"));
         return false;
       }
       const blob = await response.blob();

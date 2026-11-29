@@ -4,6 +4,7 @@ import { readDiagram, type Diagram } from "./diagram";
 import { readFormula } from "./math";
 import { flashcardsAsMarkdown, quizAsMarkdown, readFlashcards, readQuiz, type Flashcards, type Quiz } from "./study";
 import { readResult, resultForModel, RESULT_LANGUAGE, type BlockResult } from "./result";
+import { PASSAGE_LANGUAGE, passageOfSelection, SELECTION_LANGUAGE } from "@/modules/artifacts/edit";
 
 /**
  * Answer blocks (docs/CHAT_PARITY.md CP-01): the fenced blocks of a message that Cendr reads as something other
@@ -41,6 +42,10 @@ export type BlockData = {
   flashcards: Flashcards;
   /** What a person did with an interactive block (a quiz's score…), posted as their message. */
   result: BlockResult;
+  /** A passage a person selected in an artifact to change (16.2), in their message (`artifacts/edit.ts`). */
+  selection: { passage: string };
+  /** The new passage a model wrote for that selection, put back into its artifact by our server (16.2). */
+  passage: { text: string };
 };
 export type BlockId = keyof BlockData;
 export type AnswerBlock = { [K in BlockId]: { id: K; lang: string; data: BlockData[K] } }[BlockId];
@@ -147,6 +152,20 @@ const ENTRIES: { [K in BlockId]: Entry<K> } = {
     whileWriting: "code",
     // Not expected in an answer (a person posts it); exported as what a model reads of it.
     exported: (result) => ({ as: "code", text: resultForModel(result) }),
+  },
+  selection: {
+    languages: [SELECTION_LANGUAGE],
+    // Lenient: the passage is what follows the header lines (Hide may have masked those in what a model reads).
+    read: (text) => ({ passage: passageOfSelection(text) }),
+    whileWriting: "code",
+    exported: ({ passage }) => ({ as: "code", text: passage }),
+  },
+  passage: {
+    languages: [PASSAGE_LANGUAGE],
+    read: (text) => ({ text }),
+    // A card that follows the text; once the answer is finished our server writes the artifact in full instead.
+    whileWriting: "draw",
+    exported: ({ text }) => ({ as: "code", text }),
   },
 };
 

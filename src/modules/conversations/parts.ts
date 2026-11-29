@@ -1,6 +1,7 @@
 import { readArtifact } from "@/modules/artifacts/parse";
 import { fencesIn } from "./blocks/fences";
 import { readBlock } from "./blocks/registry";
+import { MAY_HOLD_SELECTION, selectionForModel } from "@/modules/artifacts/edit";
 import { MAY_HOLD_RESULT, resultForModel } from "./blocks/result";
 import type { MessagePart, TimelineMessage } from "./types";
 
@@ -36,12 +37,17 @@ export function partsOf(content: string, extras: { attachments?: TimelineMessage
 
 /**
  * A person's message as the next model reads it, whichever model answers: each block result as one compact text
- * (`resultForModel`), everything else as written (an artifact in full, so the model can change it). Used by the
- * single context builder (`context.ts`).
+ * (`resultForModel`), a passage they selected in an artifact as one line and the passage delimited as data
+ * (`selectionForModel`, 16.2), everything else as written (an artifact in full, so the model can change it). Used by
+ * the single context builder (`context.ts`).
  */
 export function textForModel(content: string): string {
-  if (!MAY_HOLD_RESULT.test(content)) return content;
+  if (!MAY_HOLD_RESULT.test(content) && !MAY_HOLD_SELECTION.test(content)) return content;
   return partsOf(content)
-    .map((part) => (part.type === "result" ? resultForModel(part.result) : "raw" in part ? part.raw : ""))
+    .map((part) => {
+      if (part.type === "result") return resultForModel(part.result);
+      if (part.type === "block" && part.block.id === "selection") return selectionForModel(part.block.data.passage);
+      return "raw" in part ? part.raw : "";
+    })
     .join("");
 }

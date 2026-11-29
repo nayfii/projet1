@@ -202,6 +202,28 @@ test("a quiz and flashcards in an answer, answered and posted: nothing refused",
   expect(await refusals(page)).toEqual([]);
 });
 
+test("a document: a passage changed from the workspace, two versions compared (jsdiff on demand): nothing refused", async () => {
+  const before = await page.getByRole("main").locator("article").count();
+  await page.getByRole("textbox", { name: "Écrivez votre message…" }).fill("Une facture [[invoice]]");
+  await page.getByRole("button", { name: "Envoyer" }).click();
+  const panel = page.getByTestId("artifact-panel");
+  await expect(panel.getByTestId("artifact-page")).toContainText("Facture n° 2026-042", { timeout: 30_000 });
+  await panel.getByTestId("artifact-page").locator("p", { hasText: "Client :" }).evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+  });
+  await panel.getByTestId("edit-passage").click();
+  await panel.getByRole("textbox", { name: "Que faut-il changer dans ce passage ?" }).fill("Plus formel");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("main").locator("article")).toHaveCount(before + 2, { timeout: 30_000 });
+  await expect(panel.getByRole("combobox", { name: "Versions" })).toHaveValue("2", { timeout: 30_000 });
+  await panel.getByRole("button", { name: "Comparer" }).click();
+  await expect(panel.getByTestId("version-compare").locator("ins").first()).toBeVisible({ timeout: 10_000 });
+  expect(await refusals(page)).toEqual([]);
+});
+
 test("the workflow editor (canvas, copilot, test run): nothing refused", async () => {
   await page.goto("/workflows");
   await page.getByTestId("template-meeting_minutes").click();
