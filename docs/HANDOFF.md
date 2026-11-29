@@ -33,19 +33,20 @@ Do not reread the whole repository: docs/ARCHITECTURE.md maps it.
 - Done and pushed on `preview/audit-securite-perf-visuel` (CI green up to a03c18b; 3905394 running):
   - Missions 01–05, 06, 07 (part 2 2026-11-29: export my data, the company's export, delete my account, delete the company after a grace period; migration 20261129960001), 08, 09, 10, 11–13 (Consciousness 2.0), 18 and 20 (plugins in the chat, catalogue), 21, 27 (light mode), 28 pass 1 + follow-ups;
   - Cendr Meeting steps A and B (24–25; migration 20261129950001): speakers, report templates per kind, actions, follow-up e-mail, next meeting, comparison, the "meeting finished" workflow trigger;
-  - chat parity 14.1, 14.2, 15.1, 15.2 and all of 16 (16.1 sandboxed HTML apps; 16.2 the chat edits the open document or a passage; 16.3 restore, undo, compare; 16.4 PowerPoint, web page, present mode);
+  - chat parity 14.1, 14.2, 14.3 (the chat page split into header, composer, timeline and workspace: 94 components drawn per key instead of 249), 15.1, 15.2 and all of 16 (16.1 sandboxed HTML apps; 16.2 the chat edits the open document or a passage; 16.3 restore, undo, compare; 16.4 PowerPoint, web page, present mode);
   - memory rights checks in PL/pgSQL (14× faster), restricted memories never embedded at save time.
 - Tests on the 16.2–16.4 merge (eb04c40, same tree as the agent's): unit 938; integration 483 passed / 6 skipped and e2e 58 (the agent's run on an identical tree); typecheck, lint, build clean.
 - `pnpm-workspace.yaml` overrides `image-size` to 2.0.4: pptxgenjs declares 1.x (two high advisories) but never imports it; the CI audit fails on high advisories.
 - Agent work runs in git worktrees under `.claude/worktrees/` (ignored by git). Check each new worktree's base commit: they have been created at an old commit; reset to the branch head before work starts. Merge each branch with `--no-ff` after its checks, then run the checks on the merged tree.
 - In progress (agents, in worktrees):
-  - Chat parity 14.3: split `chat-view.tsx` (2,348 lines), no behaviour change (port 3700).
+  - Chat parity 15.3: forms, calculators, timelines, comparators (port 3700).
   - Mission 26: the home page (Today, needs your attention, continue working, briefing from real sources only) (port 3900).
+
+- Known e2e interference between parallel runs: `e2e/global-setup.ts` deletes the two-step factor of our shared team account `platform@demo.local`, so two agents running e2e at once can break each other's console specs. Agents use a copy of the setup without that reset. Fix in Mission 29 (one team account per run).
 
 ## Next exact action
 1. Merge each agent branch when it reports. Run typecheck, lint, unit, integration, build and full e2e. Push, then watch CI.
 2. Then:
-   - 15.3 (after 14.3: forms, calculators, timelines, comparators);
    - 17 (deep research, reading aloud, scheduled tasks from the chat; code execution waits for the founder's choice).
 3. Remaining, in plan order:
    - 19 is blocked by the OAuth apps;
