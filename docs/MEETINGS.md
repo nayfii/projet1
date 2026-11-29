@@ -184,7 +184,8 @@ about a minute: the same voice may get another number in the next part. Nothing 
 parts — **no voice biometrics, ever** (OpenAI's `known_speaker_references`, voice samples of known speakers, are
 deliberately not used). The page says so ("Aucune empreinte vocale…") and asks people to check and name speakers.
 The report's model reads each line as `[12:04] Personne 1: …` and is told to use a name as an owner only when the
-transcript makes it clear. Real separation is **not verified** (no OpenAI credit). OpenAI lists both
+transcript makes it clear; in the chat ("Poser une question"), each passage comes with its speaker too, so "who
+said…?" can be answered from the transcript. Real separation is **not verified** (no OpenAI credit). OpenAI lists both
 `gpt-4o-transcribe` and `gpt-4o-transcribe-diarize` for retirement on 2027-02-26; the replacement it recommends
 documents no speaker separation yet (docs/DEPENDENCIES_AND_BLOCKERS.md). Other services that separate speakers, with
 an EU processing option to check: Speechmatics, Deepgram (EU endpoint), Gladia, AssemblyAI (EU endpoint) — each a new
@@ -291,6 +292,7 @@ given to the AI only when every participant may read it).
   SQL); outputs closed when access goes, deleted with a meeting; "Envoyer" offers the person's own mailbox only,
   stores the card on the meeting, sends nothing before confirmation, then once; the workflow trigger starts the
   creator's workflow once, with the report only; the view audit once, colleagues only.
+- `tests/integration/meetings.test.ts` (+1, 15): a meeting's passages reach the chat with their speaker.
 - `tests/unit/meetings-intelligence.test.ts` (14): speaker labels and passages, WebVTT voices, simulated separation,
   one template per kind (interview never scores), templates' order, follow-up / brief / comparison material,
   instructions and parsing, recipients, which capabilities a meeting may use, the trigger node and its input.

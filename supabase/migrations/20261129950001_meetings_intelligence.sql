@@ -20,7 +20,7 @@
 --
 -- Rights stay those of step A (`private.can_read_meeting`): the creator, colleagues it was shared with,
 -- and the linked client's or project's people. Our team (platform admin) has no policy here either.
--- Additive only: new columns, tables and functions; two checks widened, one policy and four functions
+-- Additive only: new columns, tables and functions; one check widened, one policy and three functions
 -- replaced in this file; two columns of `chat_plugin_actions` may now be empty (a card on a meeting).
 
 -- ─── 1. Speakers ──────────────────────────────────────────────────────────────
