@@ -489,3 +489,54 @@ describe("callModel: a credit budget (Mission 10)", () => {
     expect(result).toMatchObject({ status: "ok", budgetCapped: false });
   });
 });
+
+// ─── Mission 18: tools our server runs (connected apps) ──────────────────────
+
+describe("callModel: our tools (Mission 18)", () => {
+  const gpt = model("gpt", "openai");
+  const company: CompanyModels = {
+    catalog: [claude, gpt],
+    allowed: [claude, gpt],
+    autoEnabled: true,
+    defaultModelId: null,
+    configured: new Set(["anthropic", "openai"]),
+    fallbackEnabled: true,
+    health: new Map(),
+  };
+  const route = { text: "Résume mes e-mails", imageCount: 0, attachmentChars: 0, historyTokens: 0 };
+  const fallback = { next: (failed: Parameters<typeof resolveFallback>[3]) => resolveFallback("auto", company, route, failed, []) };
+  const tools = { definitions: [{ name: "use_app", description: "d", parameters: { type: "object" } }], maxSteps: 3, run: async () => "<data>…</data>" };
+
+  it("hands the tools to the provider and passes its calls on, counted in the result and the log line", async () => {
+    state.provider = async function* (request) {
+      expect(request.tools?.definitions.map((d) => d.name)).toEqual(["use_app"]);
+      yield { type: "tool_call", id: "c1", name: "use_app", input: { capability: "gmail.search" } };
+      yield { type: "tool_result", id: "c1", name: "use_app" };
+      yield* writes(["Voici ", "vos ", "e-mails."])(request, new AbortController().signal);
+    };
+    const call = callModel({ ...base, stream: true, tools });
+    const events: unknown[] = [];
+    let step = await call.next();
+    while (!step.done) {
+      events.push(step.value);
+      step = await call.next();
+    }
+    expect(events.slice(0, 2)).toEqual([
+      { type: "tool_call", id: "c1", name: "use_app", input: { capability: "gmail.search" } },
+      { type: "tool_result", id: "c1", name: "use_app" },
+    ]);
+    expect(step.value).toMatchObject({ status: "ok", toolCalls: 1, text: "Voici vos e-mails." });
+    expect(state.logs.at(-1)!.fields).toMatchObject({ tool_calls: 1 });
+    expect(JSON.stringify(state.logs)).not.toContain("gmail.search");
+  });
+
+  it("never fails over once a tool ran (another model would read or propose again)", async () => {
+    state.provider = async function* () {
+      yield { type: "tool_call", id: "c1", name: "use_app", input: {} } as ChatEvent;
+      yield { type: "tool_result", id: "c1", name: "use_app" } as ChatEvent;
+      yield { type: "error", error: { code: "unavailable", retryable: true } } as ChatEvent;
+    };
+    expect(await callModel({ ...base, tools, fallback })).toMatchObject({ status: "error", attempts: 1, toolCalls: 1, fallbackFrom: null });
+    expect(state.calls).toBe(1);
+  });
+});
