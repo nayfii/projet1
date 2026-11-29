@@ -1,3 +1,6 @@
+import { sensitivityOf } from "@/modules/integrations/capabilities";
+import type { Sensitivity } from "@/modules/integrations/providers";
+
 /**
  * The workflow node catalogue (CLAUDE.md §12): what each node does, its settings, its exits, and what it
  * needs. Shared by the editor (library, settings, validation), the copilot (what it may add) and the
@@ -22,8 +25,8 @@ export type FieldDef = {
   max?: number;
 };
 
-/** What turning a workflow on may do without asking again (shown before Play). */
-export type Sensitivity = "external_message" | "publish" | "modify";
+/** What turning a workflow on may do without asking again (shown before Play): its capabilities' (one registry). */
+export type { Sensitivity };
 
 export type NodeDef = {
   type: string;
@@ -34,6 +37,12 @@ export type NodeDef = {
   handles: readonly string[];
   /** Capability per connected app (gmail → gmail.send…), for nodes that act through a connection. */
   capabilities?: Record<string, string>;
+  /** Cendr's own capability a node uses without a connection (memory, another workflow). */
+  capability?: string;
+  /**
+   * What the node may do outside when on: never written here, read from its capabilities' descriptors
+   * (`integrations/capabilities.ts`), so workflows and the chat follow the same rule.
+   */
   sensitivity?: Sensitivity;
   /**
    * Has an error policy (`on_error`): stop the run (default), continue, or follow an extra "error" exit.
@@ -79,7 +88,7 @@ export const NODES: NodeDef[] = [
   { type: "ai.classify", category: "ai", status: "available", handles: OUT, canContinue: true, fields: [{ key: "input", kind: "textarea", required: true, template: true }, { key: "labels", kind: "list", required: true }, { key: "model", kind: "model" }] },
   { type: "ai.extract", category: "ai", status: "available", handles: OUT, canContinue: true, fields: [{ key: "input", kind: "textarea", required: true, template: true }, { key: "fields", kind: "list", required: true }, { key: "model", kind: "model" }] },
   { type: "ai.decide", category: "ai", status: "available", handles: BRANCH, fields: [{ key: "question", kind: "text", required: true, template: true }, { key: "input", kind: "textarea", template: true }, { key: "model", kind: "model" }] },
-  { type: "ai.memory", category: "ai", status: "available", handles: OUT, canContinue: true, fields: [{ key: "query", kind: "text", required: true, template: true }, { key: "limit", kind: "number", min: 1, max: 10 }] },
+  { type: "ai.memory", category: "ai", status: "available", handles: OUT, canContinue: true, capability: "cendr.memory_search", fields: [{ key: "query", kind: "text", required: true, template: true }, { key: "limit", kind: "number", min: 1, max: 10 }] },
 
   // ─── Connected apps (read) ───
   { type: "app.search_email", category: "apps", status: "available", handles: OUT, canContinue: true, fields: [{ key: "connection", kind: "connection", required: true, apps: MAIL_APPS }, { key: "query", kind: "text", template: true }, { key: "limit", kind: "number", min: 1, max: 25 }], capabilities: { gmail: "gmail.search", outlook: "outlook.search" } },
@@ -102,16 +111,22 @@ export const NODES: NodeDef[] = [
 
   // ─── Actions ───
   { type: "action.email_draft", category: "action", status: "available", handles: OUT, canContinue: true, fields: [{ key: "connection", kind: "connection", required: true, apps: MAIL_APPS }, { key: "to", kind: "text", required: true, template: true }, { key: "subject", kind: "text", required: true, template: true }, { key: "body", kind: "textarea", required: true, template: true }], capabilities: { gmail: "gmail.draft", outlook: "outlook.draft" } },
-  { type: "action.email_send", category: "action", status: "available", handles: OUT, canContinue: true, sensitivity: "external_message", fields: [{ key: "connection", kind: "connection", required: true, apps: MAIL_APPS }, { key: "to", kind: "text", required: true, template: true }, { key: "subject", kind: "text", required: true, template: true }, { key: "body", kind: "textarea", required: true, template: true }], capabilities: { gmail: "gmail.send", outlook: "outlook.send" } },
-  { type: "action.slack_post", category: "action", status: "available", handles: OUT, canContinue: true, sensitivity: "publish", fields: [{ key: "connection", kind: "connection", required: true, apps: ["slack"] }, { key: "channel", kind: "text", required: true }, { key: "text", kind: "textarea", required: true, template: true }], capabilities: { slack: "slack.post" } },
-  { type: "action.teams_post", category: "action", status: "available", handles: OUT, canContinue: true, sensitivity: "publish", fields: [{ key: "connection", kind: "connection", required: true, apps: ["teams"] }, { key: "team", kind: "text", required: true }, { key: "channel", kind: "text", required: true }, { key: "text", kind: "textarea", required: true, template: true }], capabilities: { teams: "teams.post" } },
-  { type: "action.notion_page", category: "action", status: "available", handles: OUT, canContinue: true, sensitivity: "modify", fields: [{ key: "connection", kind: "connection", required: true, apps: ["notion"] }, { key: "parent", kind: "text", required: true }, { key: "title", kind: "text", required: true, template: true }, { key: "text", kind: "textarea", template: true }], capabilities: { notion: "notion.create_page" } },
-  { type: "action.calendar_event", category: "action", status: "available", handles: OUT, canContinue: true, sensitivity: "external_message", fields: [{ key: "connection", kind: "connection", required: true, apps: CALENDAR_APPS }, { key: "title", kind: "text", required: true, template: true }, { key: "start", kind: "text", required: true, template: true }, { key: "duration", kind: "number", min: 5, max: 1440 }, { key: "attendees", kind: "text", template: true }], capabilities: { calendar: "calendar.create_event", outlook_calendar: "outlook_calendar.create_event" } },
+  { type: "action.email_send", category: "action", status: "available", handles: OUT, canContinue: true, fields: [{ key: "connection", kind: "connection", required: true, apps: MAIL_APPS }, { key: "to", kind: "text", required: true, template: true }, { key: "subject", kind: "text", required: true, template: true }, { key: "body", kind: "textarea", required: true, template: true }], capabilities: { gmail: "gmail.send", outlook: "outlook.send" } },
+  { type: "action.slack_post", category: "action", status: "available", handles: OUT, canContinue: true, fields: [{ key: "connection", kind: "connection", required: true, apps: ["slack"] }, { key: "channel", kind: "text", required: true }, { key: "text", kind: "textarea", required: true, template: true }], capabilities: { slack: "slack.post" } },
+  { type: "action.teams_post", category: "action", status: "available", handles: OUT, canContinue: true, fields: [{ key: "connection", kind: "connection", required: true, apps: ["teams"] }, { key: "team", kind: "text", required: true }, { key: "channel", kind: "text", required: true }, { key: "text", kind: "textarea", required: true, template: true }], capabilities: { teams: "teams.post" } },
+  { type: "action.notion_page", category: "action", status: "available", handles: OUT, canContinue: true, fields: [{ key: "connection", kind: "connection", required: true, apps: ["notion"] }, { key: "parent", kind: "text", required: true }, { key: "title", kind: "text", required: true, template: true }, { key: "text", kind: "textarea", template: true }], capabilities: { notion: "notion.create_page" } },
+  { type: "action.calendar_event", category: "action", status: "available", handles: OUT, canContinue: true, fields: [{ key: "connection", kind: "connection", required: true, apps: CALENDAR_APPS }, { key: "title", kind: "text", required: true, template: true }, { key: "start", kind: "text", required: true, template: true }, { key: "duration", kind: "number", min: 5, max: 1440 }, { key: "attendees", kind: "text", template: true }], capabilities: { calendar: "calendar.create_event", outlook_calendar: "outlook_calendar.create_event" } },
   { type: "action.canva_design", category: "action", status: "available", handles: OUT, canContinue: true, fields: [{ key: "connection", kind: "connection", required: true, apps: ["canva"] }, { key: "title", kind: "text", required: true, template: true }, { key: "kind", kind: "select", options: ["presentation", "doc", "whiteboard"] }], capabilities: { canva: "canva.create" } },
-  { type: "action.memory_entry", category: "action", status: "available", handles: OUT, canContinue: true, sensitivity: "modify", fields: [{ key: "space", kind: "space", required: true }, { key: "title", kind: "text", required: true, template: true }, { key: "content", kind: "textarea", required: true, template: true }] },
-  { type: "action.run_workflow", category: "action", status: "available", handles: OUT, fields: [{ key: "workflow", kind: "workflow", required: true }, { key: "input", kind: "textarea", template: true }] },
+  { type: "action.memory_entry", category: "action", status: "available", handles: OUT, canContinue: true, capability: "cendr.memory_write", fields: [{ key: "space", kind: "space", required: true }, { key: "title", kind: "text", required: true, template: true }, { key: "content", kind: "textarea", required: true, template: true }] },
+  { type: "action.run_workflow", category: "action", status: "available", handles: OUT, capability: "cendr.run_workflow", fields: [{ key: "workflow", kind: "workflow", required: true }, { key: "input", kind: "textarea", template: true }] },
   { type: "action.crm_update", category: "action", status: "soon", handles: OUT, fields: [] },
 ];
+
+// A node's sensitivity is its capabilities' (the one tool registry): never written by hand above.
+for (const node of NODES) {
+  const sensitivity = sensitivityOf([...Object.values(node.capabilities ?? {}), ...(node.capability ? [node.capability] : [])]);
+  if (sensitivity) node.sensitivity = sensitivity;
+}
 
 export const NODE_BY_TYPE = new Map(NODES.map((n) => [n.type, n]));
 export const CATEGORIES: NodeCategory[] = ["trigger", "ai", "apps", "logic", "action"];

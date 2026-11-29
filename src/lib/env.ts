@@ -53,6 +53,26 @@ export function fakeProviderEnabled(): boolean {
 }
 
 /**
+ * Automated tests only: the simulated Plugins provider ("Applis de test", `integrations/server/simulated.ts`)
+ * that the end-to-end tests can connect, like AI_FAKE_PROVIDER for models. It needs the whole app in test
+ * mode (AI_FAKE_PROVIDER: every answer labelled [TEST]), never runs on Vercel, and only with a local or
+ * reserved test address (localhost, 127.0.0.1, *.test): it cannot be switched on for real customers.
+ */
+export function simulatedIntegrationsEnabled(): boolean {
+  if (!fakeProviderEnabled()) return false;
+  if (process.env.VERCEL || process.env.VERCEL_ENV) return false;
+  // Read by name at run time (a literal `process.env.NEXT_PUBLIC_…` could be inlined at build).
+  const key = "NEXT_PUBLIC_APP_URL";
+  let host: string;
+  try {
+    host = new URL(process.env[key] || "http://localhost:3000").hostname;
+  } catch {
+    return false;
+  }
+  return host === "localhost" || host === "127.0.0.1" || host.endsWith(".test");
+}
+
+/**
  * Automated speed tests only (with AI_FAKE_PROVIDER): how long the simulated transcription model and
  * the simulated cleanup take, so the dictation pipeline can be measured with a realistic wait.
  */

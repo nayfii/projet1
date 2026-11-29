@@ -2,6 +2,7 @@ import "server-only";
 import { oauthClient as envClient } from "@/lib/env";
 import { isProviderId, PROVIDERS, type ProviderId } from "../providers";
 import type { OAuthClient } from "./oauth";
+import { simulatedClient } from "./simulated";
 import { readProviderAppClients } from "./store";
 
 /**
@@ -25,7 +26,14 @@ export async function oauthClients(): Promise<Map<ProviderId, ResolvedClient | n
   const saved = await readProviderAppClients().catch(() => []);
   const byProvider = new Map(saved.filter((s) => isProviderId(s.provider)).map((s) => [s.provider as ProviderId, s]));
   return new Map(
-    Object.values(PROVIDERS).map((p) => [p.id, p.oauth ? pickClient(byProvider.get(p.id), envClient(p.env)) : null] as const),
+    Object.values(PROVIDERS).map((p) => {
+      // The simulated provider of the automated tests has its own client, and only in test mode.
+      if (p.status === "test") {
+        const sim = simulatedClient();
+        return [p.id, sim ? { ...sim, source: "env" as const } : null] as const;
+      }
+      return [p.id, p.oauth && p.status === "available" ? pickClient(byProvider.get(p.id), envClient(p.env)) : null] as const;
+    }),
   );
 }
 

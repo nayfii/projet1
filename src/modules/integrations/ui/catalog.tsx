@@ -27,7 +27,8 @@ import { useActionTransition } from "@/lib/action-client";
 export function IntegrationsCatalog({ availability, connections, canGovern }: { availability: ProviderAvailability[]; connections: ConnectionView[]; canGovern: boolean }) {
   return (
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" data-testid="integrations-catalog">
-      {PROVIDER_LIST.map((provider) => (
+      {/* The simulated provider of the automated tests is listed only where our server says it exists (test mode). */}
+      {PROVIDER_LIST.filter((p) => p.status !== "test" || availability.find((a) => a.id === p.id)?.reason !== "soon").map((provider) => (
         <PluginCard
           key={provider.id}
           provider={provider}

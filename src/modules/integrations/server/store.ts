@@ -151,8 +151,102 @@ export async function setDisabledProviders(companyId: string, userId: string, di
 }
 
 /** Company activity log: who connected, used or revoked what (ids and names only, never content). */
-export async function logIntegration(companyId: string, actorId: string, action: "integration.connected" | "integration.revoked" | "integration.used" | "integration.failed" | "integration.settings", connectionId: string | null, metadata: Record<string, string | string[] | number | boolean | null>) {
+export async function logIntegration(
+  companyId: string,
+  actorId: string,
+  action: "integration.connected" | "integration.revoked" | "integration.used" | "integration.failed" | "integration.settings" | "integration.proposed" | "integration.cancelled",
+  connectionId: string | null,
+  metadata: Record<string, string | string[] | number | boolean | null>,
+) {
   await createAdminClient().from("audit_log").insert({ scope: "company", company_id: companyId, actor_id: actorId, action, target_type: "integration", target_id: connectionId, metadata });
+}
+
+// ─── Writes proposed in the chat (Mission 18): the person confirms each one ───────────────────────
+
+export type PluginActionRow = {
+  id: string;
+  company_id: string;
+  conversation_id: string;
+  message_id: string;
+  requester_id: string;
+  connection_id: string;
+  provider: string;
+  capability: string;
+  input: Record<string, unknown>;
+  spans: Record<string, { start: number; end: number; category: string }[]>;
+  status: "pending" | "running" | "done" | "failed" | "cancelled" | "expired";
+  result: { id?: string | null; link?: string | null } | null;
+  error: string | null;
+  expires_at: string;
+  created_at: string;
+};
+
+const ACTION_COLUMNS = "id, company_id, conversation_id, message_id, requester_id, connection_id, provider, capability, input, spans, status, result, error, expires_at, created_at";
+
+/** A write the AI proposed: stored, never run (the person confirms it on its card). */
+export async function insertPluginAction(row: {
+  companyId: string;
+  conversationId: string;
+  messageId: string;
+  requesterId: string;
+  connectionId: string;
+  provider: string;
+  capability: string;
+  input: Record<string, unknown>;
+  spans: PluginActionRow["spans"];
+}): Promise<PluginActionRow> {
+  const { data, error } = await createAdminClient()
+    .from("chat_plugin_actions")
+    .insert({
+      company_id: row.companyId,
+      conversation_id: row.conversationId,
+      message_id: row.messageId,
+      requester_id: row.requesterId,
+      connection_id: row.connectionId,
+      provider: row.provider,
+      capability: row.capability,
+      input: row.input as never,
+      spans: row.spans as never,
+    })
+    .select(ACTION_COLUMNS)
+    .single();
+  if (error || !data) throw error ?? new Error("insert failed");
+  return data as unknown as PluginActionRow;
+}
+
+/**
+ * Takes a pending write for its requester, once: only while pending and not expired (two clicks, two tabs:
+ * one wins). The caller has already read it with the person's own session (RLS: theirs, conversation open).
+ */
+export async function claimPluginAction(id: string, requesterId: string): Promise<PluginActionRow | null> {
+  const { data } = await createAdminClient()
+    .from("chat_plugin_actions")
+    .update({ status: "running", decided_at: new Date().toISOString() })
+    .eq("id", id)
+    .eq("requester_id", requesterId)
+    .eq("status", "pending")
+    .gt("expires_at", new Date().toISOString())
+    .select(ACTION_COLUMNS)
+    .maybeSingle();
+  return (data as unknown as PluginActionRow | null) ?? null;
+}
+
+export async function finishPluginAction(id: string, outcome: { status: "done" | "failed" | "cancelled" | "expired"; result?: { id?: string | null; link?: string | null } | null; error?: string | null }) {
+  const update: Record<string, unknown> = { status: outcome.status, result: outcome.result ?? null, error: outcome.error ?? null };
+  if (outcome.status === "cancelled" || outcome.status === "expired") update.decided_at = new Date().toISOString();
+  await createAdminClient().from("chat_plugin_actions").update(update as never).eq("id", id);
+}
+
+/** Cancels a pending write of its requester (once). False when it was no longer pending. */
+export async function cancelPluginAction(id: string, requesterId: string): Promise<boolean> {
+  const { data } = await createAdminClient()
+    .from("chat_plugin_actions")
+    .update({ status: "cancelled", decided_at: new Date().toISOString() })
+    .eq("id", id)
+    .eq("requester_id", requesterId)
+    .eq("status", "pending")
+    .select("id");
+  return (data ?? []).length > 0;
 }
 
 /** Providers the company switched off (not sensitive: read with our server's rights, also for workflows). */

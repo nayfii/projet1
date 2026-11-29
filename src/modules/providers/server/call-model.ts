@@ -10,7 +10,7 @@ import { normalizeProviderError } from "../errors";
 import { isOutage } from "../health";
 import type { RouterInput, RoutingDecision } from "../router";
 import { estimateTokens } from "../tokens";
-import type { ChatMessage, ChatUsage, ProviderError, ProviderId } from "../types";
+import type { ChatMessage, ChatTools, ChatUsage, ProviderError, ProviderId } from "../types";
 import { circuitOpen, recordCallOutcome } from "./health";
 import { defaultChoice, resolveFallback, resolveModelAvoiding, type CompanyModels, type FailedAttempt } from "./models";
 import { getProvider } from "./registry";
@@ -142,6 +142,11 @@ type CallBase = {
   maxOutputTokens: number;
   /** The provider's own web search tool (each search is charged at our team's rate). */
   webSearch?: boolean;
+  /**
+   * Tools our server runs during the answer (the connected apps, Mission 18). Their results reach the model
+   * as more input, charged like any other through the provider's counts for all the steps.
+   */
+  tools?: ChatTools;
   /** Who is charged, for what (one usage row). */
   charge: ModelCallCharge;
   /** The caller's own stop (the Stop button): the call ends as "aborted". */
@@ -174,6 +179,9 @@ export type ModelCallEvent =
   | { type: "text"; delta: string }
   | { type: "web_search" }
   | { type: "web_source"; url: string; title: string | null }
+  /** The model asked one of our tools; `tool_result` once our server answered it. */
+  | { type: "tool_call"; id: string; name: string }
+  | { type: "tool_result"; id: string; name: string }
   /** `from` had an outage before writing anything: `to` answers instead (its routing when Auto chose it). */
   | { type: "fallback"; from: CatalogModel; to: CatalogModel; code: string; routing: RoutingDecision | null };
 
@@ -209,6 +217,8 @@ export type ModelCallResult = {
   attempts: number;
   /** The answer's length was capped by the budget (an answer stopped at "length" ran out of it). */
   budgetCapped: boolean;
+  /** Calls the model made to our tools (`tools`). */
+  toolCalls: number;
 };
 
 const ZERO: ChatUsage = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 };
@@ -276,6 +286,8 @@ async function* run(spec: ModelCallSpec): AsyncGenerator<ModelCallEvent, ModelCa
     const canSwitch =
       outcome.status === "error" &&
       outcome.text === "" &&
+      // A tool already ran (an app was read, a write proposed): another model would do it again.
+      outcome.toolCalls === 0 &&
       !outcome.timedOut &&
       isOutage(code) &&
       !spec.signal?.aborted &&
@@ -333,6 +345,7 @@ async function* attempt(
   let error: ProviderError | null = null;
   let finishReason: string | null = null;
   let searches = 0;
+  let toolCalls = 0;
   let firstTokenMs: number | null = null;
   let streamMs = 0;
   let finished = false;
@@ -346,6 +359,7 @@ async function* attempt(
         maxOutputTokens,
         webSearch: spec.webSearch,
         ...(spec.cacheSystem ? { cacheSystem: true } : {}),
+        ...(spec.tools ? { tools: spec.tools } : {}),
       },
       controller.signal,
     );
@@ -362,6 +376,10 @@ async function* attempt(
           searches += 1;
           yield { type: "web_search" };
         } else if (event.type === "web_source") yield { type: "web_source", url: event.url, title: event.title };
+        else if (event.type === "tool_call") {
+          toolCalls += 1;
+          yield { type: "tool_call", id: event.id, name: event.name };
+        } else if (event.type === "tool_result") yield { type: "tool_result", id: event.id, name: event.name };
         else if (event.type === "error") error = event.error;
       }
     } catch (thrown) {
@@ -376,9 +394,9 @@ async function* attempt(
     // The caller stopped reading (it left early): the request is aborted, and still charged.
     if (!finished) controller.abort();
     if (timedOut && !error) error = { code: "unavailable", retryable: true };
-    const settled = await settle({ spec, model, routing: a.routing, autoRouted: a.autoRouted, text, usage, error, timedOut, searches, firstTokenMs, streamMs, startedAt: a.startedAt, aborted: controller.signal.aborted && !error });
+    const settled = await settle({ spec, model, routing: a.routing, autoRouted: a.autoRouted, text, usage, error, timedOut, searches, toolCalls, firstTokenMs, streamMs, startedAt: a.startedAt, aborted: controller.signal.aborted && !error });
     spec.budget?.charge(settled.credits);
-    result = { ...settled, finishReason, budgetCapped };
+    result = { ...settled, finishReason, budgetCapped, toolCalls };
   }
   return result;
 }
@@ -403,10 +421,11 @@ async function settle(c: {
   timedOut: boolean;
   aborted: boolean;
   searches: number;
+  toolCalls: number;
   firstTokenMs: number | null;
   streamMs: number;
   startedAt: number;
-}): Promise<Omit<ModelCallResult, "finishReason" | "fallbackFrom" | "attempts" | "budgetCapped">> {
+}): Promise<Omit<ModelCallResult, "finishReason" | "fallbackFrom" | "attempts" | "budgetCapped" | "toolCalls">> {
   const { spec, model, error, aborted } = c;
   const status = error ? "error" : aborted ? "aborted" : "ok";
   const estimated = !c.usage && Boolean(spec.estimate) && (spec.estimate!.when === "always" || aborted || c.text.length > 0);
@@ -469,6 +488,7 @@ async function settle(c: {
     cached_tokens: counted.cachedInputTokens,
     cache_write_tokens: c.usage?.cacheWriteInputTokens ?? null,
     searches: c.searches,
+    tool_calls: c.toolCalls,
   });
   return {
     status,
@@ -495,6 +515,7 @@ function refused(refusal: Extract<ModelGate, { ok: false }>): ModelCallResult {
     fallbackFrom: null,
     attempts: 0,
     budgetCapped: false,
+    toolCalls: 0,
     status: "refused",
     refusal,
     model: null,

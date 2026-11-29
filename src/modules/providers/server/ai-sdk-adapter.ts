@@ -1,7 +1,7 @@
 import "server-only";
-import { streamText, type LanguageModel, type ModelMessage, type SystemModelMessage, type ToolSet } from "ai";
+import { jsonSchema, stepCountIs, streamText, tool, type JSONSchema7, type LanguageModel, type ModelMessage, type SystemModelMessage, type ToolSet } from "ai";
 import { normalizeProviderError } from "../errors";
-import type { ChatEvent, ChatMessage, ChatProvider, ChatRequest, ProviderId } from "../types";
+import type { ChatEvent, ChatMessage, ChatProvider, ChatRequest, ChatTools, ProviderId } from "../types";
 
 type ProviderOptions = Parameters<typeof streamText>[0]["providerOptions"];
 
@@ -34,6 +34,10 @@ export function createAiSdkProvider(options: {
       }
       let failed = false;
       try {
+        const tools: ToolSet = {
+          ...(request.webSearch && options.webSearchTools ? options.webSearchTools(apiKey) : {}),
+          ...(request.tools ? ourTools(request.tools, signal) : {}),
+        };
         const result = streamText({
           model: options.model(request.apiModelId, apiKey),
           instructions: options.cacheMark && request.cacheSystem ? markedSystem(request.system, options.cacheMark) : request.system,
@@ -42,7 +46,9 @@ export function createAiSdkProvider(options: {
           abortSignal: signal,
           maxRetries: 1,
           providerOptions: options.providerOptions,
-          tools: request.webSearch && options.webSearchTools ? options.webSearchTools(apiKey) : undefined,
+          tools: Object.keys(tools).length > 0 ? tools : undefined,
+          // Our tools need a step after their results (the answer); without them, one step as before.
+          ...(request.tools ? { stopWhen: stepCountIs(Math.max(1, request.tools.maxSteps)) } : {}),
           // The SDK's default handler logs the full error, which can include the prompt. Never log it.
           onError: () => {},
         });
@@ -51,6 +57,10 @@ export function createAiSdkProvider(options: {
             if (part.text) yield { type: "text", delta: part.text };
           } else if (part.type === "tool-call" && part.providerExecuted) {
             yield { type: "web_search" };
+          } else if (part.type === "tool-call") {
+            yield { type: "tool_call", id: part.toolCallId, name: part.toolName };
+          } else if ((part.type === "tool-result" || part.type === "tool-error") && !part.providerExecuted) {
+            yield { type: "tool_result", id: part.toolCallId, name: part.toolName };
           } else if (part.type === "source" && part.sourceType === "url") {
             yield { type: "web_source", url: part.url, title: part.title ?? null };
           } else if (part.type === "finish") {
@@ -88,6 +98,23 @@ export function createAiSdkProvider(options: {
       }
     },
   };
+}
+
+/**
+ * Our tools for the SDK: their definitions, and `execute` handing each call to our server's `run` (which
+ * never throws). The SDK sends the result back to the model and asks it again, up to `maxSteps`.
+ */
+function ourTools(tools: ChatTools, signal: AbortSignal): ToolSet {
+  return Object.fromEntries(
+    tools.definitions.map((d) => [
+      d.name,
+      tool({
+        description: d.description,
+        inputSchema: jsonSchema(d.parameters as JSONSchema7),
+        execute: async (input: unknown, { toolCallId, abortSignal }) => tools.run({ id: toolCallId, name: d.name, input }, abortSignal ?? signal),
+      }),
+    ]),
+  );
 }
 
 function markedSystem(system: string, mark: NonNullable<ProviderOptions>): SystemModelMessage {

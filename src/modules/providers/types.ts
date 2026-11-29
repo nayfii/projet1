@@ -22,6 +22,23 @@ export type ChatMessage = {
   cacheMark?: boolean;
 };
 
+/**
+ * A tool our platform offers a model and runs itself, on our server (Mission 18: the person's connected
+ * apps). The model only asks; `run` decides, checks the rights, calls the app and returns what the model
+ * reads back — already masked by Hide and delimited as data. A write is never run here: it becomes a card
+ * the person confirms. The same definition every turn (the list of what is relevant goes with the
+ * person's message), so providers' prompt caches keep working.
+ */
+export type ChatTool = { name: string; description: string; /** JSON Schema of the input. */ parameters: Record<string, unknown> };
+export type ChatToolCall = { id: string; name: string; input: unknown };
+export type ChatTools = {
+  definitions: ChatTool[];
+  /** Never throws: a refusal or a failure is a text the model reads. */
+  run: (call: ChatToolCall, signal: AbortSignal) => Promise<string>;
+  /** Model steps at most for one answer (each round of tool calls is one more step). */
+  maxSteps: number;
+};
+
 export type ChatRequest = {
   /** Model name sent to the provider API (ai_models.api_model_id). */
   apiModelId: string;
@@ -32,6 +49,8 @@ export type ChatRequest = {
   webSearch?: boolean;
   /** `system` is the same from one turn to the next (no per-turn context in it): marked for explicit caches. */
   cacheSystem?: boolean;
+  /** Tools our server runs (the connected apps), offered with the provider's own web search when both apply. */
+  tools?: ChatTools;
 };
 
 /** Token counts returned by the provider. */
@@ -84,6 +103,9 @@ export type ChatEvent =
   | { type: "web_search" }
   /** A web page the answer relies on. */
   | { type: "web_source"; url: string; title: string | null }
+  /** The model asked one of our tools (`ChatRequest.tools`); `tool_result` when our server answered it. */
+  | { type: "tool_call"; id: string; name: string }
+  | { type: "tool_result"; id: string; name: string }
   | { type: "error"; error: ProviderError };
 
 export interface ChatProvider {

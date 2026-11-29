@@ -3725,6 +3725,46 @@
         "body": "CRM: contacts, companies, deals.",
         "tagline": "CRM: contacts, companies and deals.",
         "limits": "Planned after V1.1: the plugins layer is ready for it."
+      },
+      "pipedrive": {
+        "body": "CRM: people, organisations, deals.",
+        "tagline": "CRM: people, organisations, deals.",
+        "limits": "Not available yet: this plugin is planned; the plugins framework is ready for it."
+      },
+      "salesforce": {
+        "body": "CRM: accounts, contacts, opportunities.",
+        "tagline": "CRM: accounts, contacts, opportunities.",
+        "limits": "Not available yet: this plugin is planned; the plugins framework is ready for it."
+      },
+      "asana": {
+        "body": "Projects and tasks.",
+        "tagline": "Projects and tasks.",
+        "limits": "Not available yet: this plugin is planned; the plugins framework is ready for it."
+      },
+      "trello": {
+        "body": "Boards, lists and cards.",
+        "tagline": "Boards, lists and cards.",
+        "limits": "Not available yet: this plugin is planned; the plugins framework is ready for it."
+      },
+      "dropbox": {
+        "body": "Files and shared folders.",
+        "tagline": "Files and shared folders.",
+        "limits": "Not available yet: this plugin is planned; the plugins framework is ready for it."
+      },
+      "zoom": {
+        "body": "Online meetings: recordings and transcripts after the call.",
+        "tagline": "Online meetings: recordings and transcripts after the call.",
+        "limits": "Not available yet: this plugin is planned; the plugins framework is ready for it."
+      },
+      "figma": {
+        "body": "Design files and comments.",
+        "tagline": "Design files and comments.",
+        "limits": "Not available yet: this plugin is planned; the plugins framework is ready for it."
+      },
+      "simulated": {
+        "body": "[TEST] A simulated mailbox, files and chat channel, for automated tests only.",
+        "tagline": "[TEST] Simulated apps for automated tests: never available to customers.",
+        "limits": "Fixed fake content; nothing leaves the test server."
       }
     },
     "allowed": "Allowed",
@@ -3763,7 +3803,13 @@
       "notion_create_page": "Create a page",
       "canva_designs": "Find designs",
       "canva_create": "Create a blank design",
-      "canva_export": "Export a design (PDF, PNG)"
+      "canva_export": "Export a design (PDF, PNG)",
+      "sim_mail_search": "Search e-mails",
+      "sim_mail_send": "Send an e-mail",
+      "sim_files_search": "Search files",
+      "sim_files_read": "Read a file",
+      "sim_chat_channels": "List channels",
+      "sim_chat_post": "Post a message"
     },
     "connect": "Connect",
     "state": {
@@ -3809,7 +3855,17 @@
       "slack": "Slack",
       "notion": "Notion",
       "canva": "Canva",
-      "hubspot": "HubSpot"
+      "hubspot": "HubSpot",
+      "pipedrive": "Pipedrive",
+      "salesforce": "Salesforce",
+      "asana": "Asana",
+      "trello": "Trello",
+      "dropbox": "Dropbox",
+      "zoom": "Zoom",
+      "figma": "Figma",
+      "sim_mail": "Test mailbox",
+      "sim_files": "Test files",
+      "sim_chat": "Test channel"
     },
     "access": {
       "gmail": "Read your e-mails, prepare drafts and send e-mails.",
@@ -3822,7 +3878,17 @@
       "slack": "See public channels, read those Cendr was added to, post there.",
       "notion": "Read and create pages, only those you share with Cendr.",
       "canva": "See your designs, create and export them.",
-      "hubspot": "—"
+      "hubspot": "—",
+      "pipedrive": "—",
+      "salesforce": "—",
+      "asana": "—",
+      "trello": "—",
+      "dropbox": "—",
+      "zoom": "—",
+      "figma": "—",
+      "sim_mail": "[TEST] Read and send fake e-mails.",
+      "sim_files": "[TEST] Read fake files.",
+      "sim_chat": "[TEST] Read and post in a fake channel."
     },
     "lastUsed": "used {when}",
     "reconnect": "Reconnect",

@@ -1212,7 +1212,7 @@ async function* runTurn(p: {
           omittedMessages: p.context.omittedMessages,
           contextLimited: p.contextLimited,
         };
-      } else if (/^https?:\/\//i.test(event.url) && webSources.length < 8 && !webSources.some((w) => w.url === event.url)) {
+      } else if (event.type === "web_source" && /^https?:\/\//i.test(event.url) && webSources.length < 8 && !webSources.some((w) => w.url === event.url)) {
         webSources.push({ url: event.url.slice(0, 2000), title: event.title?.slice(0, 300) ?? null });
       }
     }

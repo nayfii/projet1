@@ -20,6 +20,11 @@ export type OutputFormat = (typeof OUTPUT_FORMATS)[number];
 export const MEMORY_SCOPES = ["none", "company", "company_and_client"] as const;
 export type MemoryScope = (typeof MEMORY_SCOPES)[number];
 
+/**
+ * What an app may use besides its form: each one is a capability of the one tool registry
+ * (`integrations/capabilities.ts`, id `cendr.<name>`; checked in tests/unit/tool-registry.test.ts). Connected
+ * apps' capabilities (plugins) are not offered inside an app's conversation yet: that is Mission 23's agent engine.
+ */
 export const TOOL_CAPABILITIES = ["attachments"] as const;
 export type ToolCapability = (typeof TOOL_CAPABILITIES)[number];
 

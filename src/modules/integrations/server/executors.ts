@@ -1,11 +1,13 @@
 import "server-only";
-import { z } from "zod";
 import { extractDocument } from "@/modules/documents/server/extract";
 import { APP_TIMEOUT_MS, fetchWithTimeout } from "./http";
+import { parseInput } from "./inputs";
+import { SIMULATED_EXECUTORS } from "./simulated";
 
 /**
  * The capabilities of each connected app, against the providers' official APIs. Inputs are validated
- * here; outputs are short, normalised records. A provider error comes back as a code, never as the
+ * here against the one schema of each capability (`inputs.ts`, also what a model is told); outputs are
+ * short, normalised records (their shape is the capability's `output` descriptor). A provider error comes back as a code, never as the
  * provider's raw message (which may quote content).
  */
 
@@ -49,11 +51,11 @@ export function rawEmail(input: { to: string[]; subject: string; body: string })
   return Buffer.from(message).toString("base64url");
 }
 
-const email = z.object({ to: z.array(z.email()).min(1).max(20), subject: z.string().trim().min(1).max(250), body: z.string().min(1).max(20_000) });
-const search = z.object({ query: z.string().trim().max(200).default(""), limit: z.number().int().min(1).max(25).default(10) });
-const range = z.object({ from: z.iso.datetime({ offset: true }).optional(), to: z.iso.datetime({ offset: true }).optional(), limit: z.number().int().min(1).max(50).default(20) });
-const event = z.object({ title: z.string().trim().min(1).max(250), start: z.iso.datetime({ offset: true }), end: z.iso.datetime({ offset: true }), description: z.string().max(5000).optional(), attendees: z.array(z.email()).max(50).default([]) });
-const fileRef = z.object({ id: z.string().min(1).max(300) });
+type Email = { to: string[]; subject: string; body: string };
+type Search = { query: string; limit: number };
+type Range = { from?: string; to?: string; limit: number };
+type CalendarEvent = { title: string; start: string; end: string; description?: string; attendees: string[] };
+type FileRef = { id: string };
 
 export type FileHit = { id: string; name: string; kind: string; modifiedAt: string | null; link: string | null };
 
@@ -69,7 +71,7 @@ const GOOGLE_EXPORTS: Record<string, string> = {
 
 const google: Record<string, Executor> = {
   "gmail.search": async (call, input) => {
-    const { query, limit } = search.parse(input);
+    const { query, limit } = parseInput<Search>("gmail.search", input);
     const list = await json<{ messages?: { id: string }[] }>(await call(`https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=${limit}&q=${encodeURIComponent(query)}`));
     return Promise.all(
       (list.messages ?? []).map(async (m) => {
@@ -82,17 +84,17 @@ const google: Record<string, Executor> = {
     );
   },
   "gmail.draft": async (call, input) => {
-    const raw = rawEmail(email.parse(input));
+    const raw = rawEmail(parseInput<Email>("gmail.draft", input));
     const draft = await json<{ id: string }>(await call("https://gmail.googleapis.com/gmail/v1/users/me/drafts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: { raw } }) }));
     return { id: draft.id };
   },
   "gmail.send": async (call, input) => {
-    const raw = rawEmail(email.parse(input));
+    const raw = rawEmail(parseInput<Email>("gmail.send", input));
     const sent = await json<{ id: string }>(await call("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ raw }) }));
     return { id: sent.id };
   },
   "calendar.events": async (call, input) => {
-    const { from, to, limit } = range.parse(input);
+    const { from, to, limit } = parseInput<Range>("calendar.events", input);
     const params = new URLSearchParams({ singleEvents: "true", orderBy: "startTime", maxResults: String(limit), timeMin: from ?? new Date().toISOString() });
     if (to) params.set("timeMax", to);
     const data = await json<{ items?: { id: string; summary?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string }; htmlLink?: string }[] }>(
@@ -101,7 +103,7 @@ const google: Record<string, Executor> = {
     return (data.items ?? []).map((e) => ({ id: e.id, title: e.summary ?? "", start: e.start?.dateTime ?? e.start?.date ?? null, end: e.end?.dateTime ?? e.end?.date ?? null, link: e.htmlLink ?? null }));
   },
   "calendar.create_event": async (call, input) => {
-    const e = event.parse(input);
+    const e = parseInput<CalendarEvent>("calendar.create_event", input);
     const created = await json<{ id: string; htmlLink?: string }>(
       await call("https://www.googleapis.com/calendar/v3/calendars/primary/events", {
         method: "POST",
@@ -112,7 +114,7 @@ const google: Record<string, Executor> = {
     return { id: created.id, link: created.htmlLink ?? null };
   },
   "drive.search": async (call, input) => {
-    const { query, limit } = search.parse(input);
+    const { query, limit } = parseInput<Search>("drive.search", input);
     const q = [`trashed = false`, query ? `fullText contains '${query.replace(/['\\]/g, "\\$&")}'` : null].filter(Boolean).join(" and ");
     const data = await json<{ files?: { id: string; name: string; mimeType: string; modifiedTime?: string; webViewLink?: string }[] }>(
       await call(`https://www.googleapis.com/drive/v3/files?pageSize=${limit}&fields=files(id,name,mimeType,modifiedTime,webViewLink)&q=${encodeURIComponent(q)}`),
@@ -120,7 +122,7 @@ const google: Record<string, Executor> = {
     return (data.files ?? []).map((f): FileHit => ({ id: f.id, name: f.name, kind: f.mimeType, modifiedAt: f.modifiedTime ?? null, link: f.webViewLink ?? null }));
   },
   "drive.read": async (call, input) => {
-    const { id } = fileRef.parse(input);
+    const { id } = parseInput<FileRef>("drive.read", input);
     const meta = await json<{ name: string; mimeType: string }>(await call(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?fields=name,mimeType`));
     const exportAs = GOOGLE_EXPORTS[meta.mimeType];
     const res = exportAs
@@ -143,11 +145,11 @@ async function fileText(name: string, mime: string, res: Response, exported: boo
 // ─── Microsoft Graph ──────────────────────────────────────────────────────────
 
 const GRAPH = "https://graph.microsoft.com/v1.0";
-const graphMail = (e: z.infer<typeof email>) => ({ subject: e.subject, body: { contentType: "Text", content: e.body }, toRecipients: e.to.map((address) => ({ emailAddress: { address } })) });
+const graphMail = (e: Email) => ({ subject: e.subject, body: { contentType: "Text", content: e.body }, toRecipients: e.to.map((address) => ({ emailAddress: { address } })) });
 
 const microsoft: Record<string, Executor> = {
   "outlook.search": async (call, input) => {
-    const { query, limit } = search.parse(input);
+    const { query, limit } = parseInput<Search>("outlook.search", input);
     const params = new URLSearchParams({ $top: String(limit), $select: "id,subject,from,receivedDateTime,bodyPreview,webLink" });
     if (query) params.set("$search", `"${query.replace(/"/g, "")}"`);
     const data = await json<{ value?: { id: string; subject?: string; from?: { emailAddress?: { name?: string; address?: string } }; receivedDateTime?: string; bodyPreview?: string; webLink?: string }[] }>(
@@ -156,15 +158,15 @@ const microsoft: Record<string, Executor> = {
     return (data.value ?? []).map((m) => ({ id: m.id, subject: m.subject ?? null, from: m.from?.emailAddress?.address ?? null, date: m.receivedDateTime ?? null, snippet: m.bodyPreview ?? "", link: m.webLink ?? null }));
   },
   "outlook.draft": async (call, input) => {
-    const created = await json<{ id: string; webLink?: string }>(await call(`${GRAPH}/me/messages`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(graphMail(email.parse(input))) }));
+    const created = await json<{ id: string; webLink?: string }>(await call(`${GRAPH}/me/messages`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(graphMail(parseInput<Email>("outlook.draft", input))) }));
     return { id: created.id, link: created.webLink ?? null };
   },
   "outlook.send": async (call, input) => {
-    await call(`${GRAPH}/me/sendMail`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: graphMail(email.parse(input)), saveToSentItems: true }) });
+    await call(`${GRAPH}/me/sendMail`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: graphMail(parseInput<Email>("outlook.send", input)), saveToSentItems: true }) });
     return { sent: true };
   },
   "outlook_calendar.events": async (call, input) => {
-    const { from, to, limit } = range.parse(input);
+    const { from, to, limit } = parseInput<Range>("outlook_calendar.events", input);
     const start = from ?? new Date().toISOString();
     const end = to ?? new Date(Date.parse(start) + 14 * 86_400_000).toISOString();
     const data = await json<{ value?: { id: string; subject?: string; start?: { dateTime?: string }; end?: { dateTime?: string }; webLink?: string }[] }>(
@@ -173,7 +175,7 @@ const microsoft: Record<string, Executor> = {
     return (data.value ?? []).map((e) => ({ id: e.id, title: e.subject ?? "", start: e.start?.dateTime ?? null, end: e.end?.dateTime ?? null, link: e.webLink ?? null }));
   },
   "outlook_calendar.create_event": async (call, input) => {
-    const e = event.parse(input);
+    const e = parseInput<CalendarEvent>("outlook_calendar.create_event", input);
     const created = await json<{ id: string; webLink?: string }>(
       await call(`${GRAPH}/me/events`, {
         method: "POST",
@@ -190,17 +192,18 @@ const microsoft: Record<string, Executor> = {
     return { id: created.id, link: created.webLink ?? null };
   },
   "onedrive.search": async (call, input) => {
-    const { query, limit } = search.parse(input);
+    const { query, limit } = parseInput<Search>("onedrive.search", input);
     const path = query ? `${GRAPH}/me/drive/root/search(q='${encodeURIComponent(query.replace(/'/g, "''"))}')?$top=${limit}` : `${GRAPH}/me/drive/recent?$top=${limit}`;
     const data = await json<{ value?: { id: string; name: string; file?: { mimeType?: string }; folder?: unknown; lastModifiedDateTime?: string; webUrl?: string }[] }>(await call(path));
     return (data.value ?? []).filter((f) => !f.folder).map((f): FileHit => ({ id: f.id, name: f.name, kind: f.file?.mimeType ?? "", modifiedAt: f.lastModifiedDateTime ?? null, link: f.webUrl ?? null }));
   },
   "onedrive.read": async (call, input) => {
-    const { id } = fileRef.parse(input);
+    const { id } = parseInput<FileRef>("onedrive.read", input);
     const meta = await json<{ name: string; file?: { mimeType?: string } }>(await call(`${GRAPH}/me/drive/items/${encodeURIComponent(id)}?$select=name,file`));
     return { name: meta.name, text: await fileText(meta.name, meta.file?.mimeType ?? "", await call(`${GRAPH}/me/drive/items/${encodeURIComponent(id)}/content`), false) };
   },
-  "teams.channels": async (call) => {
+  "teams.channels": async (call, input) => {
+    parseInput("teams.channels", input ?? {});
     const teams = await json<{ value?: { id: string; displayName: string }[] }>(await call(`${GRAPH}/me/joinedTeams`));
     const out: { teamId: string; team: string; channelId: string; channel: string }[] = [];
     for (const t of (teams.value ?? []).slice(0, 20)) {
@@ -210,7 +213,7 @@ const microsoft: Record<string, Executor> = {
     return out;
   },
   "teams.post": async (call, input) => {
-    const p = z.object({ teamId: z.string().min(1).max(200), channelId: z.string().min(1).max(200), text: z.string().min(1).max(20_000) }).parse(input);
+    const p = parseInput<{ teamId: string; channelId: string; text: string }>("teams.post", input);
     const created = await json<{ id: string; webUrl?: string }>(
       await call(`${GRAPH}/teams/${encodeURIComponent(p.teamId)}/channels/${encodeURIComponent(p.channelId)}/messages`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ body: { contentType: "text", content: p.text } }) }),
     );
@@ -233,17 +236,18 @@ async function slackJson<T>(res: Response): Promise<T> {
 }
 
 const slack: Record<string, Executor> = {
-  "slack.channels": async (call) => {
+  "slack.channels": async (call, input) => {
+    parseInput("slack.channels", input ?? {});
     const data = await slackJson<{ channels: { id: string; name: string; is_member: boolean }[] }>(await call("https://slack.com/api/conversations.list?exclude_archived=true&limit=200&types=public_channel"));
     return data.channels.map((c) => ({ id: c.id, name: c.name, member: c.is_member }));
   },
   "slack.read": async (call, input) => {
-    const p = z.object({ channel: z.string().min(1).max(50), limit: z.number().int().min(1).max(100).default(30) }).parse(input);
+    const p = parseInput<{ channel: string; limit: number }>("slack.read", input);
     const data = await slackJson<{ messages: { ts: string; text?: string; user?: string }[] }>(await call(`https://slack.com/api/conversations.history?channel=${encodeURIComponent(p.channel)}&limit=${p.limit}`));
     return data.messages.map((m) => ({ ts: m.ts, user: m.user ?? null, text: m.text ?? "" }));
   },
   "slack.post": async (call, input) => {
-    const p = z.object({ channel: z.string().min(1).max(50), text: z.string().min(1).max(30_000) }).parse(input);
+    const p = parseInput<{ channel: string; text: string }>("slack.post", input);
     const data = await slackJson<{ ts: string; channel: string }>(
       await call("https://slack.com/api/chat.postMessage", { method: "POST", headers: { "Content-Type": "application/json; charset=utf-8" }, body: JSON.stringify({ channel: p.channel, text: p.text }) }),
     );
@@ -263,14 +267,14 @@ function notionTitle(page: { properties?: Record<string, { type?: string; title?
 
 const notion: Record<string, Executor> = {
   "notion.search": async (call, input) => {
-    const { query, limit } = search.parse(input);
+    const { query, limit } = parseInput<Search>("notion.search", input);
     const data = await json<{ results: { id: string; object: string; url?: string; last_edited_time?: string; properties?: Record<string, { type?: string; title?: NotionRichText }> }[] }>(
       await call("https://api.notion.com/v1/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query, page_size: limit, filter: { property: "object", value: "page" } }) }),
     );
     return data.results.map((p): FileHit => ({ id: p.id, name: notionTitle(p), kind: "notion/page", modifiedAt: p.last_edited_time ?? null, link: p.url ?? null }));
   },
   "notion.read": async (call, input) => {
-    const { id } = fileRef.parse(input);
+    const { id } = parseInput<FileRef>("notion.read", input);
     const page = await json<{ properties?: Record<string, { type?: string; title?: NotionRichText }> }>(await call(`https://api.notion.com/v1/pages/${encodeURIComponent(id)}`));
     const lines: string[] = [];
     let cursor: string | undefined;
@@ -290,7 +294,7 @@ const notion: Record<string, Executor> = {
     return { name: notionTitle(page), text: cut(lines.join("\n")) };
   },
   "notion.create_page": async (call, input) => {
-    const p = z.object({ parentPageId: z.string().min(1).max(100), title: z.string().trim().min(1).max(200), text: z.string().max(20_000).default("") }).parse(input);
+    const p = parseInput<{ parentPageId: string; title: string; text: string }>("notion.create_page", input);
     const paragraphs = p.text
       .split(/\n{2,}/)
       .filter(Boolean)
@@ -312,14 +316,14 @@ const notion: Record<string, Executor> = {
 const CANVA = "https://api.canva.com/rest/v1";
 const canva: Record<string, Executor> = {
   "canva.designs": async (call, input) => {
-    const { query, limit } = search.parse(input);
+    const { query, limit } = parseInput<Search>("canva.designs", input);
     const data = await json<{ items?: { id: string; title?: string; updated_at?: number; urls?: { edit_url?: string } }[] }>(await call(`${CANVA}/designs?limit=${limit}${query ? `&query=${encodeURIComponent(query)}` : ""}`));
     return (data.items ?? []).map((d) => ({ id: d.id, title: d.title ?? "", updatedAt: d.updated_at ? new Date(d.updated_at * 1000).toISOString() : null, link: d.urls?.edit_url ?? null }));
   },
   // A blank design of a standard type: the API cannot write content into a design (only brand
   // templates' autofill, reserved to Canva Enterprise). Shown as a limitation.
   "canva.create": async (call, input) => {
-    const p = z.object({ title: z.string().trim().min(1).max(255), type: z.enum(["doc", "presentation", "whiteboard"]).default("presentation") }).parse(input);
+    const p = parseInput<{ title: string; type: "doc" | "presentation" | "whiteboard" }>("canva.create", input);
     const data = await json<{ design: { id: string; urls?: { edit_url?: string } } }>(
       await call(`${CANVA}/designs`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ design_type: { type: "preset", name: p.type }, title: p.title }) }),
     );
@@ -327,7 +331,7 @@ const canva: Record<string, Executor> = {
   },
   // Exports are asynchronous: the job is started, then read until it is done (about 20 s at most here).
   "canva.export": async (call, input) => {
-    const p = z.object({ designId: z.string().min(1).max(100), format: z.enum(["pdf", "png"]).default("pdf") }).parse(input);
+    const p = parseInput<{ designId: string; format: "pdf" | "png" }>("canva.export", input);
     const started = await json<{ job: { id: string; status: string; urls?: string[] } }>(
       await call(`${CANVA}/exports`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ design_id: p.designId, format: { type: p.format } }) }),
     );
@@ -347,4 +351,6 @@ export const EXECUTORS: Record<string, { base: string; headers?: Record<string, 
   slack: { base: "https://slack.com/api", run: slack },
   notion: { base: "https://api.notion.com/v1", headers: { "Notion-Version": "2022-06-28" }, run: notion },
   canva: { base: CANVA, run: canva },
+  // Test mode only (`simulated.ts`): its executors refuse to run unless the simulated provider is enabled.
+  simulated: SIMULATED_EXECUTORS,
 };

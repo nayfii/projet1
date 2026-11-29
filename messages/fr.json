@@ -3725,6 +3725,46 @@
         "body": "CRM : contacts, entreprises, opportunités.",
         "tagline": "CRM : contacts, entreprises et opportunités.",
         "limits": "Prévu après la V1.1 : la structure des plugins est prête à l'accueillir."
+      },
+      "pipedrive": {
+        "body": "CRM : contacts, organisations, affaires.",
+        "tagline": "CRM : contacts, organisations, affaires.",
+        "limits": "Pas encore disponible : ce plugin est prévu, la structure des plugins est prête à l'accueillir."
+      },
+      "salesforce": {
+        "body": "CRM : comptes, contacts, opportunités.",
+        "tagline": "CRM : comptes, contacts, opportunités.",
+        "limits": "Pas encore disponible : ce plugin est prévu, la structure des plugins est prête à l'accueillir."
+      },
+      "asana": {
+        "body": "Projets et tâches.",
+        "tagline": "Projets et tâches.",
+        "limits": "Pas encore disponible : ce plugin est prévu, la structure des plugins est prête à l'accueillir."
+      },
+      "trello": {
+        "body": "Tableaux, listes et cartes.",
+        "tagline": "Tableaux, listes et cartes.",
+        "limits": "Pas encore disponible : ce plugin est prévu, la structure des plugins est prête à l'accueillir."
+      },
+      "dropbox": {
+        "body": "Fichiers et dossiers partagés.",
+        "tagline": "Fichiers et dossiers partagés.",
+        "limits": "Pas encore disponible : ce plugin est prévu, la structure des plugins est prête à l'accueillir."
+      },
+      "zoom": {
+        "body": "Réunions en ligne : enregistrements et transcriptions après l'appel.",
+        "tagline": "Réunions en ligne : enregistrements et transcriptions après l'appel.",
+        "limits": "Pas encore disponible : ce plugin est prévu, la structure des plugins est prête à l'accueillir."
+      },
+      "figma": {
+        "body": "Fichiers de design et commentaires.",
+        "tagline": "Fichiers de design et commentaires.",
+        "limits": "Pas encore disponible : ce plugin est prévu, la structure des plugins est prête à l'accueillir."
+      },
+      "simulated": {
+        "body": "[TEST] Boîte mail, fichiers et canal de discussion simulés, pour les tests automatiques uniquement.",
+        "tagline": "[TEST] Applis simulées pour les tests automatiques : jamais disponibles pour un client.",
+        "limits": "Contenu fictif fixe ; rien ne quitte le serveur de test."
       }
     },
     "allowed": "Autorisé",
@@ -3763,7 +3803,13 @@
       "notion_create_page": "Créer une page",
       "canva_designs": "Retrouver des designs",
       "canva_create": "Créer un design vierge",
-      "canva_export": "Exporter un design (PDF, PNG)"
+      "canva_export": "Exporter un design (PDF, PNG)",
+      "sim_mail_search": "Rechercher des e-mails",
+      "sim_mail_send": "Envoyer un e-mail",
+      "sim_files_search": "Rechercher des fichiers",
+      "sim_files_read": "Lire un fichier",
+      "sim_chat_channels": "Lister les canaux",
+      "sim_chat_post": "Publier un message"
     },
     "connect": "Connecter",
     "state": {
@@ -3809,7 +3855,17 @@
       "slack": "Slack",
       "notion": "Notion",
       "canva": "Canva",
-      "hubspot": "HubSpot"
+      "hubspot": "HubSpot",
+      "pipedrive": "Pipedrive",
+      "salesforce": "Salesforce",
+      "asana": "Asana",
+      "trello": "Trello",
+      "dropbox": "Dropbox",
+      "zoom": "Zoom",
+      "figma": "Figma",
+      "sim_mail": "Boîte mail de test",
+      "sim_files": "Fichiers de test",
+      "sim_chat": "Canal de test"
     },
     "access": {
       "gmail": "Lire vos e-mails, préparer des brouillons et envoyer des e-mails.",
@@ -3822,7 +3878,17 @@
       "slack": "Voir les canaux publics, lire ceux où Cendr est ajouté, y publier.",
       "notion": "Lire et créer des pages, uniquement celles que vous partagez avec Cendr.",
       "canva": "Voir vos designs, en créer et les exporter.",
-      "hubspot": "—"
+      "hubspot": "—",
+      "pipedrive": "—",
+      "salesforce": "—",
+      "asana": "—",
+      "trello": "—",
+      "dropbox": "—",
+      "zoom": "—",
+      "figma": "—",
+      "sim_mail": "[TEST] Lire et envoyer des e-mails fictifs.",
+      "sim_files": "[TEST] Lire des fichiers fictifs.",
+      "sim_chat": "[TEST] Lire et publier dans un canal fictif."
     },
     "lastUsed": "utilisé {when}",
     "reconnect": "Reconnecter",
