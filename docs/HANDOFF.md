@@ -29,9 +29,10 @@ Do not reread the whole repository: docs/ARCHITECTURE.md maps it.
 5. Render worker: `cd worker && SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_SECRET_KEY=<from .env.local> HYPERFRAMES_BROWSER_PATH=$(find /opt/pw-browsers -name chrome-headless-shell -type f | head -1) node dist/index.js`.
 6. Playwright: `PLAYWRIGHT_CHROMIUM_PATH=/opt/pw-browsers/chromium npx playwright test --trace off`.
 
-## Current state (2026-11-28)
-- Done today: chat in the ChatGPT style with the founder's refinements (shield, Claude-style dictation, widget menu), dark levels, dictation recalibration, workflows editor redone with 9 bugs fixed, Plugins setup from our console, the Motion design system. All tests green (unit 441, integration 319, e2e 180).
-- Master protocol V2 received: Missions 01–05 in progress (audits by parallel agents: architecture map, feature matrix, functional audit, performance baseline; Mission 05 safety net: integration tests added to CI, test strategy, dependency register, this handoff).
+## Current state (2026-11-29)
+- Missions 01–05 done (ARCHITECTURE Part A, FEATURE_MATRIX, FUNCTIONAL_AUDIT, PERFORMANCE_BASELINE + docs/perf, CI runs integration). Mission 27 light mode done (pulled forward). The 14 functional-audit problems fixed (commit 50c3fd5: action-client, download, ConfirmDialog, resilience.spec). Mission 06 part 1 done (R1 provider policy on every path, R8 refresh lease).
+- Tests at 50c3fd5: unit 633, integration 334, e2e 188 + step13 9/9; CI (checks + database) and Vercel preview green.
+- In progress (agents): Mission 06 part 2 (R5 workflows data access, AI rate limits, nonce CSP, prompt-injection helper, Hide titles) and Mission 07 part 1 (R2 bounded context, stuck documents, deletion propagation, retention via cron).
 
 ## Next exact action
-Read the four audit documents, write docs/MASTER_PLAN.md (30 missions with dependencies, acceptance, performance and rollback criteria), then start the first missions in dependency order (security foundations → data → intelligence engine), each with its baseline, tests and a log entry.
+When both agents report: run tsc, lint, unit, integration, build, full e2e; commit each mission separately (check the commit compiles alone, see the worktree method in DEVELOPMENT_LOG), push, watch CI. Then Mission 07 part 2 (export/deletion of accounts) or Mission 08 (Intelligence Engine: one shared `callModel`, staged `prepareChatTurn`), and the performance hotspots 1–5 of PERFORMANCE_BASELINE (Mission 28 quick wins).
