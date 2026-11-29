@@ -14,12 +14,26 @@ const STOPWORDS = new Set(
   ).split(" "),
 );
 
-export function keywordQuery(text: string, max = 12): string {
+/** The question's significant words (lowercase, no accents), at most `max`, in order of appearance. */
+export function keywordTerms(text: string, max = 12): string[] {
   const words = text
     .toLowerCase()
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
     .split(/[^a-z0-9]+/)
     .filter((w) => (w.length >= 3 || /\d/.test(w)) && !STOPWORDS.has(w));
-  return Array.from(new Set(words)).slice(0, max).join(" or ");
+  return Array.from(new Set(words)).slice(0, max);
+}
+
+export function keywordQuery(text: string, max = 12): string {
+  return keywordTerms(text, max).join(" or ");
+}
+
+/**
+ * The form of a word the search matches by prefix (SQL `match_memory` with `p_prefix`, and the rerank):
+ * numbers whole, words cut to 7 letters so "renouvellement" also finds "renouvelé" and "rapport" finds
+ * "rapports".
+ */
+export function searchStem(word: string): string {
+  return /^\d+$/.test(word) ? word : word.slice(0, 7);
 }

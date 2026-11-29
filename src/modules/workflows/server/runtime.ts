@@ -201,6 +201,9 @@ export async function searchMemory(actor: Actor, query: string, limit: number, b
 export async function addMemoryEntry(actor: Actor, spaceId: string, entry: { title: string; content: string; workflowId: string; runId: string }, budget?: RunBudget): Promise<{ id: string }> {
   const id = await actor.data.addMemoryEntry({ spaceId, ...entry });
   if (!id) throw new RunStop("forbidden");
+  // A memory kept away from the embeddings provider is never sent to it: the entry is found by its words.
+  const blocked = await actor.data.spaceBlockedProviders(spaceId);
+  if (!blocked || blocked.includes(embeddingsConfig().provider)) return { id };
   const embedding = await embedForRun(actor.ctx, `${entry.title.slice(0, 200)}\n${entry.content.slice(0, 20_000)}`, budget).catch(() => null);
   if (embedding) await actor.data.setEntryEmbedding(id, embedding, embeddingModelName()).catch(() => false);
   return { id };

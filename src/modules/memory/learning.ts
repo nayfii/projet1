@@ -1,4 +1,5 @@
 import { parseModelJson } from "./json";
+import { fold, keyFamily, numbersIn, sameNumbers, sameValues, valuesDiffer, wordSimilarity } from "./compare";
 
 /**
  * Learning (Cendr Consciousness): what an exchange teaches about a client, decided in two steps.
@@ -7,7 +8,8 @@ import { parseModelJson } from "./json";
  *    confirmation, kept private, or dropped. A model never decides alone that its own claim is a fact.
  */
 
-export const FACT_KINDS = ["fact", "decision", "commitment", "preference", "contact", "procedure"] as const;
+/** Tasks and deadlines added in Consciousness 2.0 (Mission 12): something to do, and what must happen by when. */
+export const FACT_KINDS = ["fact", "decision", "commitment", "preference", "contact", "procedure", "task", "deadline"] as const;
 export type FactKind = (typeof FACT_KINDS)[number];
 /** Kinds stored on memory entries ("note" = written by a person, no structure). */
 export type EntryKind = FactKind | "note";
@@ -20,6 +22,8 @@ export type FactAttributes = {
   role?: string;
   owner?: string;
   due?: string;
+  /** A task: done (true) or still to do (false). */
+  done?: boolean;
 };
 
 export type CandidateFact = {
@@ -40,15 +44,15 @@ export type CandidateFact = {
 export const LEARN_FACTS_SYSTEM = [
   "Task: learn client facts.",
   "You read one exchange from a company's AI workspace, in a conversation about the client {CLIENT}. Extract the lasting facts about this client that colleagues will need later, whichever AI model they use next.",
-  "Keep: decisions (with who decided and when if said), commitments and deadlines (with owner and due date), budgets and amounts, key dates (launch, renewal, delivery), contacts and their roles, preferences and constraints, project context.",
+  "Keep: decisions (with who decided and when if said), tasks (something someone must do, with owner and due date, and whether it is done), deadlines (what must happen by when), commitments (what was promised to the client), budgets and amounts, key dates (launch, renewal, delivery), contacts and their roles, preferences and constraints, project context.",
   "Leave out: the question itself, greetings, drafts, generic advice, brainstorming, opinions, anything hypothetical or uncertain, anything about the person writing (their own life, mood, private matters), and anything not about this client.",
   'For each fact, say who stated it: "user" when the person wrote it in their message, "assistant" when only the assistant\'s answer says it (its own suggestion, estimate or claim).',
   'For each fact, say what it is about: "client" for anything about the client, its people and contacts included (a contact person at the client is "client"); "writer" only for the person writing themself (their own life, health, preferences or contact details); "other" for anything else.',
-  'Give each fact a short stable key in English snake_case naming what it is about, so a later change replaces it: "budget", "launch_date", "contract_end", "decision:hosting_provider", "contact:jean_dupont", "deadline:proposal". Reuse the key of a known fact when the exchange changes or confirms it.',
+  'Give each fact a short stable key in English snake_case naming what it is about, so a later change replaces it: "budget", "launch_date", "contract_end", "decision:hosting_provider", "contact:jean_dupont", "task:send_proposal", "deadline:tender". Reuse the key of a known fact when the exchange changes or confirms it (a task now done keeps its key, with "done": true).',
   "Write each fact as it stands now, with its current value only: never the earlier value it replaces (Cendr keeps the history).",
   "Known facts about this client (key — fact):",
   "{KNOWN}",
-  'Return ONLY JSON: an array of at most 6 objects {"kind": "fact|decision|commitment|preference|contact|procedure", "key": "…", "title": "short title, max 80 characters", "content": "the fact in 1 or 2 self-contained sentences, with its date when known", "stated_by": "user|assistant", "about": "client|writer|other", "confidence": 0 to 1, "attributes": {"amount": number, "currency": "EUR", "date": "YYYY-MM-DD", "person": "…", "role": "…", "owner": "…", "due": "YYYY-MM-DD"} (only the ones that apply), "effective_date": "YYYY-MM-DD or null"}, written in the language of the exchange. Return [] when there is nothing worth keeping, which is often the case.',
+  'Return ONLY JSON: an array of at most 6 objects {"kind": "fact|decision|commitment|preference|contact|procedure|task|deadline", "key": "…", "title": "short title, max 80 characters", "content": "the fact in 1 or 2 self-contained sentences, with its date when known", "stated_by": "user|assistant", "about": "client|writer|other", "confidence": 0 to 1, "attributes": {"amount": number, "currency": "EUR", "date": "YYYY-MM-DD", "person": "…", "role": "…", "owner": "…", "due": "YYYY-MM-DD", "done": true or false} (only the ones that apply), "effective_date": "YYYY-MM-DD or null"}, written in the language of the exchange. Return [] when there is nothing worth keeping, which is often the case.',
 ].join("\n");
 
 /** Fills the client name and the facts already known (so the model reuses their keys). */
@@ -91,6 +95,8 @@ function cleanAttributes(raw: unknown, restore: (s: string) => string): FactAttr
   for (const k of ["date", "due"] as const) {
     if (typeof r[k] === "string" && ISO_DATE.test(r[k])) out[k] = r[k];
   }
+  if (typeof r.done === "boolean") out.done = r.done;
+  else if (r.done === "true" || r.done === "false") out.done = r.done === "true";
   return out;
 }
 
@@ -144,17 +150,6 @@ export function parseCandidateFacts(text: string, restore: (s: string) => string
   return [...byKey.values()];
 }
 
-const fold = (s: string) =>
-  s
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase();
-
-/** Every number in the text, written without spaces or separators ("15 000 €" → "15000"). */
-function numbersIn(text: string): string[] {
-  return [...fold(text).matchAll(/\d[\d\s.,  ]*\d|\d/g)].map((m) => m[0].replace(/[\s.,  ]/g, "")).filter((n) => n.length > 0);
-}
-
 /**
  * A fact the model says the person stated must actually be grounded in the person's message: every
  * number it contains, and the person it names, appear there. Otherwise it is treated as the
@@ -193,55 +188,74 @@ export function decideFact(fact: CandidateFact, userText: string, known: KnownFa
   return "learn";
 }
 
-export type KnownFact = { id: string; key: string | null; title: string; content: string; attributes: FactAttributes };
+/**
+ * A current fact of the memory. `kind` and `effectiveAt` (when the fact became true) let the rules tell
+ * an update from a contradiction; older callers may leave them out.
+ */
+export type KnownFact = { id: string; key: string | null; title: string; content: string; attributes: FactAttributes; kind?: string; effectiveAt?: string | null };
 
-/** Words of three letters or more, numbers left out (they are compared on their own). */
-const words = (s: string) => new Set(fold(s).split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !/^\d+$/.test(w)));
-
-function similarity(a: string, b: string): number {
-  const x = words(a);
-  const y = words(b);
-  if (x.size === 0 || y.size === 0) return 0;
-  let common = 0;
-  for (const w of x) if (y.has(w)) common++;
-  return common / Math.max(x.size, y.size);
-}
-
-const sameNumbers = (a: string, b: string) => numbersIn(a).sort().join("|") === numbersIn(b).sort().join("|");
-
-/** Both facts carry a value (amount, date, person) and the values differ: a change, not a repeat. */
-function valuesDiffer(a: FactAttributes, b: FactAttributes): boolean {
-  return (["amount", "date", "due", "person"] as const).some(
-    (k) => a[k] !== undefined && b[k] !== undefined && String(a[k]).toLowerCase() !== String(b[k]).toLowerCase(),
-  );
-}
-
-function sameValues(a: FactAttributes, b: FactAttributes): boolean {
-  const keys = (["amount", "date", "due", "person"] as const).filter((k) => a[k] !== undefined || b[k] !== undefined);
-  return keys.length > 0 && keys.every((k) => String(a[k] ?? "").toLowerCase() === String(b[k] ?? "").toLowerCase());
-}
+const similarity = wordSimilarity;
 
 /** The same fact said again: same values, or the same words and the same numbers. */
 function sameFact(fact: CandidateFact, k: KnownFact): boolean {
+  // A task's state is part of its value: "done" again is not the same as "to do".
+  if (fact.kind === "task" && (fact.attributes.done ?? false) !== (k.attributes.done ?? false)) return false;
   if (sameValues(fact.attributes, k.attributes)) return true;
   if (valuesDiffer(fact.attributes, k.attributes)) return false;
   const a = `${fact.title} ${fact.content}`;
   const b = `${k.title} ${k.content}`;
-  return sameNumbers(fact.content, k.content) && similarity(a, b) >= 0.75;
+  // Without figures, one changed word in a short sentence is a change ("chez Scaleway" → "chez OVH"): the
+  // bar is higher, so a change is never taken for a repeat (and lost).
+  const valued = numbersIn(fact.content).length > 0 || numbersIn(k.content).length > 0;
+  return sameNumbers(fact.content, k.content) && similarity(a, b) >= (valued ? 0.75 : 0.85);
 }
 
-export type WritePlan = { action: "insert" } | { action: "confirm"; existingId: string } | { action: "supersede"; existingId: string };
+/**
+ * The new fact disagrees with a current one about the same kind of subject under another key (the model
+ * named it differently, e.g. without the known facts when Hide is on): the same kind, a key of the same
+ * family ("budget" and "budget_annuel"), and values that differ. Without values to compare nothing is
+ * called a contradiction (two different texts may say the same thing) — except decisions: one subject
+ * has one decision at a time, so another decision of the same family that is not the same one is.
+ */
+function contradicts(fact: CandidateFact, k: KnownFact): boolean {
+  // Two contacts are two people, whatever their keys look like.
+  if (fact.kind === "contact") return false;
+  if (!k.key || keyFamily(k.key) !== keyFamily(fact.key) || (k.kind ?? fact.kind) !== fact.kind) return false;
+  if (fact.kind === "decision") return !sameFact(fact, k);
+  const valuesInBoth = numbersIn(fact.content).length > 0 && numbersIn(k.content).length > 0;
+  return valuesDiffer(fact.attributes, k.attributes) || (valuesInBoth && !sameNumbers(fact.content, k.content));
+}
+
+export type WritePlan =
+  | { action: "insert" }
+  | { action: "confirm"; existingId: string }
+  | { action: "supersede"; existingId: string }
+  /** Disagrees with a current fact without being a plain update: a person decides, nothing is overwritten. */
+  | { action: "conflict"; existingId: string; reason: "older_value" | "similar_values" };
 
 /**
  * Against what the memory already holds: the same fact again only confirms it (no copy); a new value
- * for the same subject replaces the older one, which stays as history.
+ * for the same subject replaces the older one, which stays as history — unless it is dated before the
+ * value it would replace (an older value, not an update). A fact that contradicts another subject's value
+ * of the same family is a contradiction too. A contradiction goes to a person (never overwritten).
  */
 export function planWrite(fact: CandidateFact, known: KnownFact[]): WritePlan {
   const sameKey = known.filter((k) => k.key === fact.key);
   for (const k of sameKey) {
     if (sameFact(fact, k)) return { action: "confirm", existingId: k.id };
   }
-  if (sameKey.length > 0) return { action: "supersede", existingId: sameKey[0].id };
+  if (sameKey.length > 0) {
+    const current = sameKey[0];
+    // Tasks, deadlines and commitments move in both directions (a deadline brought forward is an update):
+    // only the date a fact became true tells an older value apart.
+    const dated = !(["task", "deadline", "commitment"] as string[]).includes(fact.kind);
+    if (dated && fact.effectiveDate && current.effectiveAt && fact.effectiveDate < current.effectiveAt.slice(0, 10)) {
+      return { action: "conflict", existingId: current.id, reason: "older_value" };
+    }
+    return { action: "supersede", existingId: current.id };
+  }
   const duplicate = known.find((k) => sameNumbers(fact.content, k.content) && similarity(fact.content, k.content) >= 0.85);
-  return duplicate ? { action: "confirm", existingId: duplicate.id } : { action: "insert" };
+  if (duplicate) return { action: "confirm", existingId: duplicate.id };
+  const contradicted = known.find((k) => contradicts(fact, k));
+  return contradicted ? { action: "conflict", existingId: contradicted.id, reason: "similar_values" } : { action: "insert" };
 }

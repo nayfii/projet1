@@ -782,3 +782,21 @@ The crossing on the desktop goes back to HEAD's time (the price of drawing the f
 the administration keeps pass 1's gain. A probe of the same click at CPU 4× (warm code): HEAD 682–773 ms,
 pass 1 871–929 ms, the route group 685–720 ms.
 
+### 7.11 The rights of each memory on every chat turn (2026-11-29, pass 2)
+
+*Why*: `my_memory_spaces` (read once per chat turn, once per Conscience page) checks read and write rights per
+memory through `private.user_space_right` and its helpers (`user_has_client_access`, `user_has_project_access`,
+`user_in_category`, `can_read_space`, `can_write_space`). They were `language sql` + `security definer`, which
+PostgreSQL 17 cannot inline and plans again at every call: about 0.55 ms per check, two checks per memory. The
+same functions guard the memories' and documents' row policies. *Change*: the same queries, character for
+character (checked against the live definitions), in PL/pgSQL, which keeps each statement's plan for the
+connection (`supabase/migrations/20261129640001_rights_plan_cache.sql`; signatures, volatility, `security
+definer` and the empty search path unchanged).
+
+| Local database, company with 1,006 memories, as its owner | Before | After |
+|---|---:|---:|
+| `my_memory_spaces` (3 calls, the first of a connection includes planning) | 1,054 / 1,231 ms | 85 / 75 / 73 ms |
+| Read check alone over the 1,006 memories | 583 ms | — |
+
+Tests: the whole integration suite (436 passed, 5 skipped) on the new functions, the isolation suites included.
+

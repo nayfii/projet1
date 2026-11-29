@@ -15,6 +15,7 @@ import { estimateTokens } from "@/modules/providers/tokens";
 import type { ProviderError } from "@/modules/providers/types";
 import { getMyQuota } from "@/modules/usage/server/quota";
 import { logBlockedRequest, recordUsage } from "@/modules/usage/server/record";
+import { postedResult, RESULT_KEY, RESULT_LIMITS, RESULT_OF } from "../blocks/result";
 import { buildChatContext, contextBudget, IMAGE_LOOKBACK_MESSAGES, type HistoryAttachment, type HistoryMessage } from "../context";
 import { HISTORY_MAX_CHARS, modelChars, readNewestFirst, type HistoryWindow, type PageQuery } from "../history-window";
 import { buildSystemPrompt, buildTurnContext } from "../system-prompt";
@@ -75,6 +76,18 @@ export const chatRequestSchema = z
     // Posted without an AI answer (a person saving their own edit of an artifact): masked and kept
     // like any message, so the next answer works on the edited version.
     silent: z.boolean().optional(),
+    // A block's result (a quiz's answers and score, a computation — CHAT_PARITY CP-02), posted without an AI
+    // answer: written by our server as a ```result block after the person's line (`message.content`), then masked
+    // and kept like any message; whichever model answers next reads it as one compact text (`context.ts`).
+    result: z
+      .object({
+        of: z.string().regex(RESULT_OF),
+        key: z.string().regex(RESULT_KEY).optional(),
+        title: z.string().max(RESULT_LIMITS.title).optional(),
+        summary: z.string().trim().min(1).max(RESULT_LIMITS.summary),
+        details: z.string().max(RESULT_LIMITS.details).optional(),
+      })
+      .optional(),
     // Hide: modes for this message and, in Manual mode, the values blurred or left visible.
     hide: z
       .object({
@@ -85,7 +98,8 @@ export const chatRequestSchema = z
       .optional(),
   })
   .refine((v) => [v.message, v.regenerate, v.confront].filter(Boolean).length === 1)
-  .refine((v) => !v.silent || Boolean(v.message));
+  .refine((v) => !v.silent || Boolean(v.message))
+  .refine((v) => !v.result || (v.silent === true && Boolean(v.message)));
 
 export type ChatRequestInput = z.infer<typeof chatRequestSchema>;
 
@@ -168,8 +182,12 @@ const PENDING_ATTACHMENT_FIELDS = "id, filename, kind, mime_type, storage_path, 
  * then execution, usage, verification and memory in `runTurn`. Deterministic rules first: images, apps and
  * "@Albert", Confronter and the web-search switch are decided by rules, never by a model.
  */
-export async function prepareChatTurn(ctx: MemberContext, input: ChatRequestInput, options: { clock?: StageClock } = {}): Promise<Prepared> {
+export async function prepareChatTurn(ctx: MemberContext, request: ChatRequestInput, options: { clock?: StageClock } = {}): Promise<Prepared> {
   const clock = options.clock ?? startStageClock();
+  // A block's result is posted as the person's message: its block is written here from the checked fields, so the
+  // stored text is always one the parts reader accepts. From here on it is an ordinary message (Hide included).
+  const input: ChatRequestInput =
+    request.result && request.message ? { ...request, message: { ...request.message, content: postedResult(request.message.content, request.result) } } : request;
 
   const scope = await turnScope(ctx, input);
   clock.end("scope");

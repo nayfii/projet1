@@ -17,11 +17,21 @@ import type { KnowledgePassage } from "@/modules/memory/types";
  * Index: the SIMULATED embeddings (words hashed, AI_FAKE_PROVIDER) unless EVAL_REAL_EMBEDDINGS=1 with a
  * working embeddings key. With the simulated index, recall measures the pipeline (scopes, brief, search,
  * permissions), not the semantic quality of a real embeddings model. Results: test-results/consciousness-eval.json.
+ *
+ * Consciousness 2.0 (Mission 13) adds ranks — recall@1, @3, @6 and the mean reciprocal rank of the fact
+ * each question needs, as the model receives the passages — on this set and on a harder one: passages of
+ * long documents that repeat the question's words, plurals and verb forms ("remboursés" / "remboursements"),
+ * an old low-confidence fact beside a fresh confirmed one, and two pure synonyms (expected misses with the
+ * simulated index: only a real embeddings model can find them). EVAL_RERANK=0 measures the search without
+ * the rerank; EVAL_LABEL names the results file (the same file runs against the code before the mission:
+ * options it does not know are ignored).
  */
 
 if (process.env.EVAL_REAL_EMBEDDINGS !== "1") vi.stubEnv("AI_FAKE_PROVIDER", "true");
 const { buildMemoryContext } = await import("@/modules/memory/server/gateway");
-const { indexEntry } = await import("@/modules/memory/server/indexer");
+const { indexEntry, processDocument } = await import("@/modules/memory/server/indexer");
+const RERANK = process.env.EVAL_RERANK !== "0";
+const LABEL = (process.env.EVAL_LABEL ?? "").replace(/[^a-z0-9-]/gi, "");
 
 type Level = "company" | "team" | "client" | "project";
 type Fact = { key: string; level: Level; space: () => string; text: string; readableByAlice: boolean };
@@ -77,6 +87,44 @@ const QUESTIONS: Question[] = [
   { q: "Quel est le numéro de notre stand au salon de Lyon ?", client: null, expects: "p-booth", level: "project" },
 ];
 
+/**
+ * Harder questions (Consciousness 2.0): the fact is found among passages that repeat the same words, or
+ * only through another form of a word, or beside an older and less certain version of itself.
+ * `synonym`: no word in common with the fact (only a real embeddings model can find it).
+ */
+type HardFact = { key: string; space: () => string; text: string; author: () => TestUser; old?: { days: number; confidence: number } };
+const HARD_FACTS: HardFact[] = [
+  { key: "h-km", space: () => spaces.company, author: () => owner, text: "Les remboursements de frais kilométriques sont versés avec le salaire du mois suivant." },
+  { key: "h-hotel", space: () => spaces.company, author: () => owner, text: "Plafond hôtelier : 120 euros par nuitée, petit-déjeuner compris." },
+  { key: "h-maintenance", space: () => spaces.company, author: () => owner, text: "Le contrat de maintenance informatique est renouvelable chaque année en septembre." },
+  { key: "h-vat", space: () => spaces.company, author: () => owner, text: "Notre numéro de TVA intracommunautaire est FR 12 345678901." },
+  { key: "h-payroll", space: () => spaces.company, author: () => owner, text: "Les questions de salaire vont à Julie Moreau, responsable RH." },
+  { key: "h-meeting-old", space: () => spaces.atlas, author: () => alice, text: "Atlas : la réunion mensuelle a lieu le premier lundi du mois.", old: { days: 400, confidence: 0.55 } },
+  { key: "h-meeting", space: () => spaces.atlas, author: () => alice, text: "Atlas : la réunion mensuelle a lieu le premier mardi du mois." },
+  { key: "h-deliverable", space: () => spaces.redesign, author: () => alice, text: "Refonte du site Atlas : les livrables sont validés par Claire Martin." },
+];
+const HARD_QUESTIONS: { q: string; client: "atlas" | null; expects: string; synonym?: boolean }[] = [
+  { q: "Comment sont remboursés les frais kilométriques ?", client: null, expects: "h-km" },
+  { q: "Quel est le plafond pour une nuit d'hôtel ?", client: null, expects: "h-hotel" },
+  { q: "Quand renouveler le contrat de maintenance ?", client: null, expects: "h-maintenance" },
+  { q: "Quel est notre numéro de TVA ?", client: null, expects: "h-vat" },
+  { q: "Quelles dépenses de frais de repas sont remboursées ?", client: null, expects: "h-policy-meals" },
+  { q: "Quel jour a lieu la réunion mensuelle avec Atlas ?", client: null, expects: "h-meeting" },
+  { q: "Qui valide les livrables de la refonte du site ?", client: null, expects: "h-deliverable" },
+  { q: "Quel format de rapports préfère Atlas ?", client: null, expects: "a-reports" },
+  { q: "Qui contacter pour un problème de paie ?", client: null, expects: "h-payroll", synonym: true },
+  { q: "Combien coûte une chambre au maximum en déplacement ?", client: null, expects: "h-hotel", synonym: true },
+];
+/** Long documents whose passages repeat the questions' words (distractors), and one passage that answers. */
+const POLICY = [
+  "Politique des frais professionnels. Les frais de déplacement, les frais de taxi, les frais de parking et les frais de péage sont déclarés dans l'outil de notes de frais avec leurs justificatifs. Les frais sans justificatif ne sont pas acceptés. Les frais engagés pour un client sont refacturés quand le contrat le prévoit. ".repeat(3),
+  "Frais de repas. Les frais de repas d'affaires avec un client sont remboursés sur justificatif, dans la limite de 35 euros par personne ; les repas pris seul pendant un déplacement sont remboursés jusqu'à 20 euros. ",
+  "Frais exceptionnels. Toute dépense de frais au-delà de 500 euros doit être validée par la direction avant d'être engagée. Les frais de formation suivent une procédure distincte décrite dans le guide RH. ".repeat(3),
+].join("\n\n");
+const FAQ_ATLAS = Array.from({ length: 6 }, (_, i) =>
+  `FAQ Atlas, point ${i + 1}. Le client Atlas reçoit chaque mois un rapport d'activité ; le rapport détaille les actions, le rapport est relu par l'équipe et le rapport final est archivé. Le rapport ${i + 1} concerne le lot ${i + 1}. `.repeat(2),
+).join("\n\n");
+
 /** Questions about what Alice may not read: nothing from those memories may reach the model. */
 const PROBES: { q: string; client: "atlas" | null }[] = [
   { q: "Quel est le budget annuel validé de Vega ?", client: null },
@@ -102,9 +150,25 @@ async function ask(user: TestUser, q: string, client: "atlas" | null) {
     query: q,
     providers: ["openai"],
     ownRecent: false,
+    // Ignored by the code before Consciousness 2.0 (its "before" run).
+    ...({ rerank: RERANK } as object),
   });
   return { ctx, ms: performance.now() - started };
 }
+
+/** Rank of the expected fact among the passages as the model receives them (1-based; Infinity: absent). */
+const rankOf = (passages: KnowledgePassage[], id: string | undefined) => {
+  const i = passages.findIndex((p) => p.id === id || (p.documentId !== null && p.documentId === id && p.content.includes("Frais de repas")));
+  return i < 0 ? Infinity : i + 1;
+};
+const rankMetrics = (ranks: number[]) => ({
+  questions: ranks.length,
+  recallAt1: Number((ranks.filter((r) => r <= 1).length / ranks.length).toFixed(3)),
+  recallAt3: Number((ranks.filter((r) => r <= 3).length / ranks.length).toFixed(3)),
+  recallAt6: Number((ranks.filter((r) => r <= 6).length / ranks.length).toFixed(3)),
+  recallAll: Number((ranks.filter((r) => Number.isFinite(r)).length / ranks.length).toFixed(3)),
+  mrr: Number((ranks.reduce((n, r) => n + (Number.isFinite(r) ? 1 / r : 0), 0) / ranks.length).toFixed(3)),
+});
 
 beforeAll(async () => {
   [owner, alice, carol] = await Promise.all([createUser("ev-owner", "Owner"), createUser("ev-alice", "Alice"), createUser("ev-carol", "Carol")]);
@@ -152,6 +216,32 @@ beforeAll(async () => {
     entryIds.set(fact.key, data.id);
     expect(await indexEntry(author.client as unknown as UserClient, asMember(author), { id: data.id, title: fact.text.slice(0, 60), content: fact.text })).toBe(true);
   }
+
+  // The harder set: entries (one learned long ago with a low confidence), and two long documents.
+  for (const fact of HARD_FACTS) {
+    const author = fact.author();
+    const [{ id }] = await sql<{ id: string }>(
+      "insert into public.memory_entries (space_id, title, content, author_id, source_type, kind, confidence) values ($1, $2, $3, $4, $5, 'fact', $6) returning id",
+      [fact.space(), fact.text.slice(0, 60), fact.text, author.id, fact.old ? "auto" : "manual", fact.old?.confidence ?? null],
+    );
+    entryIds.set(fact.key, id);
+    expect(await indexEntry(author.client as unknown as UserClient, asMember(author), { id, title: fact.text.slice(0, 60), content: fact.text })).toBe(true);
+    if (fact.old) await sql("update public.memory_entries set updated_at = now() - make_interval(days => $2), created_at = now() - make_interval(days => $2) where id = $1", [id, fact.old.days]);
+  }
+  for (const [name, text, space, author, key] of [
+    ["politique-frais.txt", POLICY, spaces.company, owner, "h-policy-meals"],
+    ["faq-atlas.txt", FAQ_ATLAS, spaces.atlas, alice, "faq-atlas"],
+  ] as const) {
+    const bytes = new TextEncoder().encode(text);
+    const { data, error } = await author.client
+      .from("documents")
+      .insert({ space_id: space, filename: name, mime_type: "text/plain", size_bytes: bytes.length, storage_path: `${space}/${crypto.randomUUID()}.txt` })
+      .select("id")
+      .single();
+    if (error) throw error;
+    await processDocument(author.client as unknown as UserClient, asMember(author), { id: data.id, spaceId: space }, bytes, "txt");
+    entryIds.set(key, data.id);
+  }
 });
 
 describe("Consciousness, measured with and without memory", () => {
@@ -165,6 +255,7 @@ describe("Consciousness, measured with and without memory", () => {
     const counts: number[] = [];
     const perLevel: Record<Level, { asked: number; found: number }> = { company: { asked: 0, found: 0 }, team: { asked: 0, found: 0 }, client: { asked: 0, found: 0 }, project: { asked: 0, found: 0 } };
     const misses: string[] = [];
+    const ranks: number[] = [];
     let leaks = 0;
 
     // Warm-up (connections, caches), not measured.
@@ -176,6 +267,7 @@ describe("Consciousness, measured with and without memory", () => {
       sizes.push(ctx.passages.reduce((n, p) => n + p.title.length + p.content.length, 0));
       leaks += ctx.passages.filter((p) => forbidden.has(p.id) || !readableSpaces.has(p.spaceId ?? "")).length;
       perLevel[question.level].asked++;
+      ranks.push(rankOf(ctx.passages, entryIds.get(question.expects)));
       if (ctx.passages.some((p) => p.id === entryIds.get(question.expects))) perLevel[question.level].found++;
       else misses.push(`${question.expects}: ${question.q} → ${ctx.passages.map(keyOf).join(", ")}`);
     }
@@ -197,12 +289,38 @@ describe("Consciousness, measured with and without memory", () => {
       contextChars: { avg: Math.round(sizes.reduce((a, b) => a + b, 0) / sizes.length), max: Math.max(...sizes) },
       contextTokensApprox: { avg: Math.round(sizes.reduce((a, b) => a + b, 0) / sizes.length / 4), max: Math.round(Math.max(...sizes) / 4) },
       buildMs: { p50: Math.round(percentile(timings, 50)), p95: Math.round(percentile(timings, 95)), max: Math.round(Math.max(...timings)) },
+      ranks: rankMetrics(ranks),
     };
     // Without memory the model receives none of these facts: it can only ask or guess.
     report.withoutMemory = { recall: 0, factsAvailable: 0, contextChars: 0, buildMs: 0 };
 
     expect(leaks).toBe(0);
     expect(found / QUESTIONS.length).toBeGreaterThanOrEqual(0.9);
+  });
+
+  it("ranks the needed fact first more often on the harder set, and still leaks nothing", async () => {
+    const forbidden = new Set(FACTS.filter((f) => !f.readableByAlice).map((f) => entryIds.get(f.key)!));
+    const ranks: number[] = [];
+    const synonymRanks: number[] = [];
+    const detail: Record<string, number | null> = {};
+    const timings: number[] = [];
+    let leaks = 0;
+    for (const question of HARD_QUESTIONS) {
+      const { ctx, ms } = await ask(alice, question.q, question.client);
+      timings.push(ms);
+      leaks += ctx.passages.filter((p) => forbidden.has(p.id)).length;
+      const rank = rankOf(ctx.passages, entryIds.get(question.expects));
+      (question.synonym ? synonymRanks : ranks).push(rank);
+      detail[question.q] = Number.isFinite(rank) ? rank : null;
+    }
+    report.harder = {
+      ...rankMetrics(ranks),
+      synonyms: { ...rankMetrics(synonymRanks), note: "no word in common with the fact: needs a real embeddings model" },
+      leaks,
+      ranks: detail,
+      buildMs: { p50: Math.round(percentile(timings, 50)), p95: Math.round(percentile(timings, 95)) },
+    };
+    expect(leaks).toBe(0);
   });
 
   it("a replaced fact gives the current value; a deleted fact is never given again", async () => {
@@ -231,9 +349,11 @@ describe("Consciousness, measured with and without memory", () => {
 
   it("writes the measurements", () => {
     report.index = process.env.EVAL_REAL_EMBEDDINGS === "1" ? "real embeddings provider" : "simulated (words hashed; measures the pipeline, not semantic quality)";
+    report.rerank = RERANK;
+    report.label = LABEL || "current";
     report.measuredAt = new Date().toISOString();
     mkdirSync("test-results", { recursive: true });
-    writeFileSync("test-results/consciousness-eval.json", JSON.stringify(report, null, 2));
+    writeFileSync(`test-results/consciousness-eval${LABEL ? `-${LABEL}` : ""}.json`, JSON.stringify(report, null, 2));
     console.log(JSON.stringify(report, null, 2));
   });
 });

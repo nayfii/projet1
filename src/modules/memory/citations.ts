@@ -35,6 +35,7 @@ export function toSourceProofs(knowledge: KnowledgePassage[], positions: number[
       charStart: k.charStart,
       charEnd: k.charEnd,
       ...(k.meeting ? { meeting: k.meeting } : {}),
+      why: k.why ?? null,
     };
   });
 }

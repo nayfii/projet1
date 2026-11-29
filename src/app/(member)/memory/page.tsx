@@ -10,7 +10,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { listMemorySpaces, projectsAvailable } from "@/modules/memory/server/queries";
-import { consciousnessOverview } from "@/modules/memory/server/knowledge";
+import { consciousnessOverview, memoryControlCenter } from "@/modules/memory/server/knowledge";
+import { ControlCenter } from "@/modules/memory/ui/control-center";
 import { memoryLabel } from "@/modules/memory/labels";
 import { NewProjectButton } from "@/modules/memory/ui/new-project";
 import { AccessRequestQueue, MyAccessRequests, ProposalQueue } from "@/modules/memory/ui/consciousness-queues";
@@ -27,14 +28,17 @@ export async function generateMetadata(): Promise<Metadata> {
  */
 export default async function MemoryPage() {
   const ctx = await requireMember();
-  const [t, tc, tImport, format, spaces, overview, projectsReady] = await Promise.all([
+  const readable = listMemorySpaces(ctx);
+  const [t, tc, tImport, format, spaces, overview, projectsReady, control] = await Promise.all([
     getTranslations("memory"),
     getTranslations("consciousness.hub"),
     getTranslations("knowledgeImport"),
     getFormatter(),
-    listMemorySpaces(ctx),
-    consciousnessOverview(ctx),
+    readable,
+    consciousnessOverview(ctx, readable),
     projectsAvailable(),
+    // Consciousness 2.0: health per level, what needs a person, last maintenance (null before the migration).
+    memoryControlCenter(ctx, readable),
   ]);
   // Relative dates count from this request (an explicit "now": no environment fallback).
   const now = new Date();
@@ -82,6 +86,12 @@ export default async function MemoryPage() {
           </Card>
         ))}
       </div>
+
+      {control ? (
+        <div className="mb-8">
+          <ControlCenter data={control} now={now.toISOString()} />
+        </div>
+      ) : null}
 
       {overview.proposals.length > 0 || overview.toDecide.length > 0 ? (
         <div className="mb-8 space-y-6">

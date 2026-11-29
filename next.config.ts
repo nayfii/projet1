@@ -51,7 +51,12 @@ const nextConfig: NextConfig = {
     },
   },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      // The frame of an HTML artifact is shown inside our own pages (its own policy: frame-ancestors 'self', sandboxed,
+      // no network — src/lib/csp.ts `artifactFramePolicy`). This route only; DENY everywhere else.
+      { source: "/api/messages/:id/artifacts/:index/frame", headers: [{ key: "X-Frame-Options", value: "SAMEORIGIN" }] },
+    ];
   },
 };
 

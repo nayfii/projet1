@@ -12,39 +12,44 @@ export async function shot(page: Page, name: string) {
   if (shots) await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true });
 }
 
-/** Signs in with a magic link read from the local test mailbox. */
 /** E2E_THEME=light: the same screens in the light theme (screenshots for the visual check). */
 export async function applyTheme(page: Page) {
   if (process.env.E2E_THEME) await page.context().addCookies([{ name: "theme", value: process.env.E2E_THEME, url: process.env.E2E_BASE_URL ?? "http://localhost:3000" }]);
 }
 
+/** Where the links of our e-mails point: the app's configured address (NEXT_PUBLIC_APP_URL of the local build). */
+const LINK_ORIGIN = "http://localhost:3000";
+
+/**
+ * Opens an e-mail's link at the address under test (Playwright's baseURL, e.g. a second server on :3100). The link's
+ * origin is rewritten; the auth server's redirect back to the configured address (a sign-in asked in this browser
+ * confirms through it) cannot be rerouted in the browser, which routes only a navigation's first request, so the
+ * redirects are followed by request (same cookies) until one comes back to the app, which the browser opens here.
+ */
+async function openLinkHere(page: Page, link: string, here: string) {
+  if (here === LINK_ORIGIN) return page.goto(link);
+  const local = (u: URL) => (u.origin === LINK_ORIGIN ? new URL(u.pathname + u.search + u.hash, here) : u);
+  let url = local(new URL(link));
+  for (let hop = 0; hop < 5; hop++) {
+    const response = await page.request.get(url.toString(), { maxRedirects: 0 });
+    const location = response.headers()["location"];
+    if (response.status() < 300 || response.status() >= 400 || !location) break;
+    url = local(new URL(location, url));
+    if (url.origin === here) break;
+  }
+  return page.goto(url.toString());
+}
+
+/** Signs in with a magic link read from the local test mailbox, followed at the address under test. */
 export async function signIn(page: Page, email: string) {
   const before = new Date(Date.now() - 1000);
   await applyTheme(page);
   await page.goto("/login");
+  const here = new URL(page.url()).origin;
   await page.getByLabel("Adresse e-mail").fill(email);
   await page.getByRole("button", { name: "Recevoir mon lien" }).click();
   await expect(page.getByRole("heading", { name: "Vérifiez votre boîte mail" })).toBeVisible();
-  // The e-mail's link points at the configured address (:3000): followed at this run's own address. The
-  // sign-in then sends the browser back to the configured address once (`next`, Supabase's redirect):
-  // that request is caught and made here instead (the session cookie is per host, not per port).
-  const link = new URL(await latestLinkFor(email, before));
-  const here = new URL(process.env.E2E_BASE_URL ?? link.origin);
-  link.protocol = here.protocol;
-  link.host = here.host;
-  if (rerouted) {
-    const toConfigured = page.waitForRequest((r) => r.url().startsWith("http://localhost:3000/"), { timeout: 20_000 }).catch(() => null);
-    await page.goto(link.toString()).catch(() => undefined);
-    const caught = await toConfigured;
-    if (caught) {
-      const target = new URL(caught.url());
-      // The browser first shows its error page for the refused address: then this one opens.
-      await page.waitForURL(/^chrome-error:/, { timeout: 5_000 }).catch(() => undefined);
-      await page.goto(`${here.origin}${target.pathname}${target.search}`);
-    }
-  } else {
-    await page.goto(link.toString());
-  }
+  await openLinkHere(page, await latestLinkFor(email, before), here);
   await passTwoStep(page, email);
 }
 
@@ -109,9 +114,8 @@ async function localDb(sql: string, params: unknown[]) {
 }
 
 /**
- * signIn() that also works against another address (followLinksHere on the context): the e-mail's link
- * ends on the configured address, whose session cookie (per host) is the same here; the page then opens
- * `landing` here. `twoStep` (our team): a development server runs the set-up step twice (React's strict
+ * signIn() that also works against another address (followLinksHere on the context): the e-mail's link is
+ * followed here (`openLinkHere`), then the page opens `landing` here. `twoStep` (our team): a development server runs the set-up step twice (React's strict
  * mode), which the auth server refuses, so a verified key is set in the local database instead and the
  * sign-in asks for its code.
  */
@@ -123,7 +127,7 @@ export async function signInHere(page: Page, email: string, landing: string, opt
   await page.getByLabel("Adresse e-mail").fill(email);
   await page.getByRole("button", { name: "Recevoir mon lien" }).click();
   await expect(page.getByRole("heading", { name: "Vérifiez votre boîte mail" })).toBeVisible();
-  await page.goto(await latestLinkFor(email, before)).catch(() => undefined);
+  await openLinkHere(page, await latestLinkFor(email, before), new URL(page.url()).origin).catch(() => undefined);
   await expect.poll(async () => (await page.context().cookies()).some((c) => c.name.includes("auth-token") && !c.name.includes("code-verifier")), { timeout: 20_000 }).toBe(true);
   if (options.twoStep) {
     const secret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";

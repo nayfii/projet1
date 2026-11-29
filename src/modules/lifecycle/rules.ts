@@ -13,3 +13,17 @@ export const DOCUMENT_LEASE_MINUTES = 10;
 export const INTERRUPTED_ANSWER_MINUTES = 10;
 /** Rows one sweep touches at most per call (the clock comes back every few minutes). */
 export const SWEEP_BATCH = 500;
+
+/**
+ * Consciousness maintenance (Mission 12). Entries compared with their neighbours per pass; how close in
+ * meaning two entries must be to be compared for a duplicate or a contradiction (cosine of the vectors).
+ */
+export const MEMORY_SCAN_BATCH = 100;
+export const MEMORY_FLAG_SIMILARITY = 0.9;
+/**
+ * Re-indexing with the configured embeddings model: rows per batch (entries and passages each), batches
+ * per pass (30 s at most), and the pause after a provider failure (no call again and again meanwhile).
+ */
+export const MEMORY_REINDEX_BATCH = 96;
+export const MEMORY_REINDEX_ROUNDS = 3;
+export const MEMORY_REINDEX_PAUSE_MINUTES = 60;

@@ -36,6 +36,8 @@ settings or our console's Plugins page — never in the chat or the repository. 
 | 17 Reading aloud | natural voices (today: the device's own voices, free, nothing leaves the device) | OpenAI voices: decide whether protected values (names, IBAN…) are read out — which sends them to OpenAI — or replaced by neutral words |
 | 17 Deep research | a credit price per research | set in our console (Plans); needs the provider keys (#1–3) |
 | 28/61 Error tracking | front and back errors with correlation | Sentry (EU region) or equivalent — paid beyond the free tier |
+| 11–13 Consciousness quality | answer quality and search by meaning measured with real models (the benchmark exists: `EVAL_REAL_EMBEDDINGS=1` on `tests/integration/consciousness-eval.test.ts`) | OpenAI credit (#1), or `EMBEDDINGS_PROVIDER=google` + key (#3). (The save-time gap is closed: a memory kept away from the embeddings provider is never sent to it and is found by its words only.) Still open with CON-31: cloud vs local embeddings |
+| 16 Created apps' own address (optional) | HTML artifacts (apps, sites, dashboards, prototypes) run since 2026-11-29 in a frame served by our own site, sandboxed (opaque origin, no network: docs/SECURITY.md); no library was added for it | keep our site (enough with the sandbox and policies) or serve the frames from a separate web address, as the big products do, for one more barrier against browser flaws — a small yearly domain cost; founder's decision, later (CHAT_PARITY §3 point 7) |
 
 ## Rules
 - Never simulate a missing service in production: the feature says "Bientôt" or explains what is missing.

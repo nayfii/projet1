@@ -1,3 +1,7 @@
+import type { PassageWhy } from "./rerank";
+
+export type { PassageWhy };
+
 /** The five levels of Consciousness are personal notes (separate) plus these four kinds of memory. */
 export type MemoryKind = "company" | "client" | "team" | "project";
 
@@ -28,6 +32,10 @@ export type KnowledgePassage = {
   replaced?: { content: string; on: string };
   /** Cendr Meeting: a passage of a meeting's transcript (or its report: no segment), where it is said. */
   meeting?: MeetingSourceRef;
+  /** Why it was given (how it matched, the question's words in it, freshness, confidence): kept with Source Proof. */
+  why?: PassageWhy;
+  /** Memory entries: their subject key (conflicts are flagged on it). */
+  subjectKey?: string | null;
 };
 
 /** Where a quote of a meeting sits: the meeting, the transcript's passage (null: its report), its time. */
@@ -57,12 +65,14 @@ export type SourceProof = {
   removed?: boolean;
   /** A meeting's transcript or report (Cendr Meeting): opens the meeting at that passage. */
   meeting?: MeetingSourceRef | null;
+  /** Why it was given to the model (Consciousness 2.0); absent on answers older than it. */
+  why?: PassageWhy | null;
 };
 
 /** Context Gateway trace, saved on the answer: exactly what memory the model received (ids only). */
 export type MemoryTrace = {
   /** What the model received: t = entry or document passage, s = memory, r = why. */
-  used: { t: "e" | "d"; id: string; s: string; r: "brief" | "search" }[];
+  used: { t: "e" | "d"; id: string; s: string; r: "brief" | "search"; v?: "meaning" | "words" | "both" }[];
   /** The person's own recent messages given while their learning was not done yet. */
   recent: number;
   /** Time spent waiting for a learning in progress (ms). */

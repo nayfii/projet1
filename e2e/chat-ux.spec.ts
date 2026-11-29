@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { signIn, skipAvatarStep } from "./helpers";
 
@@ -300,6 +301,39 @@ test("slides and a spreadsheet get their own views", async () => {
   await panel.getByRole("button", { name: "Télécharger" }).click();
   const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: "Excel (.xlsx)" }).click()]);
   expect(file.suggestedFilename()).toMatch(/budget-trimestriel\.xlsx$/);
+});
+
+test("an app opens in the workspace and runs in its isolated frame; its code and its HTML file", async () => {
+  await send("Fais-moi un petit compteur [[app]]");
+  const panel = page.getByTestId("artifact-panel");
+  await expect(panel.getByRole("heading", { level: 2 })).toHaveText("[TEST] Compteur");
+  await expect(answers().last().getByTestId("artifact-card")).toContainText("Application web · version 1");
+  // The model's code runs (its script wrote "Prêt", its button counts)…
+  const app = page.frameLocator('[data-testid="artifact-frame"]');
+  await expect(app.getByText("Prêt")).toBeVisible();
+  await app.getByRole("button", { name: "Ajouter" }).click();
+  await app.getByRole("button", { name: "Ajouter" }).click();
+  await expect(app.locator("#count")).toHaveText("2");
+  // …but cannot reach the network, even by its own request.
+  await expect(app.getByText("Réseau : bloqué")).toBeVisible();
+  await expect(panel).toContainText("sans accès à internet");
+  // Its code: the frame is gone while the code is shown, back with the preview.
+  await panel.getByRole("tab", { name: "Code" }).click();
+  await expect(page.getByTestId("artifact-frame")).toHaveCount(0);
+  await expect(panel.locator("pre")).toContainText('addEventListener("click"');
+  await panel.getByRole("tab", { name: "Aperçu" }).click();
+  await expect(app.getByText("Prêt")).toBeVisible();
+  // Downloaded as a page that keeps the no-network policy, without its outside resources.
+  await panel.getByRole("button", { name: "Télécharger" }).click();
+  const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: "Page HTML (.html)" }).click()]);
+  expect(file.suggestedFilename()).toMatch(/test-compteur\.html$/);
+  const saved = readFileSync((await file.path())!, "utf8");
+  expect(saved).toContain(`<meta http-equiv="Content-Security-Policy" content="default-src 'none'`);
+  expect(saved).toContain('document.getElementById("status").textContent = "Prêt"');
+  expect(saved).not.toContain("cdn.example.com");
+  // Closed: the frame goes with the workspace.
+  await panel.getByRole("button", { name: "Fermer l'espace de travail" }).click();
+  await expect(page.getByTestId("artifact-frame")).toHaveCount(0);
 });
 
 test("@Albert prepares a meeting or writes its minutes with the meeting apps, in the conversation", async () => {

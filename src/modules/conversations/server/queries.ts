@@ -153,14 +153,17 @@ async function loadTimeline(supabase: UserClientLike, conversationId: string, id
     start_ms?: number | null;
     /** The passage's time is estimated within a recorded part (exact for subtitles). */
     segment?: { approximate: boolean } | null;
+    /** Why the passage was given (Consciousness 2.0); absent on a database before it. */
+    why?: SourceProof["why"];
     space: { kind: SourceProof["spaceKind"]; client: { name: string } | null; team?: { name: string } | null; project?: { name: string } | null } | null;
   };
   // A database without team and project memories yet (a preview before the V1.1 migration): clients only.
   const sourceRows =
     (await sources(
-      `${SOURCE_COLUMNS}, removed_at, meeting_id, meeting_segment_id, start_ms, segment:meeting_segments(approximate), space:memory_spaces(kind, client:clients(name), team:teams(name), project:projects(name))`,
+      `${SOURCE_COLUMNS}, removed_at, why, meeting_id, meeting_segment_id, start_ms, segment:meeting_segments(approximate), space:memory_spaces(kind, client:clients(name), team:teams(name), project:projects(name))`,
     )) ??
     // A database without Cendr Meeting yet (a preview before its migration).
+    (await sources(`${SOURCE_COLUMNS}, removed_at, why, space:memory_spaces(kind, client:clients(name), team:teams(name), project:projects(name))`)) ??
     (await sources(`${SOURCE_COLUMNS}, removed_at, space:memory_spaces(kind, client:clients(name), team:teams(name), project:projects(name))`)) ??
     (await sources(`${SOURCE_COLUMNS}, space:memory_spaces(kind, client:clients(name), team:teams(name), project:projects(name))`)) ??
     (await sources(`${SOURCE_COLUMNS}, space:memory_spaces(kind, client:clients(name))`)) ??
@@ -185,6 +188,7 @@ async function loadTimeline(supabase: UserClientLike, conversationId: string, id
       charEnd: r.char_end,
       ...(r.removed_at ? { removed: true } : {}),
       ...(r.meeting_id ? { meeting: { id: r.meeting_id, segmentId: r.meeting_segment_id ?? null, startMs: r.start_ms ?? null, approximate: r.segment?.approximate ?? true } } : {}),
+      ...(r.why && !r.removed_at ? { why: r.why } : {}),
     });
     sourcesByMessage.set(r.message_id, list);
   }

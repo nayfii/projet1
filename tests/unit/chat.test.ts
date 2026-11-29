@@ -7,6 +7,9 @@ import { classifyTask, routeRequest } from "@/modules/providers/router";
 import { resolveModel, resolveModelAvoiding, type CompanyModels } from "@/modules/providers/server/models";
 import { normalizeProviderError } from "@/modules/providers/errors";
 import { buildChatContext, contextBudget, CHAT_CONTEXT_CAP } from "@/modules/conversations/context";
+import { partsOf, textForModel } from "@/modules/conversations/parts";
+import { postedResult, readResult, serializeResult } from "@/modules/conversations/blocks/result";
+import { artifactsIn } from "@/modules/artifacts/parse";
 import { buildSystemPrompt, buildTurnContext, CLARIFICATION_RULES } from "@/modules/conversations/system-prompt";
 import { splitNdjson } from "@/modules/conversations/ndjson";
 import { computeCharge } from "@/modules/usage/credits";
@@ -277,6 +280,73 @@ describe("single context builder (model-independent knowledge)", () => {
     expect(context.messages[0].content.some((p) => p.type === "image")).toBe(false);
     expect((context.messages[0].content[0] as { text: string }).text).toContain("not shown again");
     expect(context.messages[2].content.some((p) => p.type === "image")).toBe(true);
+  });
+});
+
+describe("message parts: what a model made survives a model switch (CHAT_PARITY 14.2, CP-02)", () => {
+  const invoice = ["````artifact-document", "id: facture-test", "title: Facture Martin", "", "# Facture", "", "| Total | 1200 |", "|---|---|", "````"].join("\n");
+  const chart = ["```chart", JSON.stringify({ type: "line", labels: ["Jan"], series: [{ name: "CA", values: [3] }] }), "```"].join("\n");
+  const quiz = { of: "quiz", key: "quiz-onboarding", title: "Quiz — Accueil", summary: "7 / 10", details: "1. Capitale de la France : Paris (juste)\n2. Couleur : rouge (faux, réponse : bleu)" };
+
+  it("cuts a message at its artifacts, blocks and results; the parts give the text back", () => {
+    const answer = `Voici la facture.\n\n${invoice}\n\nEt le graphique :\n\n${chart}\n\n\`\`\`python\nprint(1)\n\`\`\`\n\nFin.`;
+    const parts = partsOf(answer);
+    expect(parts.map((p) => p.type)).toEqual(["text", "artifact", "text", "block", "text"]);
+    expect(parts.map((p) => ("raw" in p ? p.raw : "")).join("")).toBe(answer);
+    expect(parts[1]).toMatchObject({ type: "artifact", index: 0, artifact: { kind: "document", key: "facture-test", title: "Facture Martin" } });
+    expect(parts[3]).toMatchObject({ type: "block", block: { id: "chart" } });
+    // Ordinary code stays inside the text.
+    expect((parts[4] as { raw: string }).raw).toContain("print(1)");
+    // The artifact's index is the one its download counts (`artifactsIn`).
+    expect(artifactsIn(answer).map((a) => a.key)).toEqual(["facture-test"]);
+  });
+
+  it("reads a posted result back, checked; a block still being written, or a malformed one, stays text", () => {
+    const posted = postedResult("Mes réponses au quiz", quiz);
+    const parts = partsOf(posted);
+    expect(parts.map((p) => p.type)).toEqual(["text", "result"]);
+    expect(parts[1]).toEqual({ type: "result", raw: serializeResult(quiz), result: { ...quiz } });
+    expect(partsOf(posted.slice(0, -4)).map((p) => p.type)).toEqual(["text"]);
+    for (const inner of ["of: Quiz\nsummary: 1", "of: quiz", "summary: 7 / 10", `of: quiz\nsummary: ${"x".repeat(301)}`, "of: quiz\nkey: Pas Un Id\nsummary: 1"]) {
+      expect(readResult(inner)).toBeNull();
+      expect(partsOf(`\`\`\`result\n${inner}\n\`\`\``).map((p) => p.type)).toEqual(["text"]);
+    }
+  });
+
+  it("keeps a result's details inside its block, whatever they hold", () => {
+    const tricky = { of: "calculator", summary: "Total : 42", details: "Étape 1\n```\nnot a fence end\n```\n````\nstill inside" };
+    expect(partsOf(serializeResult(tricky))).toEqual([{ type: "result", raw: serializeResult(tricky), result: { key: null, title: "", ...tricky } }]);
+    // Fields on one line: a line break cannot add a header.
+    expect(readResult(serializeResult({ of: "quiz", summary: "7\nkey: forged", title: "A\nB" }).split("\n").slice(1, -1).join("\n"))).toMatchObject({ summary: "7 key: forged", title: "A B", key: null });
+  });
+
+  it("lists the message's files and web pages after its text, when given", () => {
+    const parts = partsOf("Bonjour", {
+      attachments: [{ id: "a1", filename: "devis.pdf", kind: "document", truncated: false }],
+      webSources: [{ url: "https://example.com/a", title: "A" }],
+    });
+    expect(parts.map((p) => p.type)).toEqual(["text", "attachment", "web"]);
+  });
+
+  it("the next model, whichever it is, reads a result as one compact text and an artifact in full", () => {
+    const history = [
+      { role: "user" as const, text: "Prépare la facture" },
+      { role: "assistant" as const, text: `Voici.\n\n${invoice}` },
+      { role: "user" as const, text: postedResult("Mes réponses", quiz) },
+      { role: "user" as const, text: "Corrige ma deuxième réponse" },
+    ];
+    const context = buildChatContext({ system: "SYSTEM", history, budgetTokens: 20_000 });
+    const sent = context.messages.map((m) => m.content.map((p) => (p.type === "text" ? p.text : "")).join(""));
+    expect(sent[1]).toContain(invoice);
+    expect(sent[2]).toContain('[Result posted by the person in the workspace — quiz "Quiz — Accueil" (id quiz-onboarding): 7 / 10]');
+    expect(sent[2]).toContain("Couleur : rouge (faux, réponse : bleu)");
+    expect(sent[2]).not.toContain("```result");
+    // A model's own turn is not rewritten, even if it wrote such a block.
+    const echoed = buildChatContext({ system: "SYSTEM", history: [{ role: "user", text: "?" }, { role: "assistant", text: serializeResult(quiz) }, { role: "user", text: "ok" }], budgetTokens: 20_000 });
+    expect(echoed.messages[1].content.map((p) => (p.type === "text" ? p.text : "")).join("")).toContain("```result");
+    // Long details are bounded for the model (the stored message keeps them all).
+    expect(textForModel(postedResult("", { ...quiz, details: "d".repeat(8_000) })).length).toBeLessThan(4_200);
+    expect(textForModel("Pas de résultat ici")).toBe("Pas de résultat ici");
   });
 });
 

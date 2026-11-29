@@ -108,6 +108,8 @@ test("Bruno opens a new Gemini conversation from Atlas: the facts are there, wit
   const panel = p.getByTestId("memory-used-panel");
   await expect(panel).toContainText("Faits clés du client (toujours transmis)");
   await expect(panel).toContainText("15 000");
+  // Learned facts say they were learned, and how sure the learning was (Consciousness 2.0).
+  await expect(panel.getByTestId("memory-used-why").first()).toContainText("confiance");
   await shot(p, "c3-gemini-uses-memory");
 
   // Claire changes the budget (with Claude); Bruno's next answer has the new one only.
@@ -133,5 +135,12 @@ test("the Consciousness hub shows real counts and the recent learning", async ()
   const main = page.getByRole("main");
   await expect(main.getByTestId("consciousness-stats")).toContainText("Appris cette semaine");
   await expect(main.getByTestId("consciousness-activity")).toContainText("Budget");
+  // Control Center: real counts per level Claire may read, and when the maintenance last ran.
+  const control = main.getByTestId("control-center");
+  await expect(control).toContainText("Santé de la mémoire");
+  await expect(control.getByTestId("control-level-client")).toContainText("Client (1)");
+  await expect(control.getByTestId("control-level-company")).toContainText("Entreprise");
+  await expect(control.getByTestId("control-level-personal")).toBeVisible();
+  await expect(control.getByTestId("control-last-run")).toBeVisible();
   await shot(page, "c5-hub");
 });

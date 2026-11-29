@@ -1297,7 +1297,24 @@
     "meetingTranscript": "Transcript",
     "meetingReport": "Minutes",
     "openMeeting": "Open the meeting at this passage",
-    "removedMeetingBody": "This meeting was deleted after this answer: the passage is no longer shown, and the AI no longer uses it."
+    "removedMeetingBody": "This meeting was deleted after this answer: the passage is no longer shown, and the AI no longer uses it.",
+    "whyTitle": "Why this source",
+    "whyTerm": "“{term}”",
+    "whyBrief": "A key fact of the client: always given to the AI in conversations about this client.",
+    "whyMeaning": "Found by the meaning of your question.",
+    "whyWords": "Found by the words of your question: {terms}.",
+    "whyBoth": "Found by the meaning and the words of your question: {terms}.",
+    "whyWordsNoTerms": "Found by the words of your question.",
+    "whyBothNoTerms": "Found by the meaning and the words of your question.",
+    "whyFresh": "Last changed or confirmed on {date}.",
+    "whyAdded": "Document added on {date}.",
+    "whyStale": "Not confirmed for a long time: it weighed less.",
+    "whyValidUntil": "Valid until {date}.",
+    "whyLearned": "Learned automatically from a conversation.",
+    "whyLearnedConfidence": "Learned automatically from a conversation ({confidence}% confidence).",
+    "whyPerson": "Written by someone in the company.",
+    "whyImport": "Imported from another assistant.",
+    "whyWorkflow": "Added by a workflow."
   },
   "permissions": {
     "title": "Memory permissions",
@@ -2939,7 +2956,78 @@
     "learningOn": "Learning",
     "learningOff": "Private",
     "learningOnHint": "Useful facts from this conversation (decisions, budgets, dates, contacts) enrich {client}'s memory, for your colleagues and every model. Your personal details stay private. Click to keep nothing.",
-    "learningOffHint": "This conversation does not enrich the client's memory. Click to turn it back on."
+    "learningOffHint": "This conversation does not enrich the client's memory. Click to turn it back on.",
+    "via": {
+      "meaning": "Found by meaning",
+      "words": "Found by words",
+      "both": "Found by meaning and words"
+    },
+    "learnedConfidence": "Learned · {confidence}% confidence",
+    "staleShort": "To reconfirm",
+    "conflictWith": "Contradicts the current fact:",
+    "conflictReplace": "Replace the old one",
+    "conflictBoth": "Keep both",
+    "conflictKeep": "Keep the current one",
+    "conflictDone": {
+      "replace": "Replaced: the old fact is kept in the history.",
+      "both": "Both facts are kept.",
+      "keep": "The current fact is kept."
+    },
+    "expiredSince": "no longer valid since",
+    "control": {
+      "title": "Memory health",
+      "lastRun": "Last maintenance {when}",
+      "neverRun": "The automatic maintenance has not run yet.",
+      "allClear": "Nothing to settle: no contradiction, duplicate or old fact to reconfirm.",
+      "level": {
+        "personal": "Personal (yours only)",
+        "company": "Company",
+        "team": "{count, plural, one {Team} other {Teams (#)}}",
+        "client": "{count, plural, one {Client (1)} other {Clients (#)}}",
+        "project": "{count, plural, one {Project (1)} other {Projects (#)}}"
+      },
+      "notes": "{count, plural, =0 {No notes} one {# note} other {# notes}}",
+      "factsDocs": "{facts, plural, one {# fact} other {# facts}} · {documents, plural, one {# document} other {# documents}}",
+      "upToDate": "Up to date",
+      "badge": {
+        "toConfirm": "to confirm",
+        "contradictions": "{count, plural, one {contradiction} other {contradictions}}",
+        "duplicates": "{count, plural, one {duplicate} other {duplicates}}",
+        "stale": "to reconfirm",
+        "toReindex": "to re-index"
+      },
+      "attention": "To settle",
+      "type": {
+        "contradiction": "Contradiction",
+        "duplicate": "Duplicate",
+        "stale": "Not confirmed for a long time",
+        "overdue": "Overdue task"
+      },
+      "keepThis": "Keep this one",
+      "keepThisOne": "Keep this one",
+      "kept": "Done: the other one is kept in the history.",
+      "keepBoth": "Both are right",
+      "keptBoth": "Both are kept.",
+      "stillTrue": "Still true",
+      "noLongerTrue": "No longer true",
+      "confirmed": "Confirmed.",
+      "expired": "Kept in the history: the AI will no longer use it.",
+      "undo": "Undo",
+      "readOnly": "Only someone who can edit this memory can settle this.",
+      "more": "{count, plural, one {# more item to settle appears} other {# more items to settle appear}} once these are done.",
+      "freshOn": "Changed or confirmed on {date}",
+      "confirmedOn": "Confirmed on {date}",
+      "validUntil": "Valid until {date}",
+      "confidence": "Learned automatically · {confidence}% confidence",
+      "staleBadge": "To reconfirm",
+      "versions": "Earlier versions",
+      "loading": "Loading…",
+      "noVersions": "No earlier version.",
+      "replacedOn": "Replaced on {date} by {editor}",
+      "someone": "someone",
+      "restored": "The fact is current again.",
+      "restore": "Restore"
+    }
   },
   "artifacts": {
     "writing": "Writing…",
@@ -2948,7 +3036,8 @@
       "document": "Document",
       "sheet": "Spreadsheet",
       "slides": "Presentation",
-      "code": "Code"
+      "code": "Code",
+      "html": "Web app"
     },
     "open": "Open",
     "opened": "Open",
@@ -2964,7 +3053,8 @@
       "md": "Markdown text (.md)",
       "xlsx": "Excel (.xlsx)",
       "csv": "CSV",
-      "code": "Code file"
+      "code": "Code file",
+      "html": "HTML page (.html)"
     },
     "close": "Close the workspace",
     "updating": "The AI is writing a new version…",
@@ -2986,7 +3076,15 @@
     "copied": "Copied",
     "editIntro": "I edited “{title}”.",
     "saved": "New version saved.",
-    "resize": "Workspace width"
+    "resize": "Workspace width",
+    "htmlViews": "App view",
+    "htmlView": {
+      "preview": "Preview",
+      "code": "Code"
+    },
+    "frameTitle": "Preview: {title}",
+    "htmlTooLarge": "Too large to preview: download it to open it.",
+    "htmlIsolated": "Runs on its own: no internet access, no access to the rest of Cendr."
   },
   "studio": {
     "spaces": {

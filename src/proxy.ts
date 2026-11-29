@@ -12,6 +12,12 @@ const PUBLIC_PREFIXES = ["/login", "/forgot-password", "/auth/", "/invite/", "/a
 const GUARDED_TABLES = { chat: "conversations", clients: "clients", memory: "memory_spaces" } as const;
 
 /**
+ * The frame of an HTML artifact sends its own policy (`artifactFramePolicy`, src/lib/csp.ts: sandboxed, no network,
+ * framed by our pages only): the page's policy must not replace it. This route only.
+ */
+const OWN_POLICY_ROUTE =/^\/api\/messages\/[0-9a-f-]{36}\/artifacts\/\d{1,2}\/frame$/i;
+
+/**
  * Runs before every page: refreshes the Supabase session cookie and sends signed-out
  * visitors to the sign-in page. Authorisation itself is checked again in every page,
  * server action and route handler (see src/lib/auth/guards.ts) and by RLS.
@@ -23,8 +29,9 @@ export async function proxy(request: NextRequest) {
   const policy = contentSecurityPolicy(nonce, { dev: process.env.NODE_ENV !== "production" });
   request.headers.set("x-nonce", nonce);
   request.headers.set("content-security-policy", policy);
+  const ownPolicy = OWN_POLICY_ROUTE.test(request.nextUrl.pathname);
   const secured = <T extends NextResponse>(res: T): T => {
-    res.headers.set("Content-Security-Policy", policy);
+    if (!ownPolicy) res.headers.set("Content-Security-Policy", policy);
     return res;
   };
 

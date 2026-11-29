@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import {
   addMember,
   createClientRecord,
@@ -9,6 +9,36 @@ import {
   sql,
   type TestUser,
 } from "../helpers/supabase";
+import type { MemberContext } from "@/lib/auth/guards";
+import type { ChatStreamEvent } from "@/modules/conversations/stream-events";
+
+// Scenario A (below): real chat turns through `prepareChatTurn` with the simulated provider, recording what each
+// provider receives. The rest of the file talks to the database directly and uses none of these modules.
+vi.stubEnv("AI_FAKE_PROVIDER", "true");
+vi.stubEnv("HIDE_ENCRYPTION_KEY", "test-only-hide-key-0123456789abcdefghijklmnop");
+const state = vi.hoisted(() => ({ member: null as null | Record<string, unknown>, client: null as unknown, calls: [] as { provider: string; system: string; text: string }[] }));
+vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
+vi.mock("next/server", async (importOriginal) => ({ ...(await importOriginal<typeof import("next/server")>()), after: () => undefined }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => state.client }));
+vi.mock("@/lib/auth/guards", () => ({ memberOrNull: async () => state.member }));
+vi.mock("@/i18n/request", () => ({ resolveLocale: async () => "fr", default: () => ({}) }));
+vi.mock("@/modules/providers/server/registry", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/modules/providers/server/registry")>();
+  return {
+    ...real,
+    getProvider: (id: Parameters<typeof real.getProvider>[0]) => {
+      const provider = real.getProvider(id);
+      return {
+        ...provider,
+        stream: (request: Parameters<typeof provider.stream>[0], signal: AbortSignal) => {
+          state.calls.push({ provider: id, system: request.system, text: request.messages.map((m) => m.content.map((p) => (p.type === "text" ? p.text : "")).join("")).join("\n") });
+          return provider.stream(request, signal);
+        },
+      };
+    },
+  };
+});
+const { chatRequestSchema, prepareChatTurn } = await import("@/modules/conversations/server/chat-service");
 
 /**
  * Step 2 security rules, with real users and real JWTs through the public API:
@@ -353,5 +383,113 @@ describe("platform admin: account metadata, never conversation content", () => {
     expect(Number(a.credits_used)).toBeGreaterThan(0);
     expect(Object.keys(a).sort()).toEqual(["company_id", "credit_limit", "credits_used", "estimated_cost_usd", "granted", "requests"]);
     expect((await ownerA.client.rpc("platform_company_credits")).error?.message).toBe("forbidden");
+  });
+});
+
+describe("scenario A: what one model made reaches the next one, whichever it is (CHAT_PARITY 14.2)", () => {
+  // A valid IBAN (checksum) and an e-mail address: Hide's automatic mode replaces both before any model.
+  const IBAN = "FR76 3000 6000 0112 3456 7890 189";
+  const EMAIL = "paul.leroy@exemple.fr";
+  const AUTOMATIC = { modes: ["automatic" as const], blur: [], unblur: [] };
+  let owner: TestUser, colleague: TestUser;
+  let company: string, conversation: string;
+  const ctxOf = (user: TestUser) =>
+    ({ user: { id: user.id, email: user.email }, active: { companyId: company, companyName: "Parité Co", role: "owner", adminScopes: [] }, profile: { fullName: "Owner" } }) as unknown as MemberContext;
+
+  /** One chat turn to its end, as the person; its events. */
+  async function turn(user: TestUser, input: Parameters<typeof prepareChatTurn>[1]): Promise<ChatStreamEvent[]> {
+    state.member = ctxOf(user) as unknown as Record<string, unknown>;
+    state.client = user.client;
+    const prepared = await prepareChatTurn(ctxOf(user), chatRequestSchema.parse(input));
+    if (!prepared.ok) throw new Error(`refused: ${prepared.error}`);
+    const events: ChatStreamEvent[] = [];
+    for await (const event of prepared.run()) events.push(event);
+    return events;
+  }
+  const chatCalls = () => state.calls.filter((c) => !c.system.startsWith("Task:"));
+
+  beforeAll(async () => {
+    [owner, colleague] = await Promise.all([createUser("parity-owner", "Owner"), createUser("parity-colleague", "Colleague")]);
+    company = await createCompany(owner, "Parité Co");
+    await addMember(owner, company, colleague);
+    const conv = await owner.client.from("conversations").insert({ company_id: company, model_choice: "gpt-6-luna" }).select("id").single();
+    if (conv.error) throw conv.error;
+    conversation = conv.data.id;
+  });
+
+  it("an artifact written with ChatGPT and a result the person posted reach Gemini's and Claude's context, protected values masked", async () => {
+    // 1. ChatGPT writes a document (the simulated provider writes an artifact block, as real models are told to).
+    state.calls = [];
+    await turn(owner, { conversationId: conversation, modelChoice: "gpt-6-luna", message: { content: "Prépare la facture [[invoice]]", attachmentIds: [] }, hide: AUTOMATIC });
+    expect(chatCalls().map((c) => c.provider)).toEqual(["openai"]);
+
+    // 2. The person posts a quiz result: no AI answer, a message of theirs holding the result's block.
+    state.calls = [];
+    const posted = await turn(owner, {
+      conversationId: conversation,
+      message: { content: "Mes réponses au quiz", attachmentIds: [] },
+      silent: true,
+      result: { of: "quiz", key: "quiz-facture", title: "Quiz — Facture", summary: "7 / 10", details: `3. Virement sur ${IBAN} : juste\n4. Contact ${EMAIL} : faux` },
+      hide: AUTOMATIC,
+    });
+    expect(posted.map((e) => e.type)).toEqual(["posted"]);
+    expect(state.calls).toEqual([]);
+    const [stored] = await sql<{ content: string; masked_content: string | null }>(
+      "select content, masked_content from public.messages where conversation_id = $1 and author_type = 'user' order by seq desc limit 1",
+      [conversation],
+    );
+    // Kept as the person wrote it (they see their values)…
+    expect(stored.content.startsWith(["Mes réponses au quiz", "", "```result", "of: quiz", "key: quiz-facture", "title: Quiz — Facture", "summary: 7 / 10", "", "3. Virement"].join("\n"))).toBe(true);
+    expect(stored.content).toContain(IBAN);
+    // …and masked by Hide like anything they type: what a model may read holds placeholders.
+    expect(stored.masked_content).toMatch(/\[IBAN_\d+\]/);
+    expect(stored.masked_content).toMatch(/\[EMAIL_\d+\]/);
+    expect(stored.masked_content).not.toContain(IBAN);
+    expect(stored.masked_content).not.toContain(EMAIL);
+
+    // 3. Gemini answers the next question: it receives ChatGPT's document in full and the result as one compact text.
+    state.calls = [];
+    await turn(owner, { conversationId: conversation, modelChoice: "gemini-flash", message: { content: "Que reste-t-il à corriger ?", attachmentIds: [] }, hide: AUTOMATIC });
+    const [gemini] = chatCalls();
+    expect(gemini.provider).toBe("google");
+    expect(gemini.text).toContain("````artifact-document\nid: facture-test");
+    expect(gemini.text).toContain("| Atelier de cadrage | 2 | 600 | 1200 |");
+    expect(gemini.text).toContain('[Result posted by the person in the workspace — quiz "Quiz — Facture" (id quiz-facture): 7 / 10]');
+    expect(gemini.text).not.toContain("```result");
+    expect(gemini.text).toMatch(/Virement sur \[IBAN_\d+\] : juste/);
+    expect(gemini.text).not.toContain(IBAN);
+    expect(gemini.text).not.toContain(EMAIL);
+
+    // The same holds for Claude, from the same stored messages (one context builder).
+    state.calls = [];
+    await turn(owner, { conversationId: conversation, modelChoice: "claude-sonnet-5-5", message: { content: "Et pour la suite ?", attachmentIds: [] }, hide: AUTOMATIC });
+    const [claude] = chatCalls();
+    expect(claude.provider).toBe("anthropic");
+    expect(claude.text).toContain("id: facture-test");
+    expect(claude.text).toContain('quiz "Quiz — Facture" (id quiz-facture): 7 / 10]');
+  });
+
+  it("a result is a message of the conversation: only its participants read it", async () => {
+    const { data } = await colleague.client.from("messages").select("id").eq("conversation_id", conversation);
+    expect(data ?? []).toEqual([]);
+    const { data: own } = await owner.client.from("messages").select("content").eq("conversation_id", conversation).like("content", "%```result%");
+    expect(own).toHaveLength(1);
+  });
+
+  it("refuses a result that would get an AI answer, or that is out of bounds", () => {
+    const base = { conversationId: conversation, message: { content: "", attachmentIds: [] } };
+    const result = { of: "quiz", summary: "7 / 10" };
+    expect(chatRequestSchema.safeParse({ ...base, silent: true, result }).success).toBe(true);
+    expect(chatRequestSchema.safeParse({ ...base, result }).success).toBe(false);
+    expect(chatRequestSchema.safeParse({ conversationId: conversation, silent: true, result }).success).toBe(false);
+    for (const bad of [
+      { of: "Quiz", summary: "1" },
+      { of: "quiz", summary: "" },
+      { of: "quiz", summary: "x".repeat(301) },
+      { of: "quiz", key: "Pas un id", summary: "1" },
+      { of: "quiz", summary: "1", details: "d".repeat(8_001) },
+    ]) {
+      expect(chatRequestSchema.safeParse({ ...base, silent: true, result: bad }).success).toBe(false);
+    }
   });
 });

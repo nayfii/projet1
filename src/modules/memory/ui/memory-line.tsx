@@ -23,6 +23,7 @@ import {
   type UsedMemory,
 } from "../server/consciousness-actions";
 import { decideSuggestionAction } from "../server/actions";
+import { ConflictChoice } from "./consciousness-queues";
 import { runAction } from "@/lib/action-client";
 
 /**
@@ -187,6 +188,17 @@ function UsedPanel({ messageId }: { messageId: string }) {
                       </span>
                     </span>
                     <span className="line-clamp-2 text-muted-foreground">{i.excerpt}</span>
+                    {i.via || i.stale || (i.confidence !== null && i.confidence !== undefined) ? (
+                      <span className="mt-0.5 block text-[11px] text-muted-foreground/80" data-testid="memory-used-why">
+                        {[
+                          i.via ? t(`via.${i.via}`) : null,
+                          i.confidence !== null && i.confidence !== undefined ? t("learnedConfidence", { confidence: Math.round(i.confidence * 100) }) : null,
+                          i.stale ? t("staleShort") : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    ) : null}
                   </Link>
                 </li>
               ))}
@@ -322,6 +334,14 @@ function ProposalRow({ proposal, onDecided }: { proposal: ProposedFact; onDecide
     toast.success(approve ? t("confirmed") : t("dismissed"));
     onDecided();
   };
+  if (proposal.reason === "conflict" && proposal.conflict) {
+    return (
+      <li className="space-y-1.5 rounded-lg px-2 py-1.5">
+        <span className="block">{proposal.content}</span>
+        <ConflictChoice suggestionId={proposal.id} conflict={proposal.conflict} onDecided={onDecided} />
+      </li>
+    );
+  }
   return (
     <li className="flex items-start gap-2 rounded-lg px-2 py-1.5 hover:bg-muted/60">
       <span className="min-w-0 flex-1">

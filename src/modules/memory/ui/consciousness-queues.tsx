@@ -11,13 +11,52 @@ import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { TRANSITION } from "@/lib/motion";
 import { decideSuggestionAction } from "../server/actions";
-import { cancelClientAccessAction, decideClientAccessAction } from "../server/consciousness-actions";
+import { cancelClientAccessAction, decideClientAccessAction, decideConflictAction } from "../server/consciousness-actions";
 import { runAction } from "@/lib/action-client";
 
 /** How a decided item leaves: its row closes (height and padding), its content fades. */
 const LEAVE = { height: 0, paddingTop: 0, paddingBottom: 0, opacity: 0 };
 
-type Proposal = { id: string; title: string; content: string; reason: string | null; kind: string; where: { kind: string; clientName: string | null } };
+type Conflict = { title: string; content: string; sameSubject: boolean };
+type Proposal = { id: string; title: string; content: string; reason: string | null; kind: string; where: { kind: string; clientName: string | null }; conflict?: Conflict | null };
+
+/**
+ * A learned fact that contradicts a current one (Consciousness 2.0): both are shown, and the person
+ * decides — the new one replaces the old (kept as history), both stay (two different subjects), or the
+ * current one stays. Nothing was overwritten before this choice.
+ */
+export function ConflictChoice({ suggestionId, conflict, onDecided }: { suggestionId: string; conflict: Conflict; onDecided: () => void }) {
+  const t = useTranslations("consciousness");
+  const tErrors = useTranslations("errors");
+  const decide = async (choice: "replace" | "both" | "keep") => {
+    const result = await runAction(() => decideConflictAction({ suggestionId, choice }));
+    if (!result) return;
+    if (!result.ok) return void toast.error(tErrors(result.error));
+    toast.success(t(`conflictDone.${choice}`));
+    onDecided();
+  };
+  return (
+    <div className="space-y-2" data-testid="conflict-choice">
+      <p className="rounded-lg border bg-card px-3 py-2 text-xs text-muted-foreground">
+        {t("conflictWith")} <span className="text-foreground">{conflict.content}</span>
+      </p>
+      <div className="flex flex-wrap gap-1.5">
+        <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs" onClick={() => void decide("replace")}>
+          <CheckIcon className="size-3.5" />
+          {t("conflictReplace")}
+        </Button>
+        {!conflict.sameSubject ? (
+          <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => void decide("both")}>
+            {t("conflictBoth")}
+          </Button>
+        ) : null}
+        <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => void decide("keep")}>
+          {t("conflictKeep")}
+        </Button>
+      </div>
+    </div>
+  );
+}
 
 /** What waits for this person's confirmation before entering memory (their own learnings, promotions). */
 export function ProposalQueue({ proposals }: { proposals: Proposal[] }) {
@@ -32,14 +71,28 @@ export function ProposalQueue({ proposals }: { proposals: Proposal[] }) {
       {/* A decided item lets go of its place softly; the others close the gap. */}
       <AnimatePresence initial={false}>
       {visible.map((p) => (
-        <motion.li key={p.id} exit={LEAVE} transition={TRANSITION.complex} className="flex items-start gap-3 overflow-hidden px-4 py-3">
+        <motion.li key={p.id} exit={LEAVE} transition={TRANSITION.complex} className="flex flex-wrap items-start gap-3 overflow-hidden px-4 py-3">
           <div className="min-w-0 flex-1 space-y-0.5">
             <p className="text-[13.5px]">{p.content}</p>
             <p className="text-xs text-muted-foreground">
               {memoryLabel(p.where.kind as MemoryKind, p.where.clientName, t)}
               {p.kind === "promotion" ? ` · ${t("hub.promotion")}` : p.reason ? ` · ${t(`proposalReason.${p.reason as "assistant_claim"}`)}` : ""}
             </p>
+            {p.reason === "conflict" && p.conflict ? (
+              <div className="pt-1.5">
+                <ConflictChoice
+                  suggestionId={p.id}
+                  conflict={p.conflict}
+                  onDecided={() => {
+                    setDone((s) => new Set(s).add(p.id));
+                    router.refresh();
+                  }}
+                />
+              </div>
+            ) : null}
           </div>
+          {p.reason === "conflict" && p.conflict ? null : (
+          <>
           <Button
             size="sm"
             variant="outline"
@@ -69,6 +122,8 @@ export function ProposalQueue({ proposals }: { proposals: Proposal[] }) {
           >
             {t("dismiss")}
           </Button>
+          </>
+          )}
         </motion.li>
       ))}
       </AnimatePresence>

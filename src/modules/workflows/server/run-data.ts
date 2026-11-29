@@ -84,6 +84,12 @@ export async function openRunData(companyId: string, userId: string) {
       return error || !id ? null : id;
     },
 
+    /** The providers a memory of this company is kept away from (empty when none; null when not found). */
+    async spaceBlockedProviders(spaceId: string): Promise<string[] | null> {
+      const { data, error } = await admin.from("memory_spaces").select("blocked_providers").eq("id", spaceId).eq("company_id", companyId).maybeSingle();
+      return error || !data ? null : ((data.blocked_providers ?? []) as string[]);
+    },
+
     /** The search index of an entry this run just added (this company, this actor, a workflow entry). */
     async setEntryEmbedding(entryId: string, embedding: string, model: string): Promise<boolean> {
       const { error } = await admin

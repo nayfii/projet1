@@ -1,6 +1,7 @@
 import { getLocale, getTranslations } from "next-intl/server";
 import { memberOrNull } from "@/lib/auth/guards";
 import { createClient } from "@/lib/supabase/server";
+import { htmlArtifactDocument } from "@/modules/artifacts/html";
 import { artifactsIn, codeExtension } from "@/modules/artifacts/parse";
 import { markdownToBlocks, tablesOf } from "@/modules/exports/blocks";
 import { toCsv, toDocx, toPdf, toXlsx } from "@/modules/exports/server/render";
@@ -14,6 +15,7 @@ const TYPES = {
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   md: "text/markdown; charset=utf-8",
   code: "text/plain; charset=utf-8",
+  html: "text/html; charset=utf-8",
 } as const;
 type Format = keyof typeof TYPES;
 
@@ -23,12 +25,14 @@ const ALLOWED: Record<string, Format[]> = {
   slides: ["pdf", "md"],
   sheet: ["xlsx", "csv"],
   code: ["code"],
+  html: ["html"],
 };
 
 /**
  * Downloads one artifact (the n-th of a message, by the AI or a person's edit) as PDF, Word, Excel,
- * CSV, Markdown or its code file. RLS decides whether the person may read the message; the file is
- * built on our server from the artifact only.
+ * CSV, Markdown, its code file or its HTML page. RLS decides whether the person may read the message; the file is
+ * built on our server from the artifact only. An HTML page goes through the one preparation of AI-written documents
+ * and keeps the no-network policy inside it (`artifacts/html.ts`); it is always a download, never shown on our site.
  */
 export async function GET(request: Request, ctx: RouteContext<"/api/messages/[id]/artifacts/[index]">) {
   const member = await memberOrNull();
@@ -48,7 +52,8 @@ export async function GET(request: Request, ctx: RouteContext<"/api/messages/[id
 
   const t = await getTranslations("exports");
   const base = (artifact.title.normalize("NFD").replace(/\p{M}+/gu, "").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "document").toLowerCase();
-  const blocks = markdownToBlocks(artifact.body);
+  // Read as Markdown only for the files built from it (an HTML page or a code file is sent as written).
+  const blocks = format === "md" || format === "code" || format === "html" ? [] : markdownToBlocks(artifact.body);
   let body: Buffer | string;
   let extension: string = format;
   if (format === "docx") body = await toDocx(artifact.title, blocks);
@@ -57,6 +62,10 @@ export async function GET(request: Request, ctx: RouteContext<"/api/messages/[id
   else if (format === "code") {
     body = `${artifact.body}\n`;
     extension = codeExtension(artifact.lang);
+  } else if (format === "html") {
+    const page = htmlArtifactDocument(artifact.body, { download: true });
+    if (page === null) return Response.json({ error: "too_large" }, { status: 413 });
+    body = page;
   } else {
     if (tablesOf(blocks).length === 0) return Response.json({ error: "no_table" }, { status: 404 });
     body = format === "csv" ? toCsv(blocks, (await getLocale()) === "fr" ? ";" : ",") : await toXlsx(blocks, (i) => t("sheet", { number: i + 1 }));

@@ -8,23 +8,28 @@ import { Spinner } from "@/components/ui/form";
 import { Tooltip } from "@/components/ui/tooltip";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
+import { GlideGroup, GlideIndicator } from "@/components/motion/glide";
 import { Markdown } from "@/modules/conversations/ui/markdown";
+import { MAX_HTML_ARTIFACT_CHARS } from "../html";
 import { parseTables, slidesOf, tablesToMarkdown, type ArtifactVersion, type SheetTable } from "../parse";
 import { ARTIFACT_ICONS } from "./artifact-card";
+import { HtmlFrame } from "./html-frame";
 import { useDownload } from "@/lib/download";
 
-const DOWNLOADS: Record<ArtifactVersion["kind"], ("pdf" | "docx" | "md" | "xlsx" | "csv" | "code")[]> = {
+const DOWNLOADS: Record<ArtifactVersion["kind"], ("pdf" | "docx" | "md" | "xlsx" | "csv" | "code" | "html")[]> = {
   document: ["pdf", "docx", "md"],
   slides: ["pdf", "md"],
   sheet: ["xlsx", "csv"],
   code: ["code"],
+  html: ["html"],
 };
+const HTML_VIEWS = ["preview", "code"] as const;
 
 /**
  * The workspace on the right: the artifact open in the conversation, with its versions, a view made
- * for its kind (a page, slides, a table, code), editing (saved as a new version, posted to the
- * conversation so the AI works on it next) and downloads. The conversation stays the place to ask
- * for changes.
+ * for its kind (a page, slides, a table, code, a live app in its sandboxed frame), editing (saved as a new
+ * version, posted to the conversation so the AI works on it next) and downloads. The conversation stays the
+ * place to ask for changes.
  */
 export function ArtifactPanel({
   versions,
@@ -54,14 +59,17 @@ export function ArtifactPanel({
   const [editing, setEditing] = React.useState(false);
   const [draft, setDraft] = React.useState("");
   const [saving, setSaving] = React.useState(false);
+  // An HTML artifact: its live preview (the frame exists only while it is shown) or its code.
+  const [htmlView, setHtmlView] = React.useState<(typeof HTML_VIEWS)[number]>("preview");
   const latest = current.version === versions.length;
 
-  // Another artifact or version: leave the editor.
+  // Another artifact or version: leave the editor, show the preview.
   const shown = `${current.key}:${current.version}`;
   const [shownBefore, setShownBefore] = React.useState(shown);
   if (shown !== shownBefore) {
     setShownBefore(shown);
     setEditing(false);
+    setHtmlView("preview");
   }
 
   const save = async (body: string) => {
@@ -80,6 +88,28 @@ export function ArtifactPanel({
       <header className="flex h-14 shrink-0 items-center gap-2 border-b px-3">
         <Icon className="size-4 shrink-0 text-muted-foreground" />
         <h2 className="min-w-0 flex-1 truncate text-sm font-medium">{title}</h2>
+        {current.kind === "html" && !editing ? (
+          <GlideGroup>
+            <div role="tablist" aria-label={t("htmlViews")} className="isolate inline-flex shrink-0 gap-0.5 rounded-full border bg-muted/50 p-0.5">
+              {HTML_VIEWS.map((view) => (
+                <button
+                  key={view}
+                  type="button"
+                  role="tab"
+                  aria-selected={htmlView === view}
+                  onClick={() => setHtmlView(view)}
+                  className={cn(
+                    "relative h-7 rounded-full px-3 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                    htmlView === view ? "font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {htmlView === view ? <GlideIndicator className="bg-background shadow-xs" /> : null}
+                  {t(`htmlView.${view}`)}
+                </button>
+              ))}
+            </div>
+          </GlideGroup>
+        ) : null}
         {versions.length > 1 ? (
           <select
             aria-label={t("versions")}
@@ -150,7 +180,7 @@ export function ArtifactPanel({
           current.kind === "sheet" ? (
             <SheetEditor body={current.body} saving={saving} onCancel={() => setEditing(false)} onSave={(body) => void save(body)} />
           ) : (
-            <TextEditor value={draft} onChange={setDraft} saving={saving} code={current.kind === "code"} onCancel={() => setEditing(false)} onSave={() => void save(draft)} />
+            <TextEditor value={draft} onChange={setDraft} saving={saving} code={current.kind === "code" || current.kind === "html"} onCancel={() => setEditing(false)} onSave={() => void save(draft)} />
           )
         ) : !current.body.trim() ? (
           <p className="px-6 py-10 text-center text-sm text-muted-foreground">{t("empty")}</p>
@@ -164,10 +194,19 @@ export function ArtifactPanel({
           <SlidesView body={current.body} />
         ) : current.kind === "sheet" ? (
           <SheetView body={current.body} />
+        ) : current.kind === "html" && htmlView === "preview" ? (
+          current.body.length > MAX_HTML_ARTIFACT_CHARS ? (
+            <p className="px-6 py-10 text-center text-sm text-muted-foreground">{t("htmlTooLarge")}</p>
+          ) : (
+            <HtmlFrame messageId={current.messageId} index={current.index} title={title} />
+          )
         ) : (
-          <CodeView body={current.body} lang={current.lang} />
+          <CodeView body={current.body} lang={current.kind === "html" ? "html" : current.lang} />
         )}
       </div>
+      {current.kind === "html" && htmlView === "preview" && !editing ? (
+        <p className="shrink-0 border-t px-4 py-1.5 text-xs text-muted-foreground">{t("htmlIsolated")}</p>
+      ) : null}
     </section>
   );
 }

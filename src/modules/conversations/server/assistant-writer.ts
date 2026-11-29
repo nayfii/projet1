@@ -165,28 +165,31 @@ export async function isStopRequested(id: string): Promise<boolean> {
 
 /** Source Proof rows for an answer (users cannot write them: an answer's sources are always genuine). */
 export async function saveMessageSources(messageId: string, conversationId: string, sources: SourceProof[]): Promise<void> {
-  const { error } = await createAdminClient()
-    .from("message_sources")
-    .insert(
-      sources.map((s) => ({
-        message_id: messageId,
-        conversation_id: conversationId,
-        position: s.position,
-        source_type: s.sourceType,
-        space_id: s.spaceId,
-        document_id: s.documentId,
-        chunk_id: s.chunkId ?? null,
-        entry_id: s.entryId,
-        title: s.title,
-        excerpt: s.excerpt,
-        page: s.page,
-        char_start: s.charStart,
-        char_end: s.charEnd,
-        source_date: s.sourceDate,
-        // Cendr Meeting: the meeting and passage quoted (its read rule is the meeting's).
-        ...(s.meeting ? { meeting_id: s.meeting.id, meeting_segment_id: s.meeting.segmentId, start_ms: s.meeting.startMs } : {}),
-      })),
-    );
+  const rows = (withWhy: boolean) =>
+    sources.map((s) => ({
+      message_id: messageId,
+      conversation_id: conversationId,
+      position: s.position,
+      source_type: s.sourceType,
+      space_id: s.spaceId,
+      document_id: s.documentId,
+      chunk_id: s.chunkId ?? null,
+      entry_id: s.entryId,
+      title: s.title,
+      excerpt: s.excerpt,
+      page: s.page,
+      char_start: s.charStart,
+      char_end: s.charEnd,
+      source_date: s.sourceDate,
+      // Why it was given (Consciousness 2.0): how it matched, the question's words in it, freshness, confidence.
+      ...(withWhy && s.why ? { why: s.why as unknown as Json } : {}),
+      // Cendr Meeting: the meeting and passage quoted (its read rule is the meeting's).
+      ...(s.meeting ? { meeting_id: s.meeting.id, meeting_segment_id: s.meeting.segmentId, start_ms: s.meeting.startMs } : {}),
+    }));
+  const admin = createAdminClient();
+  let { error } = await admin.from("message_sources").insert(rows(true));
+  // A database before the Consciousness 2.0 migration has no "why": the proof itself is still saved.
+  if (error && (error.code === "PGRST204" || error.code === "42703")) ({ error } = await admin.from("message_sources").insert(rows(false)));
   if (error) console.error("message_sources insert failed", { code: error.code });
 }
 

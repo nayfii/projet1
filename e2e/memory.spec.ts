@@ -119,6 +119,11 @@ test("an answer about Client A shows Source Proof, down to the exact passage", a
   await expect(sheet).toBeVisible();
   await expect(sheet).toContainText("Passage exact transmis à l'IA");
   await expect(sheet).toContainText("remise de 12 %");
+  // Why it was given (Consciousness 2.0): how the search found it, and when the document was added.
+  const why = sheet.getByTestId("source-why");
+  await expect(why).toContainText("Pourquoi cette source");
+  await expect(why).toContainText("Trouvée par");
+  await expect(why).toContainText("Document ajouté le");
   await shot(page, "34-source-passage");
 
   await sheet.getByRole("link", { name: "Ouvrir le document à ce passage" }).click();

@@ -14,6 +14,10 @@ import {
   tablesToMarkdown,
   textBeforeArtifacts,
 } from "@/modules/artifacts/parse";
+import { htmlArtifactDocument, MAX_HTML_ARTIFACT_CHARS } from "@/modules/artifacts/html";
+import { readBlock } from "@/modules/conversations/blocks/registry";
+import { markdownToBlocks } from "@/modules/exports/blocks";
+import { prepareUntrustedHtml, selfContainedPolicy } from "@/modules/render/untrusted-html";
 
 const invoice = (total: number) =>
   ["Voici la facture.", "", "````artifact-document", "id: facture-martin", "title: Facture — Boulangerie Martin", "", "# Facture", "", "```", "code inside", "```", "", `Total : ${total} €`, "````", "", "À vérifier : la TVA."].join("\n");
@@ -31,6 +35,15 @@ describe("artifacts (provider-independent blocks)", () => {
     expect(artifactsIn(partial)).toEqual([]);
     expect(hasOpenArtifact(partial)).toBe(true);
     expect(hasOpenArtifact(invoice(1))).toBe(false);
+  });
+
+  it("an artifact shown as an example inside another code block is code, as the page shows it (one scanner, 14.2)", () => {
+    const example = ["Le format :", "", "`````markdown", "````artifact-document", "id: exemple", "", "# Exemple", "````", "`````", "", invoice(900)].join("\n");
+    expect(artifactsIn(example).map((a) => a.key)).toEqual(["facture-martin"]);
+    expect(textBeforeArtifacts(example)).toContain("`````markdown");
+    // Windows line ends are read like the others.
+    expect(artifactsIn(invoice(5).replace(/\n/g, "\r\n"))[0]).toMatchObject({ key: "facture-martin", body: expect.stringContaining("Total : 5 €") });
+    expect(artifactsIn(invoice(5).replace(/\n/g, "\r\n"))[0].body).not.toContain("\r");
   });
 
   it("works without an id or title (from the first heading) and with three backticks", () => {
@@ -75,5 +88,44 @@ describe("artifacts (provider-independent blocks)", () => {
     expect(codeExtension("Python")).toBe("py");
     expect(codeExtension("sql")).toBe("sql");
     expect(codeExtension(null)).toBe("txt");
+  });
+});
+
+describe("HTML artifacts: apps, sites, dashboards, prototypes (CHAT_PARITY 16.1)", () => {
+  const page = [
+    "<!doctype html><html><head><title>App</title>",
+    '<link rel="stylesheet" href="https://cdn.example/a.css"><link rel="preload" href="/api/attachments/x">',
+    '<script src="https://cdn.example/t.js"></script><SCRIPT SRC=//cdn.example/u.js></SCRIPT>',
+    '<base href="https://outside.example/"><meta http-equiv="refresh" content="0;url=https://outside.example">',
+    '<meta http-equiv="Content-Security-Policy" content="default-src *">',
+    "</head><body><p id=s>…</p><script>document.getElementById('s').textContent = 'ok'</script></body></html>",
+  ].join("");
+  const answer = ["Voici l'outil.", "", "````artifact-html", "id: outil", "title: Outil", "", page, "````"].join("\n");
+
+  it("is one more kind of artifact, versioned and found like the others", () => {
+    const [a] = artifactsIn(answer);
+    expect(a).toMatchObject({ kind: "html", key: "outil", title: "Outil", lang: null });
+    expect(a.body).toBe(page);
+    expect(readBlock("artifact-html", "id: outil\n\n<p>x</p>")?.id).toBe("artifact");
+    // In a Word or PDF export of the answer, its source (a page cannot be printed as text).
+    expect(markdownToBlocks(answer).find((b) => b.type === "code")).toEqual({ type: "code", text: page });
+  });
+
+  it("is served without what would reach outside or loosen its policy, through the preparation shared with Motion Design", () => {
+    const served = htmlArtifactDocument(page)!;
+    expect(served).not.toMatch(/<link|<base|http-equiv|<script[^>]*src/i);
+    expect(served).toContain("<script>document.getElementById('s').textContent = 'ok'</script>");
+    expect(served.startsWith('<!doctype html><html><head><meta charset="utf-8"><title>App</title>')).toBe(true);
+    // The same steps as a composition's (one helper).
+    expect(served).toBe(prepareUntrustedHtml(page, { head: '<meta charset="utf-8">' }));
+    // A fragment gets a whole page around it.
+    expect(htmlArtifactDocument("<p>Bonjour</p>")).toBe('<!doctype html><html><head><meta charset="utf-8"></head><body><p>Bonjour</p></body></html>');
+  });
+
+  it("keeps the no-network policy inside the downloaded file; refuses a page too large to show", () => {
+    expect(htmlArtifactDocument(page, { download: true })).toContain(`<meta http-equiv="Content-Security-Policy" content="${selfContainedPolicy()}">`);
+    expect(htmlArtifactDocument(page)).not.toContain("Content-Security-Policy");
+    expect(htmlArtifactDocument("x".repeat(MAX_HTML_ARTIFACT_CHARS + 1))).toBeNull();
+    expect(htmlArtifactDocument("x".repeat(MAX_HTML_ARTIFACT_CHARS))).not.toBeNull();
   });
 });

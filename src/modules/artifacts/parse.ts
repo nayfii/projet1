@@ -14,7 +14,10 @@
  * here depends on the provider: the model writes text, Cendr reads, shows and exports it.
  */
 
-export const ARTIFACT_KINDS = ["document", "sheet", "slides", "code"] as const;
+import { fencesIn } from "@/modules/conversations/blocks/fences";
+
+/** `html`: an app, a site, a dashboard, a prototype — one self-contained page, run in a sandboxed frame (16.1). */
+export const ARTIFACT_KINDS = ["document", "sheet", "slides", "code", "html"] as const;
 export type ArtifactKind = (typeof ARTIFACT_KINDS)[number];
 
 export type Artifact = {
@@ -39,10 +42,15 @@ export type ArtifactVersion = Artifact & {
   createdAt: string;
 };
 
-const FENCE_OPEN = /^(`{3,}|~{3,})\s*artifact-(document|sheet|slides|code)\b(.*)$/;
 const HEADER = /^(id|title|lang|language)\s*:\s*(.*)$/i;
 
 export const isArtifactKind = (value: string): value is ArtifactKind => (ARTIFACT_KINDS as readonly string[]).includes(value);
+
+/** The kind an artifact block's fence language names ("artifact-sheet" → "sheet"), or null. */
+const kindOf = (lang: string): ArtifactKind | null => {
+  const kind = lang.startsWith("artifact-") ? lang.slice("artifact-".length) : "";
+  return isArtifactKind(kind) ? kind : null;
+};
 
 /** "Facture — Boulangerie Martin" → "facture-boulangerie-martin". */
 export function artifactKey(value: string): string {
@@ -78,37 +86,21 @@ export function readArtifact(kind: ArtifactKind, raw: string, infoRest = ""): Ar
   return { kind, key, title, lang, body };
 }
 
-/** The finished artifact blocks of an answer, in order (a block still being written is left out). */
+/**
+ * The finished artifact blocks of an answer, in order (a block still being written is left out). Found with the
+ * scanner the message parts use (`conversations/blocks/fences.ts`): an artifact shown as an example inside another
+ * code block is code, as the page shows it.
+ */
 export function artifactsIn(markdown: string): Artifact[] {
-  const out: Artifact[] = [];
-  const lines = markdown.replace(/\r\n/g, "\n").split("\n");
-  for (let i = 0; i < lines.length; i++) {
-    const open = FENCE_OPEN.exec(lines[i].trim());
-    if (!open) continue;
-    const fence = open[1];
-    const closing = new RegExp(`^${fence[0] === "`" ? "`" : "~"}{${fence.length},}\\s*$`);
-    let j = i + 1;
-    while (j < lines.length && !closing.test(lines[j].trim())) j++;
-    if (j >= lines.length) break; // not closed yet: still streaming
-    out.push(readArtifact(open[2] as ArtifactKind, lines.slice(i + 1, j).join("\n"), open[3] ?? ""));
-    i = j;
-  }
-  return out;
+  return fencesIn(markdown).flatMap((fence) => {
+    const kind = fence.closed ? kindOf(fence.lang) : null;
+    return kind ? [readArtifact(kind, fence.inner, fence.info)] : [];
+  });
 }
 
 /** Whether an answer has started an artifact block it has not closed yet (still writing it). */
 export function hasOpenArtifact(markdown: string): boolean {
-  const lines = markdown.replace(/\r\n/g, "\n").split("\n");
-  for (let i = 0; i < lines.length; i++) {
-    const open = FENCE_OPEN.exec(lines[i].trim());
-    if (!open) continue;
-    const closing = new RegExp(`^${open[1][0] === "`" ? "`" : "~"}{${open[1].length},}\\s*$`);
-    let j = i + 1;
-    while (j < lines.length && !closing.test(lines[j].trim())) j++;
-    if (j >= lines.length) return true;
-    i = j;
-  }
-  return false;
+  return fencesIn(markdown).some((fence) => !fence.closed && kindOf(fence.lang) !== null);
 }
 
 /** Back to the fenced form (four backticks, so code fences inside stay intact). */
@@ -202,9 +194,8 @@ export function editMessage(intro: string, artifact: Pick<Artifact, "kind" | "ke
 
 /** A message's own text before its first artifact block (a person's edit shows it in the bubble). */
 export function textBeforeArtifacts(markdown: string): string {
-  const lines = markdown.split("\n");
-  const first = lines.findIndex((l) => FENCE_OPEN.test(l.trim()));
-  return (first < 0 ? markdown : lines.slice(0, first).join("\n")).trim();
+  const first = fencesIn(markdown).find((fence) => kindOf(fence.lang) !== null);
+  return (first ? markdown.slice(0, first.start) : markdown).trim();
 }
 
 /** The inside of an artifact's block (header lines and content), as a card reads it. */
