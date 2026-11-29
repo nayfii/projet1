@@ -3018,7 +3018,8 @@
       "document": "Document",
       "sheet": "Tableau",
       "slides": "Présentation",
-      "code": "Code"
+      "code": "Code",
+      "html": "Application web"
     },
     "open": "Ouvrir",
     "opened": "Ouvert",
@@ -3034,7 +3035,8 @@
       "md": "Texte Markdown (.md)",
       "xlsx": "Excel (.xlsx)",
       "csv": "CSV",
-      "code": "Fichier de code"
+      "code": "Fichier de code",
+      "html": "Page HTML (.html)"
     },
     "close": "Fermer l'espace de travail",
     "updating": "L'IA écrit une nouvelle version…",
@@ -3056,7 +3058,15 @@
     "copied": "Copié",
     "editIntro": "J'ai modifié « {title} ».",
     "saved": "Nouvelle version enregistrée.",
-    "resize": "Largeur de l'espace de travail"
+    "resize": "Largeur de l'espace de travail",
+    "htmlViews": "Affichage de l'application",
+    "htmlView": {
+      "preview": "Aperçu",
+      "code": "Code"
+    },
+    "frameTitle": "Aperçu : {title}",
+    "htmlTooLarge": "Trop grande pour l'aperçu : téléchargez-la pour l'ouvrir.",
+    "htmlIsolated": "Exécutée à part : sans accès à internet ni au reste de Cendr."
   },
   "studio": {
     "spaces": {

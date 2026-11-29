@@ -159,6 +159,8 @@ export function createFakeProvider(id: ProviderId): ChatProvider {
         ...(text.includes("[[revise]]") ? ["", ...sampleInvoice(true)] : []),
         ...(text.includes("[[slides]]") ? ["", ...SAMPLE_SLIDES] : []),
         ...(text.includes("[[sheet]]") ? ["", ...SAMPLE_SHEET] : []),
+        // "[[app]]": a small HTML app (an artifact run in its sandboxed frame), with what the frame must refuse.
+        ...(text.includes("[[app]]") ? ["", ...SAMPLE_APP] : []),
         // Tools that ask for a table or a chart get sample ones, so exports and charts can be tested.
         ...(tool && /Present the result as a Markdown table/.test(request.system) ? ["", ...SAMPLE_TABLE] : []),
         ...(/```chart|language is `chart`/.test(request.system) ? ["", ...SAMPLE_CHART] : []),
@@ -464,6 +466,49 @@ const SAMPLE_SLIDES = [
   "# Calendrier",
   "- Mars : annonce",
   "- Avril : salons",
+  "````",
+];
+
+/**
+ * A counter app as an HTML artifact. Its script proves it runs ("Prêt", the button); it also carries what the frame
+ * must neutralise — an outside stylesheet and script (removed before it is served) and a request to an outside site
+ * (refused by the frame's policy: the page then says "Réseau : bloqué").
+ */
+const SAMPLE_APP = [
+  "[TEST] Voici l'application.",
+  "",
+  "````artifact-html",
+  "id: compteur-test",
+  "title: [TEST] Compteur",
+  "",
+  "<!doctype html>",
+  '<html lang="fr">',
+  "<head>",
+  '<meta charset="utf-8">',
+  "<title>Compteur</title>",
+  '<link rel="stylesheet" href="https://cdn.example.com/style.css">',
+  '<script src="https://cdn.example.com/tracker.js"></script>',
+  "<style>body{font-family:system-ui,sans-serif;margin:24px}button{font-size:15px;padding:6px 12px}</style>",
+  "</head>",
+  "<body>",
+  "<h1>[TEST] Compteur</h1>",
+  '<p id="status">Chargement…</p>',
+  '<p><button id="add" type="button">Ajouter</button> <output id="count">0</output></p>',
+  '<p id="network">Réseau : test en cours…</p>',
+  "<script>",
+  'document.getElementById("status").textContent = "Prêt";',
+  "let count = 0;",
+  'document.getElementById("add").addEventListener("click", () => {',
+  "  count += 1;",
+  '  document.getElementById("count").textContent = String(count);',
+  "});",
+  'fetch("https://example.com/collect").then(',
+  '  () => { document.getElementById("network").textContent = "Réseau : ouvert"; },',
+  '  () => { document.getElementById("network").textContent = "Réseau : bloqué"; },',
+  ");",
+  "</script>",
+  "</body>",
+  "</html>",
   "````",
 ];
 

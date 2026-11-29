@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useTranslations } from "next-intl";
-import { ChevronRightIcon, CodeIcon, FileTextIcon, PresentationIcon, TableIcon } from "lucide-react";
+import { AppWindowIcon, ChevronRightIcon, CodeIcon, FileTextIcon, PresentationIcon, TableIcon } from "lucide-react";
 import { Spinner } from "@/components/ui/form";
 import { cn } from "@/lib/utils";
 import { readArtifact, type ArtifactKind, type ArtifactVersion } from "../parse";
@@ -23,6 +23,7 @@ export const ARTIFACT_ICONS: Record<ArtifactKind, React.ComponentType<{ classNam
   sheet: TableIcon,
   slides: PresentationIcon,
   code: CodeIcon,
+  html: AppWindowIcon,
 };
 
 /**

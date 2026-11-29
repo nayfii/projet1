@@ -2,12 +2,14 @@ import type { CatalogModel } from "@/modules/providers/catalog";
 import type { ChatMessage, ContentPart } from "@/modules/providers/types";
 import { estimateTokens, IMAGE_TOKEN_ESTIMATE } from "@/modules/providers/tokens";
 import { asData, dataLabel } from "@/modules/providers/untrusted";
+import { textForModel } from "./parts";
 import { buildTurnContext } from "./system-prompt";
 
 /**
  * The single context builder (docs/ARCHITECTURE.md §1.1): the platform rebuilds the conversation
  * at every request, the same way whichever model answers. That is what makes "Continue with
- * Claude" work: the new model receives exactly what the previous one would have received.
+ * Claude" work: the new model receives exactly what the previous one would have received —
+ * artifacts in full, block results as compact text (`parts.ts`, CHAT_PARITY CP-02).
  */
 
 /** Upper bound for the context of one chat request, in estimated tokens (cost guard). */
@@ -69,7 +71,9 @@ function renderMessage(message: HistoryMessage, documentCharAllowance = Infinity
   const parts: ContentPart[] = [];
   let tokens = 0;
   const texts: string[] = [];
-  if (message.text.trim()) texts.push(message.text);
+  // A block's result a person posted (a quiz's score…) reaches the model, whichever it is, as one compact text
+  // (`parts.ts`); everything else as written. A model's own turns are left as they are.
+  if (message.text.trim()) texts.push(message.role === "user" ? textForModel(message.text) : message.text);
 
   const documents = (message.attachments ?? []).filter((a) => a.kind === "document");
   const perDocument = documents.length ? Math.floor(documentCharAllowance / documents.length) : Infinity;

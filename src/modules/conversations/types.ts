@@ -3,6 +3,9 @@ import type { SourceProof } from "@/modules/memory/types";
 import type { HideCounts, Span } from "@/modules/hide/categories";
 import type { Confrontation } from "@/modules/confronter/types";
 import type { LearningState, MemoryTrace } from "@/modules/memory/types";
+import type { Artifact } from "@/modules/artifacts/parse";
+import type { AnswerBlock } from "./blocks/registry";
+import type { BlockResult } from "./blocks/result";
 
 /** A message as shown in the conversation timeline (server and browser). */
 export type TimelineMessage = {
@@ -49,3 +52,19 @@ export type TimelineMessage = {
 
 /** Images go to the model as images, documents as their text, videos (Video Editor) as a short description only. */
 export type AttachmentKind = "image" | "document" | "video";
+
+/**
+ * A message as typed parts (docs/CHAT_PARITY.md CP-02, step 14.2), derived from its stored text by one pure function
+ * (`partsOf`, `conversations/parts.ts`): nothing new is stored, every model writes and reads the same text. `raw` is
+ * the exact text a part came from: the parts' `raw`, joined, give the message's text back.
+ */
+export type MessagePart =
+  | { type: "text"; raw: string }
+  /** `index`: its position among the message's artifacts, as the download route counts them. */
+  | { type: "artifact"; raw: string; artifact: Artifact; index: number }
+  /** Any other registered block (chart, ready-to-send card, composition, edit plan). */
+  | { type: "block"; raw: string; block: Exclude<AnswerBlock, { id: "artifact" | "result" }> }
+  /** What a person did with an interactive block (a quiz's score…), posted as their message. */
+  | { type: "result"; raw: string; result: BlockResult }
+  | { type: "attachment"; attachment: TimelineMessage["attachments"][number] }
+  | { type: "web"; source: WebSource };

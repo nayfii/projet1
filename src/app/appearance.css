@@ -621,6 +621,9 @@ html:root[data-glass-tone="tinted"][data-theme="atmosphere"] {
  * (4.5:1 or more) on every level. The accent stays monochrome here (§11): white in Sombre, black in Clair.
  * Every token set for Sombre is set again for Clair (same list). */
 :root {
+  /* The canvas behind a web page a model made (an HTML artifact's frame): white in every theme, as a browser tab —
+   * the page sets its own colours, and a transparent frame would put its default black text on a dark panel. */
+  --frame-canvas: #ffffff;
   /* Atmosphère's values; the plain interfaces set their own below. */
   --bubble: var(--glass-selected);
   --composer: transparent;

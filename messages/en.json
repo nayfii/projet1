@@ -3018,7 +3018,8 @@
       "document": "Document",
       "sheet": "Spreadsheet",
       "slides": "Presentation",
-      "code": "Code"
+      "code": "Code",
+      "html": "Web app"
     },
     "open": "Open",
     "opened": "Open",
@@ -3034,7 +3035,8 @@
       "md": "Markdown text (.md)",
       "xlsx": "Excel (.xlsx)",
       "csv": "CSV",
-      "code": "Code file"
+      "code": "Code file",
+      "html": "HTML page (.html)"
     },
     "close": "Close the workspace",
     "updating": "The AI is writing a new version…",
@@ -3056,7 +3058,15 @@
     "copied": "Copied",
     "editIntro": "I edited “{title}”.",
     "saved": "New version saved.",
-    "resize": "Workspace width"
+    "resize": "Workspace width",
+    "htmlViews": "App view",
+    "htmlView": {
+      "preview": "Preview",
+      "code": "Code"
+    },
+    "frameTitle": "Preview: {title}",
+    "htmlTooLarge": "Too large to preview: download it to open it.",
+    "htmlIsolated": "Runs on its own: no internet access, no access to the rest of Cendr."
   },
   "studio": {
     "spaces": {
