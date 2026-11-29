@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import pg from "pg";
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
-import { signIn, skipAvatarStep } from "./helpers";
+import { shot, signIn, skipAvatarStep } from "./helpers";
 import { syntheticVoice } from "./voice";
 
 /**
@@ -198,8 +198,9 @@ test("speakers: Personne 1 / Personne 2 from the transcription, renamed everywhe
   await page.getByTestId("speaker-name").fill("Claire");
   await page.getByTestId("speaker-save").click();
   await expect(page.getByText(/passages? renommés?/)).toBeVisible();
-  await expect(speakers).toContainText("Claire");
-  await expect(speakers).not.toContainText("Personne 1");
+  const people = speakers.getByRole("list", { name: "Personnes" });
+  await expect(people).toContainText("Claire");
+  await expect(people).not.toContainText("Personne 1");
   // One passage, by keyboard: the menu opens on Enter and gives the focus back when it closes.
   const chip = page.getByTestId("meeting-transcript").getByTestId("speaker-chip").first();
   await chip.focus();
@@ -212,6 +213,7 @@ test("speakers: Personne 1 / Personne 2 from the transcription, renamed everywhe
   await page.getByTestId("speaker-name").fill("Olivier");
   await page.getByTestId("speaker-save").click();
   await expect(page.getByTestId("meeting-transcript").getByTestId("speaker-chip").first()).toHaveText("Olivier");
+  await shot(page, "90-meeting-speakers");
   const names = (await db<{ speaker: string }>("select distinct speaker from public.meeting_segments where meeting_id = $1", [id])).map((n) => n.speaker);
   expect(names).toContain("Olivier");
   expect(names).not.toContain("Personne 1");
@@ -272,6 +274,10 @@ test("after the meeting: a follow-up e-mail draft kept as edited, the next meeti
   await dialog.getByTestId("meeting-compare-run").click();
   await expect(page.getByTestId("meeting-comparison")).toContainText("Comparée avec", { timeout: 30_000 });
   await expect(page.getByTestId("meeting-comparison")).toContainText("Décisions");
+  await shot(page, "91-meeting-after");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot(page, "92-meeting-after-dark");
+  await page.emulateMedia({ colorScheme: "light" });
 });
 
 test("Envoyer through the test mailbox: a confirmation card, nothing sent before it is confirmed", async () => {
@@ -294,6 +300,7 @@ test("Envoyer through the test mailbox: a confirmation card, nothing sent before
   await expect(action).toContainText("client@example.com");
   const [{ status: pending }] = await db<{ status: string }>("select status from public.chat_plugin_actions where meeting_id = $1 order by created_at desc limit 1", [id]);
   expect(pending).toBe("pending");
+  await shot(page, "93-meeting-send-card");
   await action.getByTestId("app-action-confirm").click();
   await expect(action).toHaveAttribute("data-status", "done");
 });
@@ -352,7 +359,11 @@ test("on a phone: the list and a meeting fit the screen", async () => {
   await expect(page.getByTestId("meeting-record")).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(1);
-  await page.getByTestId("meetings-list").getByRole("link").first().click();
-  await expect(status()).toBeVisible();
+  // A meeting with its report, actions and "Après la réunion" (step B).
+  await page.getByTestId("meetings-list").getByRole("link").filter({ hasText: "comite" }).first().click();
+  await expect(page).toHaveURL(/\/meetings\/[0-9a-f-]{36}$/);
+  await expect(page.getByTestId("meeting-after")).toBeVisible();
+  await expect(page.getByTestId("meeting-type")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  await shot(page, "94-meeting-phone");
 });
