@@ -8,6 +8,7 @@ import { ChatView } from "@/modules/conversations/ui/chat-view";
 import { getConversationPeople, getEligibleColleagues, getMyHandover } from "@/modules/collaboration/server/queries";
 import { getAgent } from "@/modules/agents/server/queries";
 import { agentText, type DynamicT } from "@/modules/agents/labels";
+import { meetingOfConversation } from "@/modules/meetings/server/queries";
 
 export async function generateMetadata({ params }: PageProps<"/chat/[id]">): Promise<Metadata> {
   const { id } = await params;
@@ -30,12 +31,13 @@ export default async function ChatPage({ params }: PageProps<"/chat/[id]">) {
     await Promise.allSettled([pageData, people]);
     notFound();
   }
-  const [data, participants, colleagues, handover, agent] = await Promise.all([
+  const [data, participants, colleagues, handover, agent, meeting] = await Promise.all([
     pageData,
     people,
     getEligibleColleagues(ctx, conversation.client_id),
     getMyHandover({ conversationId: conversation.id }),
     conversation.agent_id ? getAgent(ctx, conversation.agent_id) : Promise.resolve(null),
+    meetingOfConversation(conversation.id).catch(() => null),
   ]);
   const group = participants.length > 1;
   return (
@@ -55,6 +57,7 @@ export default async function ChatPage({ params }: PageProps<"/chat/[id]">) {
         copyOf: conversation.forked_from
           ? { toName: conversation.to?.full_name ?? conversation.to?.email ?? null, at: conversation.transferred_at ?? conversation.created_at }
           : null,
+        meeting,
       }}
       initialClientId={null}
       participants={participants}

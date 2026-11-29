@@ -1,0 +1,82 @@
+"use client";
+
+import { useTranslations } from "next-intl";
+import type { MeetingReport } from "../rules";
+
+/** The report: summary, decisions, actions (who, when), open questions; a section without items says so. */
+export function MeetingReportView({ report }: { report: MeetingReport }) {
+  const t = useTranslations("meetings");
+  return (
+    <section id="report" aria-labelledby="meeting-report-title" className="scroll-mt-20 space-y-6 rounded-2xl border bg-card p-5 sm:p-6" data-testid="meeting-report">
+      <div className="space-y-2">
+        <h2 id="meeting-report-title" className="text-base font-semibold">
+          {t("report.title")}
+        </h2>
+        {report.summary ? <p className="text-sm leading-relaxed whitespace-pre-line">{report.summary}</p> : null}
+        {report.shortened ? <p className="text-xs text-muted-foreground">{t("report.shortened")}</p> : null}
+      </div>
+
+      <div className="grid gap-6 md:grid-cols-2">
+        <div className="space-y-2">
+          <h3 className="text-sm font-semibold">{t("report.decisions")}</h3>
+          {report.decisions.length ? (
+            <ol className="list-decimal space-y-1 pl-5 text-sm">
+              {report.decisions.map((d, i) => (
+                <li key={i}>{d}</li>
+              ))}
+            </ol>
+          ) : (
+            <p className="text-sm text-muted-foreground">{t("report.noDecisions")}</p>
+          )}
+        </div>
+        <div className="space-y-2">
+          <h3 className="text-sm font-semibold">{t("report.questions")}</h3>
+          {report.questions.length ? (
+            <ul className="list-disc space-y-1 pl-5 text-sm">
+              {report.questions.map((q, i) => (
+                <li key={i}>{q}</li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted-foreground">{t("report.noQuestions")}</p>
+          )}
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        <h3 className="text-sm font-semibold">{t("report.actions")}</h3>
+        {report.actions.length ? (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[28rem] text-left text-sm">
+              <thead className="text-xs text-muted-foreground">
+                <tr className="border-b">
+                  <th scope="col" className="py-2 pr-3 font-medium">
+                    {t("report.action")}
+                  </th>
+                  <th scope="col" className="py-2 pr-3 font-medium">
+                    {t("report.owner")}
+                  </th>
+                  <th scope="col" className="py-2 font-medium">
+                    {t("report.due")}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {report.actions.map((a, i) => (
+                  <tr key={i} className="border-b last:border-0">
+                    <td className="py-2 pr-3 align-top">{a.action}</td>
+                    <td className="py-2 pr-3 align-top text-muted-foreground">{a.owner ?? t("report.unknown")}</td>
+                    <td className="py-2 align-top text-muted-foreground">{a.due ?? t("report.unknown")}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">{t("report.noActions")}</p>
+        )}
+      </div>
+      <p className="text-xs text-muted-foreground">{t("report.draft")}</p>
+    </section>
+  );
+}

@@ -165,13 +165,17 @@ export function parseSubtitles(text: string): Passage[] {
   return cues;
 }
 
-/** Short pieces (subtitle cues, lines) joined into passages of at most `max` characters, keeping times. */
+/** A timed passage covers about a minute at most, so a quote opens near the moment it was said. */
+export const PASSAGE_SPAN_MS = 60_000;
+
+/** Short pieces (subtitle cues, lines) joined into passages of at most `max` characters (and a minute), keeping times. */
 export function joinPieces(pieces: Passage[], max = PASSAGE_CHARS): Passage[] {
   const out: Passage[] = [];
   let current: Passage | null = null;
   for (const piece of pieces) {
     for (const text of piece.text.length > max ? cutText(piece.text, max) : [piece.text]) {
-      if (current && current.text.length + 1 + text.length <= max) {
+      const span = current?.start != null && piece.start !== null ? piece.start - current.start : 0;
+      if (current && current.text.length + 1 + text.length <= max && span <= PASSAGE_SPAN_MS) {
         current.text = `${current.text} ${text}`;
         current.end = piece.end ?? current.end;
       } else {

@@ -204,7 +204,7 @@ function simulatedMinutes(text: string) {
   return {
     summary: `[TEST] ${lines.slice(0, 2).join(" ").slice(0, 300) || "Réunion sans contenu."}`,
     decisions: decisions.slice(0, 10).map((d) => `[TEST] ${d}`),
-    actions: actions.slice(0, 10).map((a) => ({ action: `[TEST] ${a.replace(/^action\s*:\s*/i, "")}`, owner: /^(?:action\s*:\s*)?([A-ZÀ-Ý][\p{L}-]+)/u.exec(a)?.[1] ?? "?", due: /vendredi|friday|lundi|monday/i.exec(a)?.[0] ?? "?" })),
+    actions: actions.slice(0, 10).map((a) => ({ action: `[TEST] ${a.replace(/^action\s*:\s*/i, "")}`, owner: /^(?:[Aa]ction\s*:\s*)?([A-ZÀ-Ý][\p{L}-]+)/u.exec(a)?.[1] ?? "?", due: /vendredi|friday|lundi|monday/i.exec(a)?.[0] ?? "?" })),
     questions: questions.slice(0, 10).map((q) => `[TEST] ${q}`),
   };
 }

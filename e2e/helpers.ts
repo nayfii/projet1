@@ -25,7 +25,26 @@ export async function signIn(page: Page, email: string) {
   await page.getByLabel("Adresse e-mail").fill(email);
   await page.getByRole("button", { name: "Recevoir mon lien" }).click();
   await expect(page.getByRole("heading", { name: "Vérifiez votre boîte mail" })).toBeVisible();
-  await page.goto(await latestLinkFor(email, before));
+  // The e-mail's link points at the configured address (:3000): followed at this run's own address. The
+  // sign-in then sends the browser back to the configured address once (`next`, Supabase's redirect):
+  // that request is caught and made here instead (the session cookie is per host, not per port).
+  const link = new URL(await latestLinkFor(email, before));
+  const here = new URL(process.env.E2E_BASE_URL ?? link.origin);
+  link.protocol = here.protocol;
+  link.host = here.host;
+  if (rerouted) {
+    const toConfigured = page.waitForRequest((r) => r.url().startsWith("http://localhost:3000/"), { timeout: 20_000 }).catch(() => null);
+    await page.goto(link.toString()).catch(() => undefined);
+    const caught = await toConfigured;
+    if (caught) {
+      const target = new URL(caught.url());
+      // The browser first shows its error page for the refused address: then this one opens.
+      await page.waitForURL(/^chrome-error:/, { timeout: 5_000 }).catch(() => undefined);
+      await page.goto(`${here.origin}${target.pathname}${target.search}`);
+    }
+  } else {
+    await page.goto(link.toString());
+  }
   await passTwoStep(page, email);
 }
 
