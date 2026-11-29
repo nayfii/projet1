@@ -51,6 +51,8 @@ anywhere). Transitive packages added with them: 102, all MIT, ISC, BSD-3-Clause 
 | `remark-math` | 6.0.0 (2023-09-19) | MIT | reads `$$…$$` in answers for KaTeX (15.1) | with `micromark-extension-math` 3.1.0 and `mdast-util-math` 3.0.0 (MIT) |
 | `highlight.js` | 11.12.0 (2026-08-12) | BSD-3-Clause | code highlighting in answers (15.1) | core and 25 languages only |
 
+Quizzes and flashcards (15.2) added no library.
+
 ## Rules
 - Never simulate a missing service in production: the feature says "Bientôt" or explains what is missing.
 - Each new dependency: licence checked (MIT/Apache/BSD/ISC), version pinned and at least two weeks old, purpose written here.

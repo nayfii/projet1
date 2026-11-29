@@ -94,6 +94,8 @@ import { LiquidGlass } from "@/components/ui/liquid-glass";
 import type { AgentNotice as AgentNoticeKind } from "@/modules/agents/builtins";
 import { artifactsIn, collectArtifacts, editMessage, hasOpenArtifact, type ArtifactVersion } from "@/modules/artifacts/parse";
 import { ArtifactsContext, type ArtifactsApi } from "@/modules/artifacts/ui/artifact-card";
+import { postedResult } from "../blocks/result";
+import { BlockResultsContext, latestResults, type BlockResultsApi, type ResultToPost } from "./blocks/block-results";
 import { ArtifactPanel } from "@/modules/artifacts/ui/artifact-panel";
 import { ArtifactWorkspace, useStoredWidth } from "@/modules/artifacts/ui/artifact-workspace";
 import { isNetworkError, runAction } from "@/lib/action-client";
@@ -637,6 +639,26 @@ export function ChatView(props: Props) {
   async function saveArtifactEdit(artifact: ArtifactVersion, body: string): Promise<boolean> {
     if (!conversationId || busy) return false;
     const text = editMessage(tArtifacts("editIntro", { title: artifact.title || tArtifacts(`kind.${artifact.kind}`) }), { ...artifact, body });
+    const ok = await postSilently(text, { message: { content: text, attachmentIds: [] } });
+    if (ok) {
+      setOpenArtifact({ key: artifact.key, version: null });
+      toast.success(tArtifacts("saved"));
+    }
+    return ok;
+  }
+
+  /**
+   * A block's result (a quiz's answers and score, flashcards reviewed: CHAT_PARITY 15.2), posted as the person's own
+   * message without an AI answer: our server writes the ```result block after their line, Hide masks it like anything
+   * they type, and the next model reads it whichever it is.
+   */
+  async function postBlockResult(intro: string, result: ResultToPost): Promise<boolean> {
+    if (!conversationId || busy || readOnly) return false;
+    return postSilently(postedResult(intro, result), { message: { content: intro, attachmentIds: [] }, result });
+  }
+
+  /** A message of the person's posted without an AI answer, shown at once (replaced by the saved one, or removed if refused). */
+  async function postSilently(shown: string, payload: Record<string, unknown>): Promise<boolean> {
     let ok = true;
     setMessages((list) => [
       ...list,
@@ -644,7 +666,7 @@ export function ChatView(props: Props) {
         id: "pending-user",
         seq: Number.MAX_SAFE_INTEGER,
         role: "user",
-        content: text,
+        content: shown,
         status: "complete",
         errorCode: null,
         createdAt: new Date().toISOString(),
@@ -664,7 +686,7 @@ export function ChatView(props: Props) {
       },
     ]);
     await stream(
-      { conversationId, modelChoice, message: { content: text, attachmentIds: [] }, hide: hide.payload(), silent: true },
+      { conversationId, modelChoice, ...payload, hide: hide.payload(), silent: true },
       {
         onRefused: () => {
           ok = false;
@@ -672,10 +694,6 @@ export function ChatView(props: Props) {
         },
       },
     );
-    if (ok) {
-      setOpenArtifact({ key: artifact.key, version: null });
-      toast.success(tArtifacts("saved"));
-    }
     return ok;
   }
 
@@ -877,6 +895,8 @@ export function ChatView(props: Props) {
         setMessages((list) => list.map((m) => (m.id === id && m.status === "streaming" ? { ...m, status: "stopped" } : m)));
       } else {
         setRequestError("server_error");
+        // A message posted without an answer (an artifact edit, a block's result) was not saved: it is taken back.
+        options.onRefused?.();
       }
     } finally {
       drawPending();
@@ -1164,6 +1184,17 @@ export function ChatView(props: Props) {
   const liveContent = liveId ? (messages.find((m) => m.id === liveId)?.content ?? "") : "";
   const workspaceUpdating = busy && hasOpenArtifact(liveContent);
   const [workspaceWidth, setWorkspaceWidth] = useStoredWidth();
+  // Interactive blocks (quiz, flashcards: CHAT_PARITY 15.2): the viewer's latest result for each, and the way to post one.
+  // The map stays the same object while the results do not change, so the blocks are not drawn again as words stream.
+  const myResults = React.useMemo(() => latestResults(messages, props.me.id), [messages, props.me.id]);
+  const postResultRef = React.useRef(postBlockResult);
+  React.useEffect(() => {
+    postResultRef.current = postBlockResult;
+  });
+  const blockResultsApi = React.useMemo<BlockResultsApi>(
+    () => ({ latest: (of, key) => myResults.get(`${of}:${key}`) ?? null, post: (intro, result) => postResultRef.current(intro, result), busy, readOnly }),
+    [myResults, busy, readOnly],
+  );
   const artifactsApi = React.useMemo<ArtifactsApi>(
     () => ({ versions: artifactVersions, openKey: openArtifact?.key ?? null, open: (key, version) => setOpenArtifact({ key, version: version ?? null }) }),
     [artifactVersions, openArtifact?.key],
@@ -1213,6 +1244,7 @@ export function ChatView(props: Props) {
 
   return (
     <ArtifactsContext.Provider value={artifactsApi}>
+    <BlockResultsContext.Provider value={blockResultsApi}>
     <div className="flex h-[calc(100dvh-3.5rem)] md:h-dvh">
     <div className="flex min-w-0 flex-1 flex-col">
       <header className="flex h-14 shrink-0 items-center gap-1.5 px-3 sm:px-4">
@@ -1899,6 +1931,7 @@ export function ChatView(props: Props) {
       />
     ) : null}
     </div>
+    </BlockResultsContext.Provider>
     </ArtifactsContext.Provider>
   );
 }

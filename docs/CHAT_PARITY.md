@@ -30,7 +30,7 @@ interface is reused (CLAUDE.md §13).
 
 ## Summary
 
-48 capabilities compared: **17 Done** (2 of them blocked by keys or credit), **11 Partial**, **20 Missing** (after steps 14.1, 14.2, 16.1 and 15.1, 2026-11-29; 11 / 13 / 24 when written).
+48 capabilities compared: **19 Done** (2 of them blocked by keys or credit), **11 Partial**, **18 Missing** (after steps 14.1, 14.2, 16.1, 15.1 and 15.2, 2026-11-29; 11 / 13 / 24 when written).
 Already at parity: answers in Markdown with tables and code, documents in the right panel with versions and
 downloads, ready-to-send cards, image analysis, file text analysis, dictation, downloads in PDF / Word / Excel / CSV,
 creating a reusable tool from a conversation, custom assistants and project spaces; image creation and web search are
@@ -68,8 +68,8 @@ Sources are numbered `[O…]` OpenAI (ChatGPT), `[A…]` Anthropic (Claude), `[G
 
 | # | Capability | Reference (source) | State in Cendr (proof) | How Cendr does it natively, provider-independent | P | M | Dependency / blocker |
 |---|---|---|---|---|---|---|---|
-| CP-11 | Quiz / QCM with answers recorded and a score | Study mode quizzes [O9]; quizzes [G7], "quiz" from a Canvas document [G1] | **Missing** (CHAT-19, scenario C) | ` ```quiz ` JSON checked by a hand-written validator; lazy component; the answers and the score are posted as a "post" turn (the existing `TurnKind` of `conversations/server/chat-service.ts`, as artifact edits are), with a compact result the next model reads (CP-02). No new table (RLS of `messages`) · no server cost | P0 | 15 | — |
-| CP-12 | Flashcards | Flashcards [O9b]; flashcards [G7b] | **Missing** | ` ```flashcards `, same registry; the card turns with the motion tokens (transform and opacity; reduced motion → crossfade); "known / to review" posted as a result | P1 | 15 | — |
+| CP-11 | Quiz / QCM with answers recorded and a score | Study mode quizzes [O9]; quizzes [G7], "quiz" from a Canvas document [G1] | **Done** (15.2, 2026-11-29; scenario C): registry entry `quiz` (`conversations/blocks/study.ts`: hand-written validator, ≤ 20 questions, 2–6 choices, one or several right answers, bounded texts), view `ui/blocks/quiz-view.tsx` (native radios and checkboxes, "Valider", verdicts and explanations, `aria-live` score), result posted through the chat's post turn with a `state` that shows the same answers again after a reload (`blocks/result.ts`, `ui/blocks/block-results.tsx`); u:study-blocks; i:chat scenario C; e:study-blocks, csp | ` ```quiz ` JSON checked by a hand-written validator; lazy component; the answers and the score are posted as a "post" turn (the existing `TurnKind` of `conversations/server/chat-service.ts`, as artifact edits are), with a compact result the next model reads (CP-02). No new table (RLS of `messages`) · no server cost | P0 | 15 | — |
+| CP-12 | Flashcards | Flashcards [O9b]; flashcards [G7b] | **Done** (15.2, 2026-11-29): registry entry `flashcards` (≤ 40 cards), view `ui/blocks/flashcards-view.tsx` (a card that turns over: `.motion-flip`, faces swapped at once with reduced motion; "Je savais" / "À revoir"; the summary announced and posted; the cards to review again); e:study-blocks | ` ```flashcards `, same registry; the card turns with the motion tokens (transform and opacity; reduced motion → crossfade); "known / to review" posted as a result | P1 | 15 | — |
 | CP-13 | Forms in the chat (collect information, then the AI continues) | "Small interactive tools" [A1]; dynamic view [G9] | **Missing** in the chat; app forms exist (`agents/definitions.ts`, the app run form) | ` ```form ` reusing the app form's field kinds; the filled form is posted as the person's message (Hide masks it like any message) | P1 | 15 | — |
 | CP-14 | Calculators and simulators | Compound-interest curve and clickable tables in answers [A2]; dynamic view [G9] | **Missing** (CHAT-21) | ` ```calculator `: inputs and formulas computed live by our own small arithmetic parser (no `eval`, bounded length and depth); richer simulators as HTML artifacts (CP-20). No library · no server cost | P2 | 15 | — |
 | CP-15 | Timelines and comparators | Infographics and web pages from a document [G1]; visuals in answers [A2] | **Partial**: Markdown tables only | ` ```timeline ` and ` ```compare ` native components (dates; criteria with the best value marked); Mermaid's timeline as an alternative | P2 | 15 | — |
@@ -324,6 +324,27 @@ FEATURE_MATRIX, ARCHITECTURE §A3 (artifact engine row), SECURITY.md (new data f
   allows their inline styles, fonts load from our own site.
 
 **15.2 — Quiz and flashcards with recorded answers (scenario C)** · CP-11, CP-12 · P0 / P1
+- *State*: **done 2026-11-29**. `conversations/blocks/study.ts` (pure: `readQuiz`, `readFlashcards` with bounds — text
+  ≤ 30,000 characters, ≤ 20 questions of 2–6 distinct choices, `answer` an index or a list, never every choice; ≤ 40
+  cards —, a key from the block's `id` or its text, a fingerprint, scoring, `quizState` / `flashcardsState` and their
+  readers, export as Markdown). The result block (14.2) takes an optional `state` line (`f=<fingerprint>;a=1,0+2`,
+  letters, digits and separators only, ≤ 400): what the block needs to show the same answers again; never given to a
+  model (`resultForModel`), refused by the request schema if it is anything else, dropped when unreadable. Views
+  (lazy, a shimmer at their height meanwhile): `ui/blocks/quiz-view.tsx` and `ui/blocks/flashcards-view.tsx`
+  (3 KB gzip each). `ui/blocks/block-results.tsx`: the chat provides `BlockResultsContext` (the viewer's latest result
+  per block — the same map while results do not change, so answers do not draw other messages again — and
+  `post`, the chat's silent post turn shared with artifact edits: `postSilently` in `chat-view.tsx`); a posted result
+  shows as the person's line and a card (`ResultCard`). No new table: a result is a message (RLS, Hide, group starting
+  point). Posting counts against the chat's rate limit (the chat route). A network failure now takes a silent post back
+  (it used to stay on screen as if saved). `STUDY_RULES` in the cached system prompt (576 characters ≈ +165 tokens).
+  Simulated provider: `[[quiz]]` (a QCM from the attached files' text, one question with several answers),
+  `[[flashcards]]`, and "Results received" in its answers. Motion: `.motion-flip` (new, docs/MOTION.md, shown on
+  `/platform/motion`). **Bundle**: chat first load 470.2 → 472.6 KB gzip (+2.4), shared chunk 227.6 KB unchanged.
+  Tests: u:study-blocks (11), chat (state); i:chat scenario C (3: masked like a typed message — client name and IBAN —,
+  state kept for the page and never sent, Claude reads the score once; a group newcomer from their arrival, their own
+  result; the state's format); e:study-blocks (4: QCM from a PDF answered with the keyboard only, score announced and
+  posted, reload, another model reads the score; flashcards by keyboard, summary kept; phone width with reduced motion),
+  csp (+1). Not done: a correction by the AI on request (the person asks in the chat, as for any question).
 - *Extends*: the registry (` ```quiz `, ` ```flashcards `, hand-written validators with bounds: questions,
   choices, lengths); the "post" turn of `chat-service.ts` (answers and score, no model call unless the person asks
   for a correction); `context.ts` (14.2: the next model reads the score); rules in `buildSystemPrompt`; flip and

@@ -19,6 +19,11 @@ function FormulaPlaceholder() {
   const t = useTranslations("chat.blocks");
   return <BlockPlaceholder height={44} label={t("formula.drawing")} className="my-3" />;
 }
+/** A quiz's or flashcards' place while their view loads: about the height they take. */
+function StudyPlaceholder({ height }: { height: number }) {
+  const t = useTranslations("chat.blocks");
+  return <BlockPlaceholder height={height} label={t("preparing")} className="rounded-xl" />;
+}
 
 /**
  * The view of each registered answer block (`blocks/registry.ts`). Light views are part of the chat's first load;
@@ -36,6 +41,11 @@ const VIEWS: { [K in BlockId]: React.ComponentType<BlockViewProps<BlockData[K]>>
   // Diagrams (Mermaid) and formulas (KaTeX): their libraries are loaded on demand, never in the chat's first load.
   mermaid: lazyBlock(() => import("./diagram-view"), { placeholder: (diagram) => <DiagramPlaceholder diagram={diagram} /> }),
   math: lazyBlock(() => import("./math-view"), { placeholder: () => <FormulaPlaceholder /> }),
+  // Quizzes and flashcards (15.2): answered in the page, their result posted to the conversation (`block-results.tsx`).
+  quiz: lazyBlock(() => import("./quiz-view"), {
+    placeholder: (quiz) => <StudyPlaceholder height={110 + quiz.questions.reduce((sum, q) => sum + 50 + q.choices.length * 42, 0)} />,
+  }),
+  flashcards: lazyBlock(() => import("./flashcards-view"), { placeholder: () => <StudyPlaceholder height={290} /> }),
   // A block's result is posted by a person (their messages are not drawn as Markdown); one written in an answer
   // stays code. Its own card comes with the blocks that post results (CHAT_PARITY 15.2).
   result: ResultView,

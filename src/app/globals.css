@@ -663,6 +663,42 @@
     min-height: 0;
     overflow: hidden;
   }
+
+  /*
+   * A card that turns over in place (flashcards, CHAT_PARITY 15.2): its two faces share one grid cell; data-flipped
+   * turns it (transform only, --dur-complex, ease-out). With reduced motion it does not turn: the faces swap at once.
+   * <button class="motion-flip" data-flipped?><span data-card><span data-face="front">…</span><span data-face="back">…</span></span></button>
+   */
+  .motion-flip {
+    perspective: 1200px;
+  }
+  .motion-flip > [data-card] {
+    transform-style: preserve-3d;
+    transition: transform var(--dur-complex) var(--ease-out);
+  }
+  .motion-flip[data-flipped] > [data-card] {
+    transform: rotateY(180deg);
+  }
+  .motion-flip [data-face] {
+    backface-visibility: hidden;
+  }
+  .motion-flip [data-face="back"] {
+    transform: rotateY(180deg);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .motion-flip > [data-card],
+    .motion-flip[data-flipped] > [data-card],
+    .motion-flip [data-face="back"] {
+      transform: none;
+    }
+    .motion-flip [data-face="back"],
+    .motion-flip[data-flipped] [data-face="front"] {
+      opacity: 0;
+    }
+    .motion-flip[data-flipped] [data-face="back"] {
+      opacity: 1;
+    }
+  }
 }
 
 /* Every <details> opens and closes the same way where the browser can animate to its content's height

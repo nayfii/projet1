@@ -5,6 +5,7 @@ import {
   CLARIFICATION_RULES,
   COPY_BLOCK_RULES,
   DIAGRAM_RULES,
+  STUDY_RULES,
   FILES_RULES,
   KNOWLEDGE_RULES,
   PROTECTED_VALUES_RULES,
@@ -45,6 +46,7 @@ function legacyPrompt(input: SystemPromptInput): string {
     COPY_BLOCK_RULES,
     // Added with the stable rules since (CHAT_PARITY 15.1): the reference follows them, as it follows FILES_RULES.
     DIAGRAM_RULES,
+    STUDY_RULES,
   ];
   if (input.webSearch) sections.push(`## Web search\n${WEB_SEARCH_RULES}`);
   if (input.protectedValues) sections.push(`## Protected values\n${PROTECTED_VALUES_RULES}`);
@@ -167,7 +169,7 @@ describe("the split prompt gives the model the same information (R7)", () => {
 
   it("the system prompt keeps the rules, the profile, the app and the person's notes; the turn keeps what was found", () => {
     const system = buildSystemPrompt(FULL);
-    for (const rules of [CLARIFICATION_RULES, DATA_RULE, FILES_RULES, COPY_BLOCK_RULES, DIAGRAM_RULES, WEB_SEARCH_RULES, PROTECTED_VALUES_RULES]) expect(system).toContain(rules);
+    for (const rules of [CLARIFICATION_RULES, DATA_RULE, FILES_RULES, COPY_BLOCK_RULES, DIAGRAM_RULES, STUDY_RULES, WEB_SEARCH_RULES, PROTECTED_VALUES_RULES]) expect(system).toContain(rules);
     expect(system).toContain("## Tool: Proposition commerciale");
     expect(system).toContain("This conversation is about the client: [CLIENT_1]");
     expect(system).toContain("- Préfère des réponses courtes.");

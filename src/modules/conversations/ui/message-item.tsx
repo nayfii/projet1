@@ -59,6 +59,7 @@ import { hasTable } from "@/modules/exports/blocks";
 import { useDownload } from "@/lib/download";
 import { ArtifactCard, ArtifactMessageContext } from "@/modules/artifacts/ui/artifact-card";
 import { artifactSource, artifactsIn, textBeforeArtifacts } from "@/modules/artifacts/parse";
+import { postedResults, ResultCard } from "./blocks/block-results";
 
 // Video agents only: the render panel (and the edit plan's checks) is loaded when an answer can be made
 // into an MP4, not with every conversation (PERFORMANCE_BASELINE §4 item 6).
@@ -266,6 +267,26 @@ function UserMessage({
   const [copied, setCopied] = React.useState(false);
   const edits = React.useMemo(() => artifactsIn(message.content), [message.content]);
   const editScope = React.useMemo(() => ({ messageId: message.id, live: false }), [message.id]);
+  // A block's result the person posted (a quiz's score, flashcards reviewed: CHAT_PARITY 15.2): their line and a card.
+  const posted = postedResults(message);
+  if (posted) {
+    const name = message.author?.name ?? t("someone");
+    return (
+      <div className={cn("flex flex-col gap-1.5", enter, mine ? "items-end" : "items-start")} data-testid={mine ? "my-message" : "colleague-result"}>
+        {!mine ? (
+          <div className="flex items-center gap-2 text-[13px]">
+            <Avatar name={name} src={avatarUrl} className="size-7" />
+            <span className="font-medium">{name}</span>
+          </div>
+        ) : null}
+        {posted.intro ? <p className="max-w-[80%] rounded-[22px] bg-[var(--bubble)] px-4 py-2 text-[14px] leading-relaxed">{posted.intro}</p> : null}
+        {posted.results.map((result, i) => (
+          <ResultCard key={i} result={result} />
+        ))}
+        <MaskedView kind="message" maskedContent={message.maskedContent} counts={message.hideCounts} align={mine ? "end" : "start"} />
+      </div>
+    );
+  }
   if (edits.length > 0) {
     // A person's edit of an artifact: their line, then the new version as a card.
     const name = message.author?.name ?? t("someone");

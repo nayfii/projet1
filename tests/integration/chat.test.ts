@@ -493,3 +493,92 @@ describe("scenario A: what one model made reaches the next one, whichever it is 
     }
   });
 });
+
+describe("scenario C: a quiz answered in the page is a message of the conversation (CHAT_PARITY 15.2)", () => {
+  const IBAN = "FR76 3000 6000 0112 3456 7890 189";
+  const AUTOMATIC = { modes: ["automatic" as const], blur: [], unblur: [] };
+  let owner: TestUser, colleague: TestUser;
+  let company: string, conversation: string;
+  const ctxOf = (user: TestUser) =>
+    ({ user: { id: user.id, email: user.email }, active: { companyId: company, companyName: "Quiz Co", role: "owner", adminScopes: [] }, profile: { fullName: "Owner" } }) as unknown as MemberContext;
+
+  async function turn(user: TestUser, input: Parameters<typeof prepareChatTurn>[1]): Promise<ChatStreamEvent[]> {
+    state.member = ctxOf(user) as unknown as Record<string, unknown>;
+    state.client = user.client;
+    const prepared = await prepareChatTurn(ctxOf(user), chatRequestSchema.parse(input));
+    if (!prepared.ok) throw new Error(`refused: ${prepared.error}`);
+    const events: ChatStreamEvent[] = [];
+    for await (const event of prepared.run()) events.push(event);
+    return events;
+  }
+  const chatCalls = () => state.calls.filter((c) => !c.system.startsWith("Task:"));
+  const quizResult = (summary: string, details: string) => ({ of: "quiz", key: "quiz-boulangerie", title: "Quiz — Boulangerie Martin", summary, details, state: "f=0a1b2c3d;a=0,1,0+2" });
+
+  beforeAll(async () => {
+    [owner, colleague] = await Promise.all([createUser("quiz-owner", "Owner"), createUser("quiz-colleague", "Colleague")]);
+    company = await createCompany(owner, "Quiz Co");
+    await addMember(owner, company, colleague);
+    // A client of the company: Hide's automatic mode masks its name wherever it is written.
+    await createClientRecord(owner, company, "Boulangerie Martin", "open");
+    const conv = await owner.client.from("conversations").insert({ company_id: company, model_choice: "gpt-6-luna" }).select("id").single();
+    if (conv.error) throw conv.error;
+    conversation = conv.data.id;
+  });
+
+  it("the posted answers are masked like a typed message, keep their state for the page, and reach the next model as a score", async () => {
+    state.calls = [];
+    await turn(owner, { conversationId: conversation, message: { content: "Fais-moi un QCM [[quiz]]", attachmentIds: [] }, hide: AUTOMATIC });
+    state.calls = [];
+    const posted = await turn(owner, {
+      conversationId: conversation,
+      message: { content: "Mes réponses au quiz « Quiz — Boulangerie Martin »", attachmentIds: [] },
+      silent: true,
+      result: quizResult("2 / 3", `1. Client ? — ma réponse : A. Boulangerie Martin (juste)\n2. IBAN ? — ma réponse : B. ${IBAN} (faux)`),
+      hide: AUTOMATIC,
+    });
+    expect(posted.map((e) => e.type)).toEqual(["posted"]);
+    expect(state.calls).toEqual([]);
+    const [stored] = await sql<{ content: string; masked_content: string | null }>(
+      "select content, masked_content from public.messages where conversation_id = $1 and author_type = 'user' order by seq desc limit 1",
+      [conversation],
+    );
+    expect(stored.content).toContain("state: f=0a1b2c3d;a=0,1,0+2");
+    expect(stored.content).toContain("Boulangerie Martin");
+    expect(stored.masked_content).toMatch(/\[CLIENT_\d+\]/);
+    expect(stored.masked_content).toMatch(/\[IBAN_\d+\]/);
+    expect(stored.masked_content).not.toContain("Boulangerie Martin");
+    expect(stored.masked_content).not.toContain(IBAN);
+
+    // Another model answers next: the score as one compact line, the client and the IBAN masked, never the state.
+    state.calls = [];
+    await turn(owner, { conversationId: conversation, modelChoice: "claude-sonnet-5-5", message: { content: "Qu'est-ce que je dois revoir ?", attachmentIds: [] }, hide: AUTOMATIC });
+    const [claude] = chatCalls();
+    expect(claude.provider).toBe("anthropic");
+    expect(claude.text).toMatch(/\[Result posted by the person in the workspace — quiz "Quiz — \[CLIENT_\d+\]" \(id quiz-boulangerie\): 2 \/ 3\]/);
+    expect(claude.text).not.toContain("Boulangerie Martin");
+    expect(claude.text).not.toContain(IBAN);
+    expect(claude.text).not.toContain("0a1b2c3d");
+    expect(claude.text.match(/\[Result posted by the person/g)).toHaveLength(1);
+  });
+
+  it("a colleague added to the conversation sees results from their arrival only, and posts their own", async () => {
+    const { error } = await owner.client.rpc("add_conversation_participants", { p_conversation: conversation, p_users: [colleague.id] });
+    expect(error).toBeNull();
+    const seen = async () => ((await colleague.client.from("messages").select("content").eq("conversation_id", conversation).like("content", "%```result%")).data ?? []).length;
+    expect(await seen()).toBe(0);
+    await turn(owner, { conversationId: conversation, message: { content: "Nouvel essai", attachmentIds: [] }, silent: true, result: quizResult("3 / 3", "Tout juste"), hide: AUTOMATIC });
+    expect(await seen()).toBe(1);
+    // The colleague posts their own answers to the same quiz: a message of theirs, which the owner reads too.
+    await turn(colleague, { conversationId: conversation, message: { content: "Les miennes", attachmentIds: [] }, silent: true, result: quizResult("1 / 3", "À revoir"), hide: AUTOMATIC });
+    const { data } = await owner.client.from("messages").select("content, author_id").eq("conversation_id", conversation).like("content", "%summary: 1 / 3%");
+    expect(data?.map((m) => m.author_id)).toEqual([colleague.id]);
+  });
+
+  it("accepts a state of letters, digits and separators only", () => {
+    const base = { conversationId: conversation, message: { content: "", attachmentIds: [] }, silent: true };
+    expect(chatRequestSchema.safeParse({ ...base, result: { of: "quiz", summary: "1", state: "f=0a1b2c3d;a=0,1+2,-" } }).success).toBe(true);
+    for (const bad of ["", "<b>", "f=1 a=2", "x".repeat(401), "état"]) {
+      expect(chatRequestSchema.safeParse({ ...base, result: { of: "quiz", summary: "1", state: bad } }).success).toBe(false);
+    }
+  });
+});

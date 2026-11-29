@@ -2,12 +2,14 @@ import { ARTIFACT_KINDS, readArtifact, type ArtifactKind } from "@/modules/artif
 import { parseChartSpec, type ChartSpec } from "../chart-spec";
 import { readDiagram, type Diagram } from "./diagram";
 import { readFormula } from "./math";
+import { flashcardsAsMarkdown, quizAsMarkdown, readFlashcards, readQuiz, type Flashcards, type Quiz } from "./study";
 import { readResult, resultForModel, RESULT_LANGUAGE, type BlockResult } from "./result";
 
 /**
  * Answer blocks (docs/CHAT_PARITY.md CP-01): the fenced blocks of a message that Cendr reads as something other
  * than code — a chart, an artifact card, a ready-to-send card, a Motion Design composition, a Video Editor plan,
- * a diagram and a display formula (15.1), and a block's result posted by a person (`result.ts`, 14.2). ONE registry, read by the chat's Markdown
+ * a diagram and a display formula (15.1), a quiz and flashcards (15.2), and a block's result posted by a person
+ * (`result.ts`, 14.2). ONE registry, read by the chat's Markdown
  * (`ui/blocks/answer-block.tsx`), the exports (`exports/blocks.ts`) and the message parts (`conversations/parts.ts`).
  * A new kind of block is one entry here (its fence languages, its validator, its export form) and one view in
  * `ui/blocks/answer-block.tsx`.
@@ -33,6 +35,10 @@ export type BlockData = {
   mermaid: Diagram;
   /** A display formula (15.1): ```math, and `$$` blocks once the maths renderer reads the answer. */
   math: { tex: string };
+  /** A quiz / QCM (15.2): questions, choices, the right ones; answered in the page, its result posted by the person. */
+  quiz: Quiz;
+  /** Flashcards (15.2): front and back; "known / to review" posted as a result. */
+  flashcards: Flashcards;
   /** What a person did with an interactive block (a quiz's score…), posted as their message. */
   result: BlockResult;
 };
@@ -121,6 +127,19 @@ const ENTRIES: { [K in BlockId]: Entry<K> } = {
     whileWriting: "code",
     // A formula exports as its LaTeX.
     exported: ({ tex }) => ({ as: "code", text: tex }),
+  },
+  quiz: {
+    languages: ["quiz"],
+    read: (text) => readQuiz(text),
+    whileWriting: "code",
+    // In a document: the questions and choices, the right ones marked.
+    exported: (quiz) => ({ as: "markdown", title: quiz.title || "Quiz", body: quizAsMarkdown(quiz) }),
+  },
+  flashcards: {
+    languages: ["flashcards"],
+    read: (text) => readFlashcards(text),
+    whileWriting: "code",
+    exported: (cards) => ({ as: "markdown", title: cards.title || "Flashcards", body: flashcardsAsMarkdown(cards) }),
   },
   result: {
     languages: [RESULT_LANGUAGE],

@@ -188,6 +188,20 @@ test("diagrams (Mermaid, strict), formulas (KaTeX) and highlighted code in an an
   expect(await refusals(page)).toEqual([]);
 });
 
+test("a quiz and flashcards in an answer, answered and posted: nothing refused", async () => {
+  await page.getByRole("textbox", { name: "Écrivez votre message…" }).fill("Un QCM et des cartes [[quiz]] [[flashcards]]");
+  await page.getByRole("button", { name: "Envoyer" }).click();
+  const answer = page.getByRole("main").locator("article").last();
+  const quiz = answer.getByTestId("quiz");
+  await expect(quiz.getByRole("group").first()).toBeVisible({ timeout: 30_000 });
+  for (const group of await quiz.getByRole("group").all()) await group.locator("input").first().check();
+  await quiz.getByRole("button", { name: "Valider mes réponses" }).click();
+  await expect(quiz.getByText("Réponses enregistrées dans la conversation")).toBeVisible({ timeout: 10_000 });
+  await answer.getByTestId("flashcards").getByRole("button", { name: /Recto/ }).click();
+  await expect(answer.getByTestId("flashcards").getByRole("button", { name: /Verso/ })).toBeVisible();
+  expect(await refusals(page)).toEqual([]);
+});
+
 test("the workflow editor (canvas, copilot, test run): nothing refused", async () => {
   await page.goto("/workflows");
   await page.getByTestId("template-meeting_minutes").click();
