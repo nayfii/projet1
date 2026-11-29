@@ -177,6 +177,127 @@ test("import an existing transcript (subtitles): transcribed passages with their
   await expect(page.getByTestId("meeting-report")).toContainText("signer avec Atlas");
 });
 
+// ─── Step B (Mission 25): speakers, kinds of meeting, actions, after the meeting ───
+
+const openMeeting = async (title: string) => {
+  await page.goto("/meetings");
+  await page.getByTestId("meetings-list").getByRole("link").filter({ hasText: title }).first().click();
+  await expect(page).toHaveURL(/\/meetings\/[0-9a-f-]{36}$/);
+  await expect(status()).toHaveAttribute("data-status", "ready");
+};
+
+test("speakers: Personne 1 / Personne 2 from the transcription, renamed everywhere, a passage given to someone", async () => {
+  await openMeeting("Revue mensuelle");
+  const id = meetingId();
+  const speakers = page.getByTestId("meeting-speakers");
+  await expect(speakers).toContainText("Personne 1");
+  await expect(speakers).toContainText("Personne 2");
+  await expect(speakers).toContainText("la séparation des voix est simulée");
+  await expect(speakers).toContainText("Aucune empreinte vocale");
+  await page.getByRole("button", { name: "Renommer Personne 1 partout" }).click();
+  await page.getByTestId("speaker-name").fill("Claire");
+  await page.getByTestId("speaker-save").click();
+  await expect(page.getByText(/passages? renommés?/)).toBeVisible();
+  await expect(speakers).toContainText("Claire");
+  await expect(speakers).not.toContainText("Personne 1");
+  // One passage, by keyboard: the menu opens on Enter and gives the focus back when it closes.
+  const chip = page.getByTestId("meeting-transcript").getByTestId("speaker-chip").first();
+  await chip.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menuitem", { name: "Nouvelle personne…" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(chip).toBeFocused();
+  await chip.click();
+  await page.getByRole("menuitem", { name: "Nouvelle personne…" }).click();
+  await page.getByTestId("speaker-name").fill("Olivier");
+  await page.getByTestId("speaker-save").click();
+  await expect(page.getByTestId("meeting-transcript").getByTestId("speaker-chip").first()).toHaveText("Olivier");
+  const names = (await db<{ speaker: string }>("select distinct speaker from public.meeting_segments where meeting_id = $1", [id])).map((n) => n.speaker);
+  expect(names).toContain("Olivier");
+  expect(names).not.toContain("Personne 1");
+});
+
+test("the kind of meeting: the report is written again with the sales template, after saying it uses credits", async () => {
+  const id = meetingId();
+  const [{ reported_at: before }] = await db<{ reported_at: string }>("select reported_at from public.meetings where id = $1", [id]);
+  await page.getByTestId("meeting-type").click();
+  await page.getByRole("option", { name: "Commerciale" }).click();
+  const confirm = page.getByRole("dialog");
+  await expect(confirm).toContainText("Cela utilise des crédits");
+  await confirm.getByRole("button", { name: "Refaire le compte rendu" }).click();
+  await expect(page.getByText("Type enregistré : le compte rendu est en cours de réécriture.")).toBeVisible();
+  await expect(status()).toHaveAttribute("data-status", "ready", { timeout: 60_000 });
+  await expect(page.getByTestId("meeting-type")).toContainText("Commerciale");
+  const [row] = await db<{ meeting_type: string; reported_at: string }>("select meeting_type, reported_at from public.meetings where id = $1", [id]);
+  expect(row.meeting_type).toBe("sales");
+  expect(new Date(row.reported_at).getTime()).toBeGreaterThan(new Date(before).getTime());
+});
+
+test("actions: assigned to a colleague who may read the meeting, then ticked from « Mes actions de réunions »", async () => {
+  const id = meetingId();
+  const items = page.getByTestId("meeting-action-item");
+  await expect(items.first()).toBeVisible();
+  await page.getByTestId("meeting-action-owner").first().click();
+  await page.getByRole("option", { name: "Claire Martin" }).click();
+  await expect.poll(async () => (await db<{ n: string }>("select count(*) as n from public.meeting_actions where meeting_id = $1 and owner_id is not null", [id]))[0].n).toBe("1");
+  await page.goto("/meetings");
+  const mine = page.getByTestId("my-meeting-actions");
+  await expect(mine.getByRole("link", { name: "Revue mensuelle" })).toBeVisible();
+  await mine.getByRole("checkbox").first().click();
+  await expect(page.getByText("Action faite")).toBeVisible();
+  await expect.poll(async () => (await db<{ n: string }>("select count(*) as n from public.meeting_actions where meeting_id = $1 and done_at is not null", [id]))[0].n).toBe("1");
+});
+
+test("after the meeting: a follow-up e-mail draft kept as edited, the next meeting's brief, a comparison", async () => {
+  await openMeeting("Revue mensuelle");
+  const after = page.getByTestId("meeting-after");
+  await expect(after).toContainText("visibles par vous seul");
+  await page.getByTestId("meeting-make-follow-up").click();
+  await expect(page.getByTestId("follow-up-subject")).toHaveValue(/\[TEST\] Suivi : Revue mensuelle/, { timeout: 30_000 });
+  await page.getByTestId("follow-up-body").fill("Merci à tous.\n\nÀ bientôt.");
+  await page.getByTestId("follow-up-save").click();
+  await expect(page.getByText("Brouillon enregistré")).toBeVisible();
+  // Without a connected mailbox, the page says how to send it from Cendr.
+  await expect(page.getByTestId("meeting-follow-up")).toContainText("connectez votre messagerie");
+  await page.reload();
+  await expect(page.getByTestId("follow-up-body")).toHaveValue("Merci à tous.\n\nÀ bientôt.");
+  await expect(page.getByTestId("meeting-follow-up")).toContainText("Modifié");
+
+  await page.getByTestId("meeting-make-brief").click();
+  await expect(page.getByTestId("meeting-next-brief")).toContainText("Ordre du jour proposé", { timeout: 30_000 });
+
+  await page.getByTestId("meeting-compare").click();
+  const dialog = page.getByRole("dialog", { name: "Comparer avec d'autres réunions" });
+  await dialog.getByRole("checkbox").first().click();
+  await dialog.getByTestId("meeting-compare-run").click();
+  await expect(page.getByTestId("meeting-comparison")).toContainText("Comparée avec", { timeout: 30_000 });
+  await expect(page.getByTestId("meeting-comparison")).toContainText("Décisions");
+});
+
+test("Envoyer through the test mailbox: a confirmation card, nothing sent before it is confirmed", async () => {
+  await page.goto("/integrations");
+  const card = page.getByRole("main").getByTestId("provider-simulated");
+  test.skip(!(await card.getByText("Prêt à connecter").isVisible()), "INTEGRATIONS_ENCRYPTION_KEY is not set on the server under test.");
+  await card.getByRole("button", { name: "Connecter", exact: true }).click();
+  const connectDialog = page.getByRole("dialog", { name: "Connecter Applis de test" });
+  await connectDialog.getByText("Boîte mail de test", { exact: true }).click();
+  await connectDialog.getByRole("link", { name: "Continuer vers Applis de test" }).click();
+  await expect(page.getByText("Applis de test est connecté.")).toBeVisible();
+
+  await openMeeting("Revue mensuelle");
+  const id = meetingId();
+  await page.getByTestId("follow-up-to").fill("client@example.com");
+  await page.getByTestId("follow-up-propose").click();
+  await expect(page.getByText("Vérifiez la carte, puis confirmez l'envoi.")).toBeVisible();
+  const action = page.getByTestId("meeting-follow-up").getByTestId("app-action").first();
+  await expect(action).toHaveAttribute("data-status", "pending");
+  await expect(action).toContainText("client@example.com");
+  const [{ status: pending }] = await db<{ status: string }>("select status from public.chat_plugin_actions where meeting_id = $1 order by created_at desc limit 1", [id]);
+  expect(pending).toBe("pending");
+  await action.getByTestId("app-action-confirm").click();
+  await expect(action).toHaveAttribute("data-status", "done");
+});
+
 test("import a video: its audio waits for the render worker's FFmpeg, then is transcribed", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "meeting-video-"));
   const video = path.join(dir, "reunion.mp4");
