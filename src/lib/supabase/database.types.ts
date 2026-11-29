@@ -301,17 +301,23 @@ isOneToOne: false
                   ]
                 },"companies": {
                   Row: {
-                    "created_at": string,"created_by": string | null,"default_locale": string,"description": string | null,"id": string,"industry": string | null,"is_demo": boolean,"name": string,"onboarding_completed_at": string | null,"plan_id": string | null,"size_range": string | null,"status": Database["public"]['Enums']["company_status"],"updated_at": string,"website": string | null
+                    "created_at": string,"created_by": string | null,"default_locale": string,"deletion_due_at": string | null,"deletion_requested_at": string | null,"deletion_requested_by": string | null,"description": string | null,"id": string,"industry": string | null,"is_demo": boolean,"name": string,"onboarding_completed_at": string | null,"plan_id": string | null,"size_range": string | null,"status": Database["public"]['Enums']["company_status"],"updated_at": string,"website": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"created_by"?: string | null,"default_locale"?: string,"description"?: string | null,"id"?: string,"industry"?: string | null,"is_demo"?: boolean,"name": string,"onboarding_completed_at"?: string | null,"plan_id"?: string | null,"size_range"?: string | null,"status"?: Database["public"]['Enums']["company_status"],"updated_at"?: string,"website"?: string | null
+                    "created_at"?: string,"created_by"?: string | null,"default_locale"?: string,"deletion_due_at"?: string | null,"deletion_requested_at"?: string | null,"deletion_requested_by"?: string | null,"description"?: string | null,"id"?: string,"industry"?: string | null,"is_demo"?: boolean,"name": string,"onboarding_completed_at"?: string | null,"plan_id"?: string | null,"size_range"?: string | null,"status"?: Database["public"]['Enums']["company_status"],"updated_at"?: string,"website"?: string | null
                   }
                   Update: {
-                    "created_at"?: string,"created_by"?: string | null,"default_locale"?: string,"description"?: string | null,"id"?: string,"industry"?: string | null,"is_demo"?: boolean,"name"?: string,"onboarding_completed_at"?: string | null,"plan_id"?: string | null,"size_range"?: string | null,"status"?: Database["public"]['Enums']["company_status"],"updated_at"?: string,"website"?: string | null
+                    "created_at"?: string,"created_by"?: string | null,"default_locale"?: string,"deletion_due_at"?: string | null,"deletion_requested_at"?: string | null,"deletion_requested_by"?: string | null,"description"?: string | null,"id"?: string,"industry"?: string | null,"is_demo"?: boolean,"name"?: string,"onboarding_completed_at"?: string | null,"plan_id"?: string | null,"size_range"?: string | null,"status"?: Database["public"]['Enums']["company_status"],"updated_at"?: string,"website"?: string | null
                   }
                   Relationships: [
                     {
+      foreignKeyName: "companies_deletion_requested_by_fkey"
+      columns: ["deletion_requested_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "companies_plan_id_fkey"
       columns: ["plan_id"]
 isOneToOne: false
@@ -489,14 +495,14 @@ isOneToOne: false
                   ]
                 },"conversation_attachments": {
                   Row: {
-                    "bucket": string,"company_id": string,"conversation_id": string,"created_at": string,"extracted_text": string | null,"filename": string,"generated": boolean,"id": string,"kind": string,"masked_text": string | null,"media": Json | null,"message_id": string | null,"mime_type": string,"size_bytes": number,"storage_path": string,"text_truncated": boolean,"uploaded_by": string
+                    "bucket": string,"company_id": string,"conversation_id": string,"created_at": string,"extracted_text": string | null,"filename": string,"generated": boolean,"id": string,"kind": string,"masked_text": string | null,"media": Json | null,"message_id": string | null,"mime_type": string,"size_bytes": number,"storage_path": string,"text_truncated": boolean,"uploaded_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "bucket"?: string,"company_id"?: string,"conversation_id": string,"created_at"?: string,"extracted_text"?: string | null,"filename": string,"generated"?: boolean,"id"?: string,"kind": string,"masked_text"?: string | null,"media"?: Json | null,"message_id"?: string | null,"mime_type": string,"size_bytes": number,"storage_path": string,"text_truncated"?: boolean,"uploaded_by"?: string
+                    "bucket"?: string,"company_id"?: string,"conversation_id": string,"created_at"?: string,"extracted_text"?: string | null,"filename": string,"generated"?: boolean,"id"?: string,"kind": string,"masked_text"?: string | null,"media"?: Json | null,"message_id"?: string | null,"mime_type": string,"size_bytes": number,"storage_path": string,"text_truncated"?: boolean,"uploaded_by"?: string | null
                   }
                   Update: {
-                    "bucket"?: string,"company_id"?: string,"conversation_id"?: string,"created_at"?: string,"extracted_text"?: string | null,"filename"?: string,"generated"?: boolean,"id"?: string,"kind"?: string,"masked_text"?: string | null,"media"?: Json | null,"message_id"?: string | null,"mime_type"?: string,"size_bytes"?: number,"storage_path"?: string,"text_truncated"?: boolean,"uploaded_by"?: string
+                    "bucket"?: string,"company_id"?: string,"conversation_id"?: string,"created_at"?: string,"extracted_text"?: string | null,"filename"?: string,"generated"?: boolean,"id"?: string,"kind"?: string,"masked_text"?: string | null,"media"?: Json | null,"message_id"?: string | null,"mime_type"?: string,"size_bytes"?: number,"storage_path"?: string,"text_truncated"?: boolean,"uploaded_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -665,6 +671,32 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"data_exports": {
+                  Row: {
+                    "company_id": string,"created_at": string,"error_code": string | null,"expires_at": string | null,"files": NonNullable<Json>,"finished_at": string | null,"id": string,"kind": string,"size_bytes": number | null,"status": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "company_id": string,"created_at"?: string,"error_code"?: string | null,"expires_at"?: string | null,"files"?: NonNullable<Json>,"finished_at"?: string | null,"id"?: string,"kind": string,"size_bytes"?: number | null,"status"?: string,"user_id": string
+                  }
+                  Update: {
+                    "company_id"?: string,"created_at"?: string,"error_code"?: string | null,"expires_at"?: string | null,"files"?: NonNullable<Json>,"finished_at"?: string | null,"id"?: string,"kind"?: string,"size_bytes"?: number | null,"status"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "data_exports_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "data_exports_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"document_chunks": {
                   Row: {
                     "char_end": number,"char_start": number,"chunk_index": number,"company_id": string,"content": string,"created_at": string,"document_id": string,"embedding": string | null,"embedding_model": string | null,"id": string,"page": number | null,"space_id": string
@@ -687,14 +719,14 @@ isOneToOne: false
                   ]
                 },"documents": {
                   Row: {
-                    "chunk_count": number | null,"company_id": string,"created_at": string,"error_code": string | null,"extracted_text": string | null,"filename": string,"id": string,"mime_type": string,"page_count": number | null,"processing_attempts": number,"processing_started_at": string | null,"size_bytes": number,"space_id": string,"status": string,"storage_path": string,"text_truncated": boolean,"updated_at": string,"uploaded_by": string
+                    "chunk_count": number | null,"company_id": string,"created_at": string,"error_code": string | null,"extracted_text": string | null,"filename": string,"id": string,"mime_type": string,"page_count": number | null,"processing_attempts": number,"processing_started_at": string | null,"size_bytes": number,"space_id": string,"status": string,"storage_path": string,"text_truncated": boolean,"updated_at": string,"uploaded_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "chunk_count"?: number | null,"company_id"?: string,"created_at"?: string,"error_code"?: string | null,"extracted_text"?: string | null,"filename": string,"id"?: string,"mime_type": string,"page_count"?: number | null,"processing_attempts"?: number,"processing_started_at"?: string | null,"size_bytes": number,"space_id": string,"status"?: string,"storage_path": string,"text_truncated"?: boolean,"updated_at"?: string,"uploaded_by"?: string
+                    "chunk_count"?: number | null,"company_id"?: string,"created_at"?: string,"error_code"?: string | null,"extracted_text"?: string | null,"filename": string,"id"?: string,"mime_type": string,"page_count"?: number | null,"processing_attempts"?: number,"processing_started_at"?: string | null,"size_bytes": number,"space_id": string,"status"?: string,"storage_path": string,"text_truncated"?: boolean,"updated_at"?: string,"uploaded_by"?: string | null
                   }
                   Update: {
-                    "chunk_count"?: number | null,"company_id"?: string,"created_at"?: string,"error_code"?: string | null,"extracted_text"?: string | null,"filename"?: string,"id"?: string,"mime_type"?: string,"page_count"?: number | null,"processing_attempts"?: number,"processing_started_at"?: string | null,"size_bytes"?: number,"space_id"?: string,"status"?: string,"storage_path"?: string,"text_truncated"?: boolean,"updated_at"?: string,"uploaded_by"?: string
+                    "chunk_count"?: number | null,"company_id"?: string,"created_at"?: string,"error_code"?: string | null,"extracted_text"?: string | null,"filename"?: string,"id"?: string,"mime_type"?: string,"page_count"?: number | null,"processing_attempts"?: number,"processing_started_at"?: string | null,"size_bytes"?: number,"space_id"?: string,"status"?: string,"storage_path"?: string,"text_truncated"?: boolean,"updated_at"?: string,"uploaded_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -1145,14 +1177,14 @@ isOneToOne: false
                   ]
                 },"meetings": {
                   Row: {
-                    "client_id": string | null,"company_id": string,"created_at": string,"created_by": string,"duration_ms": number,"ended_at": string | null,"error_code": string | null,"id": string,"job_attempts": number,"job_locked_at": string | null,"locale": string,"media": Json | null,"media_attempts": number,"media_locked_at": string | null,"media_worker": string | null,"meeting_type": string | null,"project_id": string | null,"report": Json | null,"report_model": string | null,"reported_at": string | null,"simulated": boolean,"source": string,"source_path": string | null,"speaker_source": string | null,"started_at": string,"status": string,"title": string,"updated_at": string
+                    "client_id": string | null,"company_id": string,"created_at": string,"created_by": string | null,"duration_ms": number,"ended_at": string | null,"error_code": string | null,"id": string,"job_attempts": number,"job_locked_at": string | null,"locale": string,"media": Json | null,"media_attempts": number,"media_locked_at": string | null,"media_worker": string | null,"meeting_type": string | null,"project_id": string | null,"report": Json | null,"report_model": string | null,"reported_at": string | null,"simulated": boolean,"source": string,"source_path": string | null,"speaker_source": string | null,"started_at": string,"status": string,"title": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "client_id"?: string | null,"company_id": string,"created_at"?: string,"created_by"?: string,"duration_ms"?: number,"ended_at"?: string | null,"error_code"?: string | null,"id"?: string,"job_attempts"?: number,"job_locked_at"?: string | null,"locale"?: string,"media"?: Json | null,"media_attempts"?: number,"media_locked_at"?: string | null,"media_worker"?: string | null,"meeting_type"?: string | null,"project_id"?: string | null,"report"?: Json | null,"report_model"?: string | null,"reported_at"?: string | null,"simulated"?: boolean,"source": string,"source_path"?: string | null,"speaker_source"?: string | null,"started_at"?: string,"status": string,"title": string,"updated_at"?: string
+                    "client_id"?: string | null,"company_id": string,"created_at"?: string,"created_by"?: string | null,"duration_ms"?: number,"ended_at"?: string | null,"error_code"?: string | null,"id"?: string,"job_attempts"?: number,"job_locked_at"?: string | null,"locale"?: string,"media"?: Json | null,"media_attempts"?: number,"media_locked_at"?: string | null,"media_worker"?: string | null,"meeting_type"?: string | null,"project_id"?: string | null,"report"?: Json | null,"report_model"?: string | null,"reported_at"?: string | null,"simulated"?: boolean,"source": string,"source_path"?: string | null,"speaker_source"?: string | null,"started_at"?: string,"status": string,"title": string,"updated_at"?: string
                   }
                   Update: {
-                    "client_id"?: string | null,"company_id"?: string,"created_at"?: string,"created_by"?: string,"duration_ms"?: number,"ended_at"?: string | null,"error_code"?: string | null,"id"?: string,"job_attempts"?: number,"job_locked_at"?: string | null,"locale"?: string,"media"?: Json | null,"media_attempts"?: number,"media_locked_at"?: string | null,"media_worker"?: string | null,"meeting_type"?: string | null,"project_id"?: string | null,"report"?: Json | null,"report_model"?: string | null,"reported_at"?: string | null,"simulated"?: boolean,"source"?: string,"source_path"?: string | null,"speaker_source"?: string | null,"started_at"?: string,"status"?: string,"title"?: string,"updated_at"?: string
+                    "client_id"?: string | null,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"duration_ms"?: number,"ended_at"?: string | null,"error_code"?: string | null,"id"?: string,"job_attempts"?: number,"job_locked_at"?: string | null,"locale"?: string,"media"?: Json | null,"media_attempts"?: number,"media_locked_at"?: string | null,"media_worker"?: string | null,"meeting_type"?: string | null,"project_id"?: string | null,"report"?: Json | null,"report_model"?: string | null,"reported_at"?: string | null,"simulated"?: boolean,"source"?: string,"source_path"?: string | null,"speaker_source"?: string | null,"started_at"?: string,"status"?: string,"title"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -1751,14 +1783,14 @@ isOneToOne: false
                   ]
                 },"platform_settings": {
                   Row: {
-                    "app_review_enabled": boolean,"avatar_cost_usd": number,"avatar_credits": number,"dictation_cost_usd_per_minute": number,"dictation_credits_per_minute": number,"id": boolean,"image_cost_usd": number,"image_credits": number,"open_signup": boolean,"updated_at": string,"updated_by": string | null,"usd_to_eur": number | null,"video_apps_enabled": boolean,"web_search_cost_usd": number,"web_search_credits": number
+                    "app_review_enabled": boolean,"avatar_cost_usd": number,"avatar_credits": number,"company_deletion_grace_days": number,"dictation_cost_usd_per_minute": number,"dictation_credits_per_minute": number,"id": boolean,"image_cost_usd": number,"image_credits": number,"open_signup": boolean,"updated_at": string,"updated_by": string | null,"usd_to_eur": number | null,"video_apps_enabled": boolean,"web_search_cost_usd": number,"web_search_credits": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "app_review_enabled"?: boolean,"avatar_cost_usd"?: number,"avatar_credits"?: number,"dictation_cost_usd_per_minute"?: number,"dictation_credits_per_minute"?: number,"id"?: boolean,"image_cost_usd"?: number,"image_credits"?: number,"open_signup"?: boolean,"updated_at"?: string,"updated_by"?: string | null,"usd_to_eur"?: number | null,"video_apps_enabled"?: boolean,"web_search_cost_usd"?: number,"web_search_credits"?: number
+                    "app_review_enabled"?: boolean,"avatar_cost_usd"?: number,"avatar_credits"?: number,"company_deletion_grace_days"?: number,"dictation_cost_usd_per_minute"?: number,"dictation_credits_per_minute"?: number,"id"?: boolean,"image_cost_usd"?: number,"image_credits"?: number,"open_signup"?: boolean,"updated_at"?: string,"updated_by"?: string | null,"usd_to_eur"?: number | null,"video_apps_enabled"?: boolean,"web_search_cost_usd"?: number,"web_search_credits"?: number
                   }
                   Update: {
-                    "app_review_enabled"?: boolean,"avatar_cost_usd"?: number,"avatar_credits"?: number,"dictation_cost_usd_per_minute"?: number,"dictation_credits_per_minute"?: number,"id"?: boolean,"image_cost_usd"?: number,"image_credits"?: number,"open_signup"?: boolean,"updated_at"?: string,"updated_by"?: string | null,"usd_to_eur"?: number | null,"video_apps_enabled"?: boolean,"web_search_cost_usd"?: number,"web_search_credits"?: number
+                    "app_review_enabled"?: boolean,"avatar_cost_usd"?: number,"avatar_credits"?: number,"company_deletion_grace_days"?: number,"dictation_cost_usd_per_minute"?: number,"dictation_credits_per_minute"?: number,"id"?: boolean,"image_cost_usd"?: number,"image_credits"?: number,"open_signup"?: boolean,"updated_at"?: string,"updated_by"?: string | null,"usd_to_eur"?: number | null,"video_apps_enabled"?: boolean,"web_search_cost_usd"?: number,"web_search_credits"?: number
                   }
                   Relationships: [
                     {
@@ -2613,6 +2645,20 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"storage_purge_queue": {
+                  Row: {
+                    "attempts": number,"bucket": string,"created_at": string,"name": string,"reason": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "attempts"?: number,"bucket": string,"created_at"?: string,"name": string,"reason": string
+                  }
+                  Update: {
+                    "attempts"?: number,"bucket"?: string,"created_at"?: string,"name"?: string,"reason"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"teams": {
                   Row: {
                     "company_id": string,"created_at": string,"id": string,"name": string
@@ -2908,6 +2954,9 @@ isOneToOne: false
 "cancel_client_access_request":
 { Args: { "p_request": string }; Returns: undefined
                            },
+"cancel_company_deletion":
+{ Args: { "p_company": string }; Returns: undefined
+                           },
 "cancel_render_job":
 { Args: { "p_job": string }; Returns: undefined
                            },
@@ -2925,10 +2974,21 @@ isOneToOne: false
 "client_permissions":
 { Args: { "p_client": string }; Returns: Json
                            },
+"company_deletion_grace_days":
+{ Args: Record<PropertyKey, never>; Returns: number
+                           },
 "company_popular_apps":
 { Args: { "p_company": string }; Returns: {
               "agent_id": string,"uses": number
             }[]
+                           },
+"company_purge_due":
+{ Args: { "p_limit"?: number }; Returns: {
+              "id": string
+            }[]
+                           },
+"company_purge_step":
+{ Args: { "p_company": string,"p_limit"?: number }; Returns: Json
                            },
 "company_usage_summary":
 { Args: { "p_company": string,"p_from": string,"p_to": string }; Returns: Json
@@ -3001,6 +3061,15 @@ isOneToOne: false
 "enqueue_render_job":
 { Args: { "p_duration": number,"p_formats": (string)[],"p_input": Json,"p_kind": string,"p_message": string }; Returns: string
                            },
+"erase_my_account":
+{ Args: { "p_confirm_email": string }; Returns: Json
+                           },
+"fail_data_export":
+{ Args: { "p_code": string,"p_export": string }; Returns: undefined
+                           },
+"finish_data_export":
+{ Args: { "p_export": string,"p_files": Json,"p_size": number }; Returns: string
+                           },
 "finish_meeting":
 { Args: { "p_meeting": string }; Returns: string
                            },
@@ -3031,6 +3100,9 @@ isOneToOne: false
                            },
 "lifecycle_abandoned_meeting_uploads":
 { Args: { "p_hours"?: number,"p_limit"?: number }; Returns: number
+                           },
+"lifecycle_data_exports":
+{ Args: { "p_limit"?: number,"p_stale_minutes"?: number }; Returns: number
                            },
 "lifecycle_orphan_meeting_files":
 { Args: { "p_limit"?: number }; Returns: {
@@ -3155,7 +3227,7 @@ isOneToOne: false
                            },
 "my_memberships":
 { Args: Record<PropertyKey, never>; Returns: {
-              "admin_scopes": (string)[],"company_id": string,"company_name": string,"company_status": Database["public"]['Enums']["company_status"],"member_status": Database["public"]['Enums']["member_status"],"onboarding_completed_at": string,"role": Database["public"]['Enums']["company_role"]
+              "admin_scopes": (string)[],"company_id": string,"company_name": string,"company_status": Database["public"]['Enums']["company_status"],"deletion_due_at": string,"member_status": Database["public"]['Enums']["member_status"],"onboarding_completed_at": string,"role": Database["public"]['Enums']["company_role"]
             }[]
                            },
 "my_memory_spaces":
@@ -3216,7 +3288,7 @@ isOneToOne: false
                            },
 "platform_list_companies":
 { Args: Record<PropertyKey, never>; Returns: {
-              "active_seats": number,"created_at": string,"id": string,"name": string,"owner_email": string,"pending_invitations": number,"plan_id": string,"plan_name": string,"seat_limit": number,"status": Database["public"]['Enums']["company_status"]
+              "active_seats": number,"created_at": string,"deletion_due_at": string,"id": string,"name": string,"owner_email": string,"pending_invitations": number,"plan_id": string,"plan_name": string,"seat_limit": number,"status": Database["public"]['Enums']["company_status"]
             }[]
                            },
 "platform_log_provider_test":
@@ -3245,6 +3317,9 @@ isOneToOne: false
                            },
 "platform_set_avatar_rate":
 { Args: { "p_cost_usd": number,"p_credits": number }; Returns: undefined
+                           },
+"platform_set_deletion_grace":
+{ Args: { "p_days": number }; Returns: undefined
                            },
 "platform_set_dictation_rate":
 { Args: { "p_cost_usd": number,"p_credits": number }; Returns: undefined
@@ -3304,6 +3379,9 @@ isOneToOne: false
 "request_client_access":
 { Args: { "p_client": string,"p_days"?: number,"p_reason"?: string }; Returns: undefined
                            },
+"request_data_export":
+{ Args: { "p_company": string,"p_kind": string }; Returns: string
+                           },
 "request_integration":
 { Args: { "p_company": string,"p_provider": string }; Returns: string
                            },
@@ -3327,6 +3405,9 @@ isOneToOne: false
                            },
 "save_tool":
 { Args: { "p_company": string,"p_id": string,"p_source_conversation"?: string,"p_tool": Json,"p_visibility": string }; Returns: string
+                           },
+"schedule_company_deletion":
+{ Args: { "p_company": string,"p_confirm_name": string }; Returns: string
                            },
 "search_conversations":
 { Args: { "p_company": string,"p_limit"?: number,"p_query": string }; Returns: {
