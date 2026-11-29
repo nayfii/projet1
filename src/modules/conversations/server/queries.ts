@@ -4,6 +4,9 @@ import { createClient } from "@/lib/supabase/server";
 import { API_MAX_ROWS, readPages } from "@/lib/supabase/pages";
 import type { RoutingInfo, SuggestedColleague, WebSource } from "../stream-events";
 import type { AttachmentKind, TimelineMessage } from "../types";
+import type { PluginActionView, PluginSource } from "@/modules/integrations/chat";
+import { toActionView } from "@/modules/integrations/server/chat-tools";
+import type { PluginActionRow } from "@/modules/integrations/server/store";
 import { isHideMode, type HideCounts, type Span } from "@/modules/hide/categories";
 import { isMemoryTrace, toLearningState, type LearningState, type SourceProof } from "@/modules/memory/types";
 import { isConfrontation } from "@/modules/confronter/types";
@@ -195,16 +198,37 @@ async function loadTimeline(supabase: UserClientLike, conversationId: string, id
 
   // What each answer taught the client's memory (participants see it, like the answer): one job per
   // answer, so a long conversation has more than one request returns.
-  const jobRows = await readPages((from, to) => {
-    let query = supabase
-      .from("memory_jobs")
-      .select("id, message_id, status, learned, confirmed, superseded, proposed, kept_private, forgotten_at")
-      .eq("conversation_id", conversationId);
-    if (ids) query = query.in("message_id", ids);
-    if (since) query = query.gte("created_at", since);
-    return query.order("id").range(from, to);
-  });
+  // Writes an answer proposed through a connected app (Mission 18): RLS shows each one to the person who
+  // asked only. A database without them yet (a preview before the migration) shows none.
+  const [jobRows, actionRows] = await Promise.all([
+    readPages((from, to) => {
+      let query = supabase
+        .from("memory_jobs")
+        .select("id, message_id, status, learned, confirmed, superseded, proposed, kept_private, forgotten_at")
+        .eq("conversation_id", conversationId);
+      if (ids) query = query.in("message_id", ids);
+      if (since) query = query.gte("created_at", since);
+      return query.order("id").range(from, to);
+    }),
+    (() => {
+      let query = supabase
+        .from("chat_plugin_actions")
+        .select("id, company_id, conversation_id, message_id, requester_id, connection_id, provider, capability, input, spans, status, result, error, expires_at, created_at, connection:integration_connections(account_label)")
+        .eq("conversation_id", conversationId);
+      if (ids) query = query.in("message_id", ids);
+      if (since) query = query.gte("created_at", since);
+      return query
+        .order("created_at")
+        .limit(200)
+        .then((r) => (r.error ? [] : (r.data ?? [])));
+    })(),
+  ]);
   const learningByMessage = new Map<string, LearningState>(jobRows.map((j) => [j.message_id, toLearningState(j)]));
+  const actionsByMessage = new Map<string, PluginActionView[]>();
+  for (const a of actionRows) {
+    const row = a as unknown as PluginActionRow & { connection: { account_label: string | null } | null };
+    actionsByMessage.set(row.message_id, [...(actionsByMessage.get(row.message_id) ?? []), toActionView(row, row.connection?.account_label ?? null)]);
+  }
 
   const now = Date.now();
   const messages: TimelineMessage[] = rows.map((m) => ({
@@ -241,6 +265,8 @@ async function loadTimeline(supabase: UserClientLike, conversationId: string, id
     webSources: ((m.context_meta as { web_sources?: WebSource[] } | null)?.web_sources ?? []).filter(
       (w) => typeof w?.url === "string" && /^https?:\/\//i.test(w.url),
     ),
+    appSources: appSourcesOf(m.context_meta),
+    appActions: actionsByMessage.get(m.id) ?? [],
     confrontation: isConfrontation(m.confrontation) ? m.confrontation : null,
     memory: isMemoryTrace((m.context_meta as { memory?: unknown } | null)?.memory) ? (m.context_meta as { memory: TimelineMessage["memory"] }).memory : null,
     learning: learningByMessage.get(m.id) ?? null,
@@ -252,6 +278,17 @@ async function loadTimeline(supabase: UserClientLike, conversationId: string, id
 /** Some messages of a conversation, for real-time updates (a colleague's message, an answer they asked for). */
 export async function getTimelineMessages(conversationId: string, ids: string[]): Promise<TimelineMessage[]> {
   return (await loadTimeline(await createClient(), conversationId, ids)).messages;
+}
+
+/** What an answer read from connected apps (`context_meta.app_sources`); anything unexpected is dropped. */
+function appSourcesOf(meta: unknown): PluginSource[] {
+  const list = (meta as { app_sources?: unknown } | null)?.app_sources;
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((s) =>
+    s && typeof s === "object" && Number.isInteger((s as PluginSource).n) && typeof (s as PluginSource).title === "string" && typeof (s as PluginSource).app === "string"
+      ? [{ ...(s as PluginSource), link: typeof (s as PluginSource).link === "string" && /^https:\/\//i.test((s as PluginSource).link!) ? (s as PluginSource).link : null }]
+      : [],
+  );
 }
 
 /** The model an answer was meant for, when another stood in (failover, `context_meta.fallback_from`). */

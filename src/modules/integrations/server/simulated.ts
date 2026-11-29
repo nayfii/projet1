@@ -129,7 +129,7 @@ const run: Record<string, Run> = {
     const { query, limit } = parseInput<{ query: string; limit: number }>("sim_files.search", input);
     return FILES.filter((f) => matches(query, f.name, f.text))
       .slice(0, limit)
-      .map(({ text: _text, ...hit }) => hit);
+      .map((f) => ({ id: f.id, name: f.name, kind: f.kind, modifiedAt: f.modifiedAt, link: f.link }));
   },
   "sim_files.read": async (_call, input) => {
     guard();

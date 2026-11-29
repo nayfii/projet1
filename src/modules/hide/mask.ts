@@ -137,8 +137,16 @@ export class StreamRestorer {
     private readonly neutralizeOthers = false,
   ) {}
 
+  /** Values the answer may also show (a group's new placeholders from a connected app every participant may read). */
+  private readonly extra = new Map<string, string>();
+
+  allow(placeholder: string, value: string) {
+    this.extra.set(placeholder, value);
+  }
+
   private restore(text: string): string {
-    const restored = restorePlaceholders(text, this.values, this.line);
+    const values = this.extra.size > 0 ? new Map([...this.values, ...this.extra]) : this.values;
+    const restored = restorePlaceholders(text, values, this.line);
     const lastBreak = text.lastIndexOf("\n");
     this.line = lastBreak === -1 ? this.line + text : text.slice(lastBreak + 1);
     return this.neutralizeOthers ? neutralizePlaceholders(restored) : restored;

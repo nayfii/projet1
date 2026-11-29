@@ -163,7 +163,7 @@ export function createFakeProvider(id: ProviderId): ChatProvider {
             input = {};
           }
           const call = { id: `fake-call-${i + 1}`, name: request.tools.definitions[0].name, input: { capability, input } };
-          yield { type: "tool_call", id: call.id, name: call.name };
+          yield { type: "tool_call", id: call.id, name: call.name, input: call.input };
           appResults.push(await request.tools.run(call, signal));
           yield { type: "tool_result", id: call.id, name: call.name };
         }

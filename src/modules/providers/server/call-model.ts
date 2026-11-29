@@ -180,7 +180,7 @@ export type ModelCallEvent =
   | { type: "web_search" }
   | { type: "web_source"; url: string; title: string | null }
   /** The model asked one of our tools; `tool_result` once our server answered it. */
-  | { type: "tool_call"; id: string; name: string }
+  | { type: "tool_call"; id: string; name: string; input: unknown }
   | { type: "tool_result"; id: string; name: string }
   /** `from` had an outage before writing anything: `to` answers instead (its routing when Auto chose it). */
   | { type: "fallback"; from: CatalogModel; to: CatalogModel; code: string; routing: RoutingDecision | null };
@@ -378,7 +378,7 @@ async function* attempt(
         } else if (event.type === "web_source") yield { type: "web_source", url: event.url, title: event.title };
         else if (event.type === "tool_call") {
           toolCalls += 1;
-          yield { type: "tool_call", id: event.id, name: event.name };
+          yield { type: "tool_call", id: event.id, name: event.name, input: event.input };
         } else if (event.type === "tool_result") yield { type: "tool_result", id: event.id, name: event.name };
         else if (event.type === "error") error = event.error;
       }

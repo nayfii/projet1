@@ -104,7 +104,7 @@ export type ChatEvent =
   /** A web page the answer relies on. */
   | { type: "web_source"; url: string; title: string | null }
   /** The model asked one of our tools (`ChatRequest.tools`); `tool_result` when our server answered it. */
-  | { type: "tool_call"; id: string; name: string }
+  | { type: "tool_call"; id: string; name: string; input: unknown }
   | { type: "tool_result"; id: string; name: string }
   | { type: "error"; error: ProviderError };
 

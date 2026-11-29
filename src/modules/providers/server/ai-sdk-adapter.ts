@@ -58,7 +58,7 @@ export function createAiSdkProvider(options: {
           } else if (part.type === "tool-call" && part.providerExecuted) {
             yield { type: "web_search" };
           } else if (part.type === "tool-call") {
-            yield { type: "tool_call", id: part.toolCallId, name: part.toolName };
+            yield { type: "tool_call", id: part.toolCallId, name: part.toolName, input: part.input };
           } else if ((part.type === "tool-result" || part.type === "tool-error") && !part.providerExecuted) {
             yield { type: "tool_result", id: part.toolCallId, name: part.toolName };
           } else if (part.type === "source" && part.sourceType === "url") {
