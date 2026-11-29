@@ -1,3 +1,4 @@
+import type { AppActivity, PluginActionView, PluginSource } from "@/modules/integrations/chat";
 import type { RoutingInfo, StreamModel, SuggestedColleague, WebSource } from "./stream-events";
 import type { SourceProof } from "@/modules/memory/types";
 import type { HideCounts, Span } from "@/modules/hide/categories";
@@ -38,6 +39,12 @@ export type TimelineMessage = {
   suggestedColleagues: SuggestedColleague[];
   /** Web pages the answer relies on (the provider's web search). */
   webSources: WebSource[];
+  /** What the answer read from connected apps (Mission 18), cited items marked. */
+  appSources?: PluginSource[];
+  /** Writes the answer proposed, waiting for (or past) the viewer's confirmation: their own only. */
+  appActions?: PluginActionView[];
+  /** While streaming here: the connected app being read. */
+  appActivity?: AppActivity | null;
   /** While streaming here: the model is searching the web. */
   searching?: boolean;
   /** While streaming here: an image is being made. */

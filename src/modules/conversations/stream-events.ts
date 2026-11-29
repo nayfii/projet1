@@ -4,6 +4,7 @@ import type { RoutingBasis, RoutingTier, TaskType } from "@/modules/providers/ro
 import type { HideCounts, Span } from "@/modules/hide/categories";
 import type { Confrontation, ConfrontationStage } from "@/modules/confronter/types";
 import type { MemoryTrace, SourceProof } from "@/modules/memory/types";
+import type { AppActivity, PluginActionView, PluginSource } from "@/modules/integrations/chat";
 
 /**
  * Wire format of POST /api/chat: one JSON object per line (NDJSON).
@@ -45,6 +46,8 @@ export type ChatStreamEvent =
   | { type: "delta"; text: string }
   /** The model is searching the web (shown while it waits). */
   | { type: "searching" }
+  /** The model is reading a connected app (Mission 18), or has just read it. */
+  | ({ type: "app" } & AppActivity)
   | {
       type: "done";
       credits: number;
@@ -62,6 +65,10 @@ export type ChatStreamEvent =
       learningJobId: string | null;
       /** Images the answer made (ChatGPT's image model), shown in it. */
       images?: { id: string; filename: string }[];
+      /** What the answer read from connected apps (cited items marked). */
+      pluginSources?: PluginSource[];
+      /** Writes the answer proposed: cards the person confirms (shown to them only). */
+      pluginActions?: PluginActionView[];
     }
   /** An image is being made (shown while it waits). */
   | { type: "imaging" }

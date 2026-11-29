@@ -26,6 +26,11 @@ export const RATE_LIMITS = {
   meeting: { max: 120, windowSeconds: 60 },
   /** Live highlighting while typing (`/api/hide/detect`): no AI, but it tells whether a word is on the company's lists. */
   hide_detect: { max: 240, windowSeconds: 60 },
+  /**
+   * Connected apps used from the chat (Mission 18): each read the AI makes during an answer (at most 4 per
+   * answer), each write proposed, and each confirmation of a write.
+   */
+  plugin: { max: 60, windowSeconds: 60 },
 } as const satisfies Record<string, { max: number; windowSeconds: number }>;
 
 export type RateBucket = keyof typeof RATE_LIMITS;

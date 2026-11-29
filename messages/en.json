@@ -3787,22 +3787,22 @@
     "provider": {
       "google": {
         "body": "Gmail, Calendar, Drive (Docs and Sheets included).",
-        "tagline": "Read your e-mails, calendar and Drive, Docs and Sheets files; send e-mails from your workflows.",
+        "tagline": "Read your e-mails, calendar and Drive, Docs and Sheets files in the chat and your workflows; send e-mails after your confirmation.",
         "limits": "Gmail and Drive are \"restricted\" permissions at Google: the Cendr app must pass Google's security verification before it is open to everyone. Docs and Sheets are read as text (formatting not kept); Cendr does not edit them."
       },
       "microsoft": {
         "body": "Outlook (mail and calendar), OneDrive and SharePoint (Word, Excel, PowerPoint files), Teams.",
-        "tagline": "Outlook, calendar, OneDrive and SharePoint, Teams: read your e-mails and files, post in a channel.",
+        "tagline": "Outlook, calendar, OneDrive and SharePoint, Teams: read your e-mails and files in the chat, post in a channel after your confirmation.",
         "limits": "Posting in Teams often needs a Microsoft 365 administrator's consent. PowerPoint files are not read as text; Word, Excel, PDF and text are. Microsoft offers no remote revocation for one app: Cendr deletes its keys, and the person can remove Cendr from their Microsoft account."
       },
       "slack": {
         "body": "Read the public channels Cendr is invited to, post messages there.",
-        "tagline": "Read the public channels Cendr is invited to and post messages there from your workflows.",
+        "tagline": "Read the public channels Cendr was invited to and post messages there, from the chat (after your confirmation) and your workflows.",
         "limits": "Cendr only reads public channels its app was added to. No private messages."
       },
       "notion": {
         "body": "Search and read pages, create pages.",
-        "tagline": "Find and read your pages to feed Consciousness, create pages from your workflows.",
+        "tagline": "Find and read your pages in the chat and to feed Consciousness; create pages after your confirmation.",
         "limits": "Cendr only reaches the pages you share with it when connecting (or later in Notion). Text is read without nested databases."
       },
       "canva": {
@@ -3814,6 +3814,46 @@
         "body": "CRM: contacts, companies, deals.",
         "tagline": "CRM: contacts, companies and deals.",
         "limits": "Planned after V1.1: the plugins layer is ready for it."
+      },
+      "pipedrive": {
+        "body": "CRM: people, organisations, deals.",
+        "tagline": "CRM: people, organisations, deals.",
+        "limits": "Not available yet: this plugin is planned; the plugins framework is ready for it."
+      },
+      "salesforce": {
+        "body": "CRM: accounts, contacts, opportunities.",
+        "tagline": "CRM: accounts, contacts, opportunities.",
+        "limits": "Not available yet: this plugin is planned; the plugins framework is ready for it."
+      },
+      "asana": {
+        "body": "Projects and tasks.",
+        "tagline": "Projects and tasks.",
+        "limits": "Not available yet: this plugin is planned; the plugins framework is ready for it."
+      },
+      "trello": {
+        "body": "Boards, lists and cards.",
+        "tagline": "Boards, lists and cards.",
+        "limits": "Not available yet: this plugin is planned; the plugins framework is ready for it."
+      },
+      "dropbox": {
+        "body": "Files and shared folders.",
+        "tagline": "Files and shared folders.",
+        "limits": "Not available yet: this plugin is planned; the plugins framework is ready for it."
+      },
+      "zoom": {
+        "body": "Online meetings: recordings and transcripts after the call.",
+        "tagline": "Online meetings: recordings and transcripts after the call.",
+        "limits": "Not available yet: this plugin is planned; the plugins framework is ready for it."
+      },
+      "figma": {
+        "body": "Design files and comments.",
+        "tagline": "Design files and comments.",
+        "limits": "Not available yet: this plugin is planned; the plugins framework is ready for it."
+      },
+      "simulated": {
+        "body": "[TEST] A simulated mailbox, files and chat channel, for automated tests only.",
+        "tagline": "[TEST] Simulated apps for automated tests: never available to customers.",
+        "limits": "Fixed fake content; nothing leaves the test server."
       }
     },
     "allowed": "Allowed",
@@ -3852,7 +3892,13 @@
       "notion_create_page": "Create a page",
       "canva_designs": "Find designs",
       "canva_create": "Create a blank design",
-      "canva_export": "Export a design (PDF, PNG)"
+      "canva_export": "Export a design (PDF, PNG)",
+      "sim_mail_search": "Search e-mails",
+      "sim_mail_send": "Send an e-mail",
+      "sim_files_search": "Search files",
+      "sim_files_read": "Read a file",
+      "sim_chat_channels": "List channels",
+      "sim_chat_post": "Post a message"
     },
     "connect": "Connect",
     "state": {
@@ -3860,7 +3906,8 @@
       "connected": "Connected",
       "expired": "Reconnect",
       "soon": "Coming soon",
-      "disabled": "Switched off by your company"
+      "disabled": "Switched off by your company",
+      "requested": "Waiting for approval"
     },
     "editApps": "Change access",
     "details": "Details",
@@ -3898,7 +3945,17 @@
       "slack": "Slack",
       "notion": "Notion",
       "canva": "Canva",
-      "hubspot": "HubSpot"
+      "hubspot": "HubSpot",
+      "pipedrive": "Pipedrive",
+      "salesforce": "Salesforce",
+      "asana": "Asana",
+      "trello": "Trello",
+      "dropbox": "Dropbox",
+      "zoom": "Zoom",
+      "figma": "Figma",
+      "sim_mail": "Test mailbox",
+      "sim_files": "Test files",
+      "sim_chat": "Test channel"
     },
     "access": {
       "gmail": "Read your e-mails, prepare drafts and send e-mails.",
@@ -3911,9 +3968,18 @@
       "slack": "See public channels, read those Cendr was added to, post there.",
       "notion": "Read and create pages, only those you share with Cendr.",
       "canva": "See your designs, create and export them.",
-      "hubspot": "—"
+      "hubspot": "—",
+      "pipedrive": "—",
+      "salesforce": "—",
+      "asana": "—",
+      "trello": "—",
+      "dropbox": "—",
+      "zoom": "—",
+      "figma": "—",
+      "sim_mail": "[TEST] Read and send fake e-mails.",
+      "sim_files": "[TEST] Read fake files.",
+      "sim_chat": "[TEST] Read and post in a fake channel."
     },
-    "lastUsed": "used {when}",
     "reconnect": "Reconnect",
     "check": "Check",
     "checkOk": "The connection works.",
@@ -3954,6 +4020,123 @@
       "provider_error": "The provider did not answer. Try again.",
       "unsupported_file": "This kind of file cannot be read as text.",
       "validation": "Invalid request."
+    },
+    "chat": {
+      "reading": "Reading {app}…",
+      "sourcesTitle": "From your apps",
+      "sourceNote": "Read in the app with your rights, at the time of the answer. Only what the answer uses is shown here.",
+      "openIn": "Open in {app}",
+      "action": {
+        "title": "{what} · {app}",
+        "account": "With the account {account}",
+        "expires": "expires {when}",
+        "what": {
+          "external_message": "To confirm: this sends a message to people from {app}.",
+          "publish": "To confirm: this posts a message others can see in {app}.",
+          "modify": "To confirm: this creates or changes data in {app}.",
+          "none": "To confirm: this prepares an item in {app}, without sending anything."
+        },
+        "reveal": "Show this passage ({category})",
+        "sensitive": "{count, plural, one {# sensitive passage is blurred} other {# sensitive passages are blurred}}: click to read it before confirming.",
+        "confirm": "Confirm",
+        "cancel": "Cancel",
+        "notice": "Nothing is sent until you confirm. Only you see this card; the action is written to the activity log, without its content.",
+        "doneToast": "Done in {app}.",
+        "status": {
+          "pending": "To confirm",
+          "running": "In progress",
+          "done": "Done",
+          "failed": "Failed",
+          "cancelled": "Cancelled",
+          "expired": "Expired"
+        }
+      },
+      "failure": {
+        "not_found": "The app did not find it, or the connection can no longer be used.",
+        "inactive": "This app is not available right now.",
+        "not_granted": "This connection has no access to that app: change its access in Plugins.",
+        "expired": "The connection must be reconnected in Plugins.",
+        "forbidden": "The app refused (no access to that item).",
+        "rate_limited": "The app is limiting requests right now. Try again later.",
+        "provider_error": "The app did not answer correctly. Nothing was sent; try again later.",
+        "unsupported_file": "This file type cannot be read.",
+        "validation": "The content is not valid for this app."
+      }
+    },
+    "field": {
+      "to": "Recipients",
+      "subject": "Subject",
+      "body": "Message",
+      "channel": "Channel",
+      "text": "Text",
+      "title": "Title",
+      "start": "Start",
+      "end": "End",
+      "description": "Description",
+      "attendees": "Attendees",
+      "parentPageId": "Parent page",
+      "teamId": "Team",
+      "channelId": "Channel",
+      "type": "Type",
+      "designId": "Design",
+      "format": "Format"
+    },
+    "category": {
+      "mail_calendar": "Mail and calendar",
+      "communication": "Team communication",
+      "documents": "Documents and knowledge",
+      "design": "Design",
+      "crm": "CRM and sales",
+      "projects": "Project management",
+      "meetings": "Online meetings",
+      "test": "Test mode (never shown to customers)"
+    },
+    "data": {
+      "email": {
+        "read": "your e-mails",
+        "write": "drafting and sending e-mails"
+      },
+      "calendar": {
+        "read": "your calendar",
+        "write": "creating events"
+      },
+      "files": {
+        "read": "your files (without changing them)",
+        "write": "files"
+      },
+      "messages": {
+        "read": "the channels Cendr was added to",
+        "write": "posting messages"
+      },
+      "pages": {
+        "read": "the pages you share",
+        "write": "creating pages"
+      },
+      "designs": {
+        "read": "your designs",
+        "write": "creating blank designs"
+      },
+      "memory": {
+        "read": "the memory",
+        "write": "the memory"
+      },
+      "workflows": {
+        "read": "workflows",
+        "write": "workflows"
+      }
+    },
+    "afterConfirmation": "always after your confirmation",
+    "lastSync": "last synced {when}",
+    "neverSynced": "not used yet",
+    "request": {
+      "ask": "Ask to allow it",
+      "sent": "Request sent: the workspace owner will decide on {name}.",
+      "title": "Requests to allow a plugin",
+      "line": "{who} asks to use {name}",
+      "approve": "Allow for the company",
+      "decline": "Decline",
+      "approved": "{name} is allowed in the company.",
+      "declined": "Request declined."
     }
   },
   "workflows": {

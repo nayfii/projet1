@@ -5,6 +5,7 @@ import { isProviderId, PROVIDERS, scopesFor } from "@/modules/integrations/provi
 import { canGovernIntegrations, providerAvailability } from "@/modules/integrations/server/access";
 import { oauthClientFor } from "@/modules/integrations/server/clients";
 import { authorizeUrl, newCodeVerifier, newState } from "@/modules/integrations/server/oauth";
+import { simulatedCode } from "@/modules/integrations/server/simulated";
 import { saveOAuthState } from "@/modules/integrations/server/store";
 
 /**
@@ -32,5 +33,8 @@ export async function GET(request: Request, ctx: RouteContext<"/api/integrations
   const state = newState();
   const codeVerifier = newCodeVerifier();
   await saveOAuthState({ state, companyId: member.active.companyId, userId: member.user.id, provider: id, scope, apps, codeVerifier });
+  // Test mode only: the simulated provider's "consent" is given at once, straight back to our callback
+  // (at this request's own address, so a test server on another port keeps its session).
+  if (provider.status === "test") return NextResponse.redirect(new URL(`/api/integrations/${id}/callback?code=${simulatedCode()}&state=${state}`, request.url));
   return NextResponse.redirect(authorizeUrl(provider, client, { redirectUri: oauthRedirectUri(id), state, scopes: scopesFor(provider, apps), codeVerifier }));
 }

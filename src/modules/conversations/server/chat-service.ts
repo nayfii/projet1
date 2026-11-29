@@ -55,6 +55,9 @@ import { generateChatImage } from "@/modules/images/server/generate";
 import { chatImageModel } from "@/lib/env";
 import { imageRate } from "@/modules/usage/server/record";
 import { assistantMention } from "@/modules/agents/named-assistants";
+import { appendTurnSection, planChatPlugins, readChatConnections, type ChatConnection, type ChatPluginTurn } from "@/modules/integrations/server/chat-tools";
+import type { AppActivity, PluginSource } from "@/modules/integrations/chat";
+import type { AutoCategory } from "@/modules/hide/categories";
 
 const MODEL_CHOICE = /^[a-z0-9][a-z0-9._-]{1,62}$/;
 
@@ -246,6 +249,8 @@ type TurnScope = {
   detectionLists: Promise<Awaited<ReturnType<typeof loadDetectionLists>>> | null;
   /** Cendr Meeting: the meeting this conversation asks about (its transcript is a source), read ahead. */
   meeting: Promise<MeetingLink | null>;
+  /** Connected apps this person may use in the chat (Mission 18), read ahead; [] when the turn cannot answer with them. */
+  pluginConnections: Promise<ChatConnection[]>;
   facts: Promise<
     [
       Awaited<ReturnType<typeof readCompany>>,
@@ -299,6 +304,8 @@ async function turnScope(ctx: MemberContext, input: ChatRequestInput): Promise<T
   const storedSummary = ahead(readConversationSummary(input.conversationId).catch(() => null));
   // A conversation about a meeting (its own session: the meeting's read rule, the group's intersection).
   const meeting = ahead(readMeetingLink(supabase, input.conversationId).catch(() => null));
+  // Connected apps (Mission 18): only an answer to a message or Regenerate may use them.
+  const pluginConnections = ahead(input.confront || input.silent || input.image ? Promise.resolve([]) : readChatConnections(supabase, ctx).catch(() => []));
 
   const { data: conversation } = await conversationRead;
   if (!conversation || conversation.company_id !== companyId) return fail("not_found", 404);
@@ -358,7 +365,7 @@ async function turnScope(ctx: MemberContext, input: ChatRequestInput): Promise<T
           return from >= visible[0].seq ? 0 : countOlder(supabase, conversation.id, visible[0].seq, from);
         }).catch(() => 0);
 
-  return { ok: true, supabase, companyId, conversation, agent, named, participants, group, latest, unreadCount, summary, storedSummary, contextFrom, models, aiSwitches, pendingAttachments, detectionLists, meeting, facts };
+  return { ok: true, supabase, companyId, conversation, agent, named, participants, group, latest, unreadCount, summary, storedSummary, contextFrom, models, aiSwitches, pendingAttachments, detectionLists, meeting, pluginConnections, facts };
 }
 
 // ─── Stage 2 · intent: what is asked, decided by rules ───────────────────────
@@ -552,6 +559,8 @@ type TurnContext = {
   base: HistoryRow[];
   masker: Masker | null;
   hideModes: HideMode[];
+  /** The company's automatic categories (Hide): what an app's result is masked for, like a document. */
+  autoCategories: ReadonlySet<AutoCategory>;
   userMessage: Extract<ChatStreamEvent, { type: "meta" }>["userMessage"];
   company: { name: string; industry: string | null | undefined; description: string | null | undefined };
   client: { name: string; sector: string | null; description: string | null } | null;
@@ -899,6 +908,7 @@ async function turnContext(
     base,
     masker,
     hideModes,
+    autoCategories,
     userMessage,
     company: { name: companyRes.data?.name ?? ctx.active.companyName, industry: companyRes.data?.industry, description: promptFacts.companyDescription },
     client: promptFacts.client,
@@ -933,6 +943,22 @@ async function turnTools(ctx: MemberContext, scope: TurnScope, intent: TurnInten
   const { masker, memory, knowledge, userMessage, colleagues, contextFrom, historyLimited, memoryLimited } = context;
   // Web search (news, prices, recent facts): on unless the company switched it off.
   const webSearch = (await scope.aiSwitches)?.web_search_enabled ?? true;
+  // Connected apps (Mission 18): the person's usable connections, and what this message may need of them
+  // (described in the per-turn context). Not in an app's conversation (Mission 23) nor in Confronter.
+  const plugins: ChatPluginTurn | null =
+    !agent && !confrontation && resolution
+      ? planChatPlugins({
+          ctx,
+          supabase,
+          conversationId: conversation.id,
+          connections: await scope.pluginConnections,
+          group,
+          text: model.routedText,
+          masker,
+          hideModes: context.hideModes,
+          autoCategories: context.autoCategories,
+        })
+      : null;
   const tool = agent ? { name: agent.name, instructions: context.toolInstructions ?? agent.instructions, format: outputFormatInstruction(agent.outputFormat) } : null;
   const promptInput = {
     personal: context.promptPersonal,
@@ -960,7 +986,7 @@ async function turnTools(ctx: MemberContext, scope: TurnScope, intent: TurnInten
     budgetTokens: contextBudget(models.allowed),
     omittedBefore,
     summary: context.summary?.content ?? null,
-    turn: (omittedMessages) => buildTurnContext({ ...promptInput, omittedMessages, summarised: Boolean(context.summary) }),
+    turn: (omittedMessages) => appendTurnSection(buildTurnContext({ ...promptInput, omittedMessages, summarised: Boolean(context.summary) }), plugins?.section ?? null),
   });
   // In a group, only values the model was shown are put back: a placeholder it invents can never
   // reveal a value from history that some participants cannot see.
@@ -1055,6 +1081,7 @@ async function turnTools(ctx: MemberContext, scope: TurnScope, intent: TurnInten
         contextLimited: group && (historyLimited || memoryLimited),
         colleagues: colleagues.map((c) => ({ userId: c.userId, name: c.name })),
         webSearch,
+        plugins,
         clock,
         fallback,
         budget,
@@ -1093,6 +1120,8 @@ async function* runTurn(p: {
   colleagues: SuggestedColleague[];
   /** The model may search the web with its provider's tool (each search costs credits). */
   webSearch: boolean;
+  /** The person's connected apps for this answer (Mission 18); null: none. */
+  plugins: ChatPluginTurn | null;
   /** The turn's stage clock (started when the request arrived). */
   clock: StageClock;
   /** Who answers if the model has an outage before writing anything (Mission 09); null: nobody. */
@@ -1118,6 +1147,9 @@ async function* runTurn(p: {
     return;
   }
 
+  // Connected apps: a write proposed during the answer hangs on it; a group's new placeholders join its restorer.
+  p.plugins?.attach({ messageId: assistant.id, restorer: p.restorer, shown: p.shownPlaceholders });
+
   // The model and reason the answer shows; both change if another model stands in (failover).
   let shownModel: StreamModel = { id: p.model.id, provider: p.model.provider, label: p.model.label };
   let routing = p.routing;
@@ -1138,6 +1170,8 @@ async function* runTurn(p: {
   let shown = "";
   let searches = 0;
   const webSources: WebSource[] = [];
+  // What each app call is about (shown while it runs), by call id.
+  const appCalls = new Map<string, AppActivity>();
   // The answer is written to the end even if the browser goes away (reload, closed tab):
   // only the Stop button stops it, through a flag checked every second.
   const stop = new AbortController();
@@ -1160,6 +1194,7 @@ async function* runTurn(p: {
     messages: p.context.messages,
     maxOutputTokens: Math.min(p.model.maxOutputTokens, 16_000),
     webSearch: p.webSearch,
+    ...(p.plugins ? { tools: p.plugins.tools } : {}),
     charge: { companyId: p.ctx.active.companyId, userId: p.ctx.user.id, feature: "chat", conversationId: p.conversationId, messageId: assistant.id },
     signal: stop.signal,
     timeoutMs: CALL_TIMEOUT_MS.answer,
@@ -1191,6 +1226,15 @@ async function* runTurn(p: {
       } else if (event.type === "web_search") {
         searches += 1;
         if (searches === 1) yield { type: "searching" };
+      } else if (event.type === "tool_call") {
+        const activity = p.plugins?.activity(event.input) ?? null;
+        if (activity) {
+          appCalls.set(event.id, activity);
+          yield { type: "app", ...activity };
+        }
+      } else if (event.type === "tool_result") {
+        const activity = appCalls.get(event.id);
+        if (activity) yield { type: "app", ...activity, status: "done" };
       } else if (event.type === "fallback") {
         // Another model stands in (nothing was written yet): the answer says so, under it and in its header.
         // The model the answer was meant for stays the first one, whatever the number of switches.
@@ -1214,7 +1258,7 @@ async function* runTurn(p: {
           omittedMessages: p.context.omittedMessages,
           contextLimited: p.contextLimited,
         };
-      } else if (/^https?:\/\//i.test(event.url) && webSources.length < 8 && !webSources.some((w) => w.url === event.url)) {
+      } else if (event.type === "web_source" && /^https?:\/\//i.test(event.url) && webSources.length < 8 && !webSources.some((w) => w.url === event.url)) {
         webSources.push({ url: event.url.slice(0, 2000), title: event.title?.slice(0, 300) ?? null });
       }
     }
@@ -1244,11 +1288,14 @@ async function* runTurn(p: {
   // Verification: Source Proof — the passages the answer actually cited. Saved first: other participants
   // reload the answer when it is marked finished (real time), and must find its sources by then.
   const sources = toSourceProofs(p.knowledge, citedPositions(text, p.knowledge.length));
+  // What the answer read from connected apps (cited items marked), and the writes it proposed (cards).
+  const pluginSources = p.plugins?.sources(text) ?? [];
+  const pluginActions = p.plugins?.actions() ?? [];
   if (sources.length > 0) await saveMessageSources(assistant.id, p.conversationId, sources);
   await finishAssistantMessage(assistant.id, {
     content: shown,
     maskedContent: masked,
-    contextMeta: contextMeta(p.context.omittedMessages, p.contextLimited, suggested, webSources, p.memory, standIn),
+    contextMeta: contextMeta(p.context.omittedMessages, p.contextLimited, suggested, webSources, p.memory, standIn, pluginSources),
     status,
     errorCode,
     inputTokens: usage?.inputTokens ?? null,
@@ -1268,7 +1315,8 @@ async function* runTurn(p: {
   if (aborted) return;
   if (status === "complete" && result.model) p.onAnswered(result.model);
   // Memory update: learning queued now (the next model, in any conversation, waits for it), run after the stream.
-  const learningJob = status === "complete" ? await enqueueLearning(p.supabase, assistant.id) : null;
+  // Not when the answer read a person's own app (their mailbox, their agenda): that never feeds shared memory.
+  const learningJob = status === "complete" && !p.plugins?.usedPersonal() ? await enqueueLearning(p.supabase, assistant.id) : null;
   if (learningJob) p.onLearningQueued(learningJob);
   p.clock.end("memory");
   const quota = await getMyQuota(p.ctx.active.companyId);
@@ -1283,6 +1331,8 @@ async function* runTurn(p: {
     webSources,
     memory: p.memory,
     learningJobId: learningJob,
+    ...(pluginSources.length ? { pluginSources } : {}),
+    ...(pluginActions.length ? { pluginActions } : {}),
   };
   // The answer is kept (what was written), and says it stopped at the app's budget.
   if (overBudget) yield { type: "error", code: "budget_exceeded", retryable: false };
@@ -1427,7 +1477,7 @@ function contextPlaceholders(context: ReturnType<typeof buildChatContext>): Set<
 /** The model an answer was meant for, when another stood in (failover): shown under the answer. */
 type FallbackMeta = { provider: CatalogModel["provider"]; model_id: string; label: string; code: string };
 
-function contextMeta(omitted: number, limited: boolean, suggested: SuggestedColleague[], web: WebSource[], memory: MemoryTrace | null, fallbackFrom: FallbackMeta | null): Json | null {
+function contextMeta(omitted: number, limited: boolean, suggested: SuggestedColleague[], web: WebSource[], memory: MemoryTrace | null, fallbackFrom: FallbackMeta | null, apps: PluginSource[] = []): Json | null {
   const meta: Record<string, Json> = {};
   if (fallbackFrom) meta.fallback_from = fallbackFrom;
   if (memory && (memory.used.length || memory.recent || memory.blocked.length || memory.pending)) meta.memory = memory as unknown as Json;
@@ -1435,6 +1485,8 @@ function contextMeta(omitted: number, limited: boolean, suggested: SuggestedColl
   if (limited) meta.context_limited = true;
   if (suggested.length) meta.suggested_colleagues = suggested;
   if (web.length) meta.web_sources = web;
+  // What was read from connected apps, as shown to the participants (titles, dates, links, a short excerpt).
+  if (apps.length) meta.app_sources = apps as unknown as Json;
   return Object.keys(meta).length ? meta : null;
 }
 

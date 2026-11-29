@@ -37,7 +37,7 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
       ) : (
         <div className="space-y-6">
           <ConnectResult connected={connected} error={error} />
-          <IntegrationsCatalog availability={data.availability} connections={data.connections} canGovern={data.canGovern} />
+          <IntegrationsCatalog availability={data.availability} connections={data.connections} canGovern={data.canGovern} requests={data.requests} />
           <p className="text-xs text-muted-foreground">{t("footer")}</p>
         </div>
       )}

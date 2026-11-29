@@ -32,11 +32,11 @@ export function PluginLogo({ provider, className }: { provider: ProviderId; clas
   );
 }
 
-/** The logo on its tile, the same in the customers' Plugins page and in our console. */
-export function PluginTile({ provider, className }: { provider: ProviderId; className?: string }) {
+/** The logo on its tile, the same in the customers' Plugins page and in our console (the initial when we draw no logo). */
+export function PluginTile({ provider, name, className }: { provider: ProviderId; name?: string; className?: string }) {
   return (
     <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-xl border bg-background text-foreground", className)} aria-hidden>
-      <PluginLogo provider={provider} className="size-5" />
+      {PATHS[provider] ? <PluginLogo provider={provider} className="size-5" /> : <span className="text-sm font-semibold text-muted-foreground">{(name ?? provider).slice(0, 1).toUpperCase()}</span>}
     </span>
   );
 }

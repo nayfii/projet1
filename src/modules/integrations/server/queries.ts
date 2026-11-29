@@ -18,10 +18,13 @@ export type ConnectionView = {
   createdAt: string;
 };
 
+/** A pending request to allow a plugin (Mission 20): the person's own, or every one for those who decide. */
+export type PluginRequestView = { id: string; provider: string; requesterName: string | null; mine: boolean; createdAt: string };
+
 /** The catalogue: providers and whether they can be connected here, and the connections this person may see. */
 export async function integrationsPageData(ctx: MemberContext) {
   const supabase = await createClient();
-  const [availability, { data: rows, error }] = await Promise.all([
+  const [availability, { data: rows, error }, { data: requestRows }] = await Promise.all([
     providerAvailability(ctx.active.companyId),
     supabase
       .from("integration_connections")
@@ -29,8 +32,17 @@ export async function integrationsPageData(ctx: MemberContext) {
       .eq("company_id", ctx.active.companyId)
       .neq("status", "revoked")
       .order("created_at"),
+    // RLS: a member sees their own requests, the Owner and "models" Admins all of the company's. A database
+    // without the table yet (a preview) shows none.
+    supabase
+      .from("integration_requests")
+      .select("id, provider, requested_by, created_at")
+      .eq("company_id", ctx.active.companyId)
+      .eq("status", "pending")
+      .order("created_at")
+      .limit(100),
   ]);
-  const ownerIds = [...new Set((rows ?? []).map((r) => r.owner_id))];
+  const ownerIds = [...new Set([...(rows ?? []).map((r) => r.owner_id), ...(requestRows ?? []).map((r) => r.requested_by)])];
   const { data: profiles } = ownerIds.length ? await supabase.from("profiles").select("id, full_name, email").in("id", ownerIds) : { data: [] };
   const names = new Map((profiles ?? []).map((p) => [p.id, p.full_name ?? p.email]));
   const connections: ConnectionView[] = (rows ?? []).map((r) => ({
@@ -46,9 +58,11 @@ export async function integrationsPageData(ctx: MemberContext) {
     lastUsedAt: r.last_used_at,
     createdAt: r.created_at,
   }));
+  const requests: PluginRequestView[] = (requestRows ?? []).map((r) => ({ id: r.id, provider: r.provider, requesterName: names.get(r.requested_by) ?? null, mine: r.requested_by === ctx.user.id, createdAt: r.created_at }));
   return {
     // A database without the V1.1 migration (a preview): the page says it is coming.
     ready: !error,
+    requests,
     keyConfigured: integrationsConfigured(),
     availability: availability as ProviderAvailability[],
     connections,

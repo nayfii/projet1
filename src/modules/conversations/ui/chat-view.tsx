@@ -849,6 +849,11 @@ export function ChatView(props: Props) {
           } else if (event.type === "searching") {
             const id = currentLive;
             setMessages((list) => list.map((m) => (m.id === id ? { ...m, searching: true } : m)));
+          } else if (event.type === "app") {
+            // A connected app is being read (Mission 18): shown while the answer waits for it.
+            const id = currentLive;
+            const activity = event.status === "running" ? { app: event.app, capability: event.capability, status: event.status } : null;
+            setMessages((list) => list.map((m) => (m.id === id ? { ...m, appActivity: activity } : m)));
           } else if (event.type === "done") {
             const id = currentLive;
             restoreReplaced = null;
@@ -860,6 +865,9 @@ export function ChatView(props: Props) {
                       status: "complete",
                       searching: false,
                       imaging: false,
+                      appActivity: null,
+                      appSources: event.pluginSources ?? [],
+                      appActions: event.pluginActions ?? [],
                       // Images the answer made: shown in it, like ChatGPT.
                       attachments: event.images?.length
                         ? event.images.map((image) => ({ id: image.id, filename: image.filename, kind: "image" as const, truncated: false, generated: true }))

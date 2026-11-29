@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { runAction } from "@/lib/action-client";
+import { SensitiveText } from "@/modules/hide/ui/sensitive-text";
 import type { ActionPreview, ApprovalView, PreviewSpan } from "../approval";
 import { decideApprovalAction } from "../server/actions";
 import { nodeKey } from "./step-node";
@@ -129,10 +130,6 @@ function ActionCard({ preview }: { preview: ActionPreview }) {
  */
 function PreviewValue({ value, spans }: { value: string; spans: PreviewSpan[] }) {
   const t = useTranslations("workflows");
-  const tHide = useTranslations("hide");
-  const [shown, setShown] = React.useState<Set<number>>(() => new Set());
-  const parts: React.ReactNode[] = [];
-  let at = 0;
   const later = (text: string, key: string) =>
     text.split(/(\{\{\s*[\w.]+\s*\}\})/g).map((piece, i) =>
       /^\{\{\s*[\w.]+\s*\}\}$/.test(piece) ? (
@@ -143,29 +140,7 @@ function PreviewValue({ value, spans }: { value: string; spans: PreviewSpan[] })
         piece
       ),
     );
-  [...spans].sort((a, b) => a.start - b.start).forEach((s, i) => {
-    if (s.start < at) return;
-    if (s.start > at) parts.push(...later(value.slice(at, s.start), `t${i}`));
-    const text = value.slice(s.start, s.end);
-    const open = shown.has(i);
-    const category = tHide.has(`category.${s.category}` as "category.iban") ? tHide(`category.${s.category}` as "category.iban") : s.category;
-    parts.push(
-      <button
-        key={`s${i}`}
-        type="button"
-        onClick={() => setShown((all) => new Set(all).add(i))}
-        aria-label={open ? undefined : t("approval.reveal", { category })}
-        aria-pressed={open}
-        className={cn("rounded px-0.5", open ? "bg-warning-soft" : "cursor-pointer bg-muted blur-[4px] focus-visible:blur-none")}
-        data-sensitive={s.category}
-      >
-        {text}
-      </button>,
-    );
-    at = s.end;
-  });
-  if (at < value.length) parts.push(...later(value.slice(at), "end"));
-  return <>{parts}</>;
+  return <SensitiveText value={value} spans={spans} revealLabel={(category) => t("approval.reveal", { category })} plain={later} />;
 }
 
 /**
