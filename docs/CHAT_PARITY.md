@@ -30,7 +30,7 @@ interface is reused (CLAUDE.md §13).
 
 ## Summary
 
-48 capabilities compared: **22 Done** (2 of them blocked by keys or credit), **8 Partial**, **18 Missing** (after steps 14.1, 14.2, 16.1, 15.1, 15.2, 16.2, 16.3 and 16.4, 2026-11-29; 11 / 13 / 24 when written).
+48 capabilities compared: **23 Done** (2 of them blocked by keys or credit), **7 Partial**, **18 Missing** (after steps 14.1, 14.2, 16.1, 15.1, 15.2, 16.2, 16.3, 16.4 and 14.3, 2026-11-29; 11 / 13 / 24 when written).
 Already at parity: answers in Markdown with tables and code, documents in the right panel with versions and
 downloads, ready-to-send cards, image analysis, file text analysis, dictation, downloads in PDF / Word / Excel / CSV,
 creating a reusable tool from a conversation, custom assistants and project spaces; image creation and web search are
@@ -50,7 +50,7 @@ Sources are numbered `[O…]` OpenAI (ChatGPT), `[A…]` Anthropic (Claude), `[G
 |---|---|---|---|---|---|---|---|
 | CP-01 | Answer blocks drawn by kind (chart, card, diagram, quiz…), heavy ones loaded on demand, with a text fallback | Writing and code blocks [O2]; visuals inside answers [A2] | **Done** (14.1, 2026-11-29): one registry `conversations/blocks/registry.ts` (fence language → hand-written validator, rule while the block is written, export form) read by `conversations/ui/markdown.tsx` (views in `conversations/ui/blocks/answer-block.tsx`; closing fence marked by `ui/blocks/closed-fences.ts`) and `exports/blocks.ts`; lazy views through `ui/blocks/lazy-block.tsx` (the code meanwhile and on failure); `tests/unit/blocks.test.ts` | One registry: block language → hand-written validator (like `conversations/chart-spec.ts`, so zod stays out of the first load), lazy component, text fallback, export fallback; used by `markdown.tsx` and `exports/blocks.ts`. No library · no server cost | P0 | 14 | — |
 | CP-02 | Switching model keeps what was created (artifacts, results, files) | Cendr's own promise (CLAUDE.md §4.1 "Continue with Claude"; MASTER_PLAN scenario A) | **Done** (14.2, 2026-11-29): typed parts `MessagePart` (`conversations/types.ts`) derived by `partsOf` (`conversations/parts.ts`) with the artifact parser's own fence scanner (`conversations/blocks/fences.ts`, now used by `artifacts/parse.ts`); block results (`conversations/blocks/result.ts`) posted through the chat's post turn (`result` field) and read by `context.ts` as one compact text; `tests/integration/chat.test.ts` scenario A (ChatGPT → Gemini → Claude). The blocks that post results come with 15.2 | Typed message parts (text, artifact, block and its result, web sources, attachments) derived by one pure function from the stored text, read by `context.ts`, `artifacts/parse.ts` and the exports; results (a quiz score, a computation) reach the next model, whoever it is, as compact text. No new table · no server cost | P0 | 14 | — |
-| CP-03 | Chat page split into parts (composer, timeline, header, workspace) | — (maintainability: ARCHITECTURE R10) | **Partial**: `conversations/ui/chat-view.tsx` is 2,274 lines | Split without changing behaviour, under the existing e2e suite, before adding the panel, voice and research controls | P1 | 14 | — |
+| CP-03 | Chat page split into parts (composer, timeline, header, workspace) | — (maintainability: ARCHITECTURE R10) | **Done** (14.3, 2026-11-29): the page `conversations/ui/chat-view.tsx` and four memoised parts, `chat-header.tsx`, `chat-timeline.tsx`, `chat-composer.tsx`, `chat-workspace.tsx` (ARCHITECTURE §A1.9); typing draws the composer only | Split without changing behaviour, under the existing e2e suite, before adding the panel, voice and research controls | P1 | 14 | — |
 | CP-04 | Very long conversations: load older messages; live text after a reload | — | **Partial**: the page shows the newest 1,000 messages (Mission 07); CHAT-12 (the answer appears when done) | "Load older" by key; replay of a streaming answer from stored progress | P3 | 14 | coordinate with Mission 28 pass 2 (the page sending ~100 messages) |
 
 ### B. Rendering inside answers (Mission 15)
@@ -232,6 +232,40 @@ FEATURE_MATRIX, ARCHITECTURE §A3 (artifact engine row), SECURITY.md (new data f
 - *Security*: a posted result is the person's content: masked by Hide like a typed message (test it).
 
 **14.3 — Split the chat page (no behaviour change)** · CP-03 · P1
+- *State*: **done 2026-11-29**. `conversations/ui/chat-view.tsx` (2,348 lines) is now the page — the conversation's
+  state, `stream` (NDJSON, one draw per frame), `send` / `postSilently` / Regenerate / Confronter / prompt edits /
+  passages, participants and real time, the open artifact, the two contexts — and four memoised parts that own their
+  state (ARCHITECTURE §A1.9). File map (lines): `chat-view.tsx` 1,045 · `chat-header.tsx` 522 (`ChatHeader`: model
+  picker, title, app link, participants, client link and menu, learning switch, "⋯" menu and its dialogs;
+  `ClientSuggestion`) · `chat-composer.tsx` 710 (`ChatComposer`: text, caret, "@" and "/" pickers, files, Image mode,
+  dictation, Hide, drafts, a tool run's first message, the "+" menu; `ComposerHandle` read by the page's `send`;
+  `StarterIdeas`) · `chat-timeline.tsx` 259 (`ChatTimeline`, `TimelineRow`, `TimelineActions`, `EmptyChat`,
+  `CopyBanner`, `JumpToLatest`) · `chat-workspace.tsx` 56 (`ChatWorkspace`: panel and width) · `use-timeline-scroll.ts`
+  92 · `composer-text.ts` 38 (the typed text for the header's client suggestion, `useSyncExternalStore`) ·
+  `timeline-messages.ts` 67 (pending message, `confirmPending`, `mergeMessages`) · `chat-storage.ts` 44 ·
+  `src/lib/use-stable-callback.ts` 15. Every prop, event, URL, shortcut, focus rule, toast, motion class, i18n key,
+  test id, label and role kept (the DOM is the same: dialogs moved with their part are portals). The shared
+  AI-rendering files were not moved to `src/components/ai/` (no gain for this step). Mission 17: a composer control is
+  state in `ChatComposer`, an item of its "+" menu or a toolbar button and, if it changes what is sent, a field of
+  `ComposerDraft` read in `send`; a message action is one field of `TimelineActions`.
+  **Measures** (production builds, `next start` :3700, simulated provider, this shared 4-vCPU machine; before =
+  `cb7d79a`; PERFORMANCE_BASELINE §7.12): components drawn per key typed (a DevTools-style commit hook) 249 → 94
+  (conversation of 30 messages), 311 → 96 with a document open in the workspace; header, view and workspace 0 per
+  key, the client suggestion 1; commits per key 2 → 2. Script per key (CDP) 4.4 → 2.8 ms desktop, 25.9 → 13.1 ms at
+  CPU 4×. `perf-baseline.spec.ts` typing (key → next frame, median of 5 runs, two alternated passes each): desktop
+  p90 18.2 / 18.2 → 18.3 / 18.8 ms (budget 20; at the 60 Hz floor), low-end median 30.3 / 42.2 → 25.3 / 31.7 ms
+  (budget 35), p90 46.7 / 54.2 → 35.7 / 43.2 ms. Streaming (desktop): script per answer −19 to −40 %, DOM mutations
+  per answer 280 → 143; the worst frame per answer is noisy (26.6 / 26.6 / 37 → 49.5 / 40.8 / 25 ms over three
+  alternated passes) — a probe over 16 answers per build finds it at the answer's end in both, 12–32 ms before and
+  14–36 ms after (medians 22 and 22); long tasks 0 ms. Interactions within noise (model picker at CPU 4×, 15 openings: 104 / 152 → 104 /
+  136 ms). Chat first load 479.2 → 480.2 KB gzip (+0.99 KB, 490,724 → 491,737 B), shared chunk 228.0 KB unchanged; a
+  first version split one chunk in two (+0.8 KB gzip, the bundler groups modules by the order it meets them): the
+  parts are imported in an order that keeps the chunks as they were; on the tree merged with the preview branch at `1f52928`: 479.2 → 480.1 KB (490,657 → 491,671 B, +0.99 KB), shared chunk 228.7 KB unchanged. Load average 0.5–4.7 during the runs (timings measured before the merge, which touched no chat client file).
+  Tests: unit 942 (979 after the merge); integration `chat.test.ts` 47 (before and after the merge); e2e against the
+  build — merged tree: chat 16, chat-ux 16, artifact-edit 4, answer-blocks 6, study-blocks 4, plugins-chat 4, csp 8,
+  data-rights 7, hide 5, collab 8, dictation 9, meetings 12 (+1 skipped: render worker), resilience 11 of 12; the
+  other chat specs before the merge (DEVELOPMENT_LOG lists them and the failures that come from this machine: no
+  render worker, the shared team account and the shared database's journal).
 - *Extends*: `conversations/ui/chat-view.tsx` → composer, header, timeline and workspace parts; optionally the shared
   AI-rendering files move to `src/components/ai/` with re-exports (R10).
 - *Tests*: the whole chat e2e suite; `perf-baseline.spec.ts` typing and interactions.
@@ -370,7 +404,7 @@ frame of 16.1 (CP-10); maps on a static base map (CP-16).
 ### Mission 16 — Artifacts and the right panel (continued)
 
 **16.2 — The chat edits the open artifact; selection edit** · CP-22 · P0
-- *State*: **done 2026-11-29** (14.3, the chat page split, is not done: the changes went into `chat-view.tsx` as small
+- *State*: **done 2026-11-29** (written before 14.3, the chat page split: the changes went into `chat-view.tsx` as small
   functions). While the panel is open each message carries `artifact: { messageId, index }` (the version shown, by where
   it is written; no text); our server looks it up in the history this person reads (`artifacts/edit.ts`
   `openArtifactIn` through `artifacts/server/chat-turn.ts`: their session's rows, a group's shared starting point,
