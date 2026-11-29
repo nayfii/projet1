@@ -39,6 +39,22 @@ settings or our console's Plugins page — never in the chat or the repository. 
 | 11–13 Consciousness quality | answer quality and search by meaning measured with real models (the benchmark exists: `EVAL_REAL_EMBEDDINGS=1` on `tests/integration/consciousness-eval.test.ts`) | OpenAI credit (#1), or `EMBEDDINGS_PROVIDER=google` + key (#3). (The save-time gap is closed: a memory kept away from the embeddings provider is never sent to it and is found by its words only.) Still open with CON-31: cloud vs local embeddings |
 | 16 Created apps' own address (optional) | HTML artifacts (apps, sites, dashboards, prototypes) run since 2026-11-29 in a frame served by our own site, sandboxed (opaque origin, no network: docs/SECURITY.md); no library was added for it | keep our site (enough with the sandbox and policies) or serve the frames from a separate web address, as the big products do, for one more barrier against browser flaws — a small yearly domain cost; founder's decision, later (CHAT_PARITY §3 point 7) |
 
+## Libraries added for the chat (licences checked at install)
+
+Runtime libraries added since 2026-11-29 for chat parity (docs/CHAT_PARITY.md). Each is pinned, at least two weeks old
+on the day it was added, and loaded on demand in the person's browser only (never in the chat's first load, nothing sent
+anywhere). Transitive packages added with them: 102, all MIT, ISC, BSD-3-Clause or Apache-2.0, except `dompurify`
+(MPL-2.0 OR Apache-2.0, used under Apache-2.0) and `robust-predicates` (Unlicense: public domain).
+
+| Library | Version (published) | Licence | Purpose | Notes |
+|---|---|---|---|---|
+| `mermaid` | 11.17.2 (2026-08-25) | MIT | diagrams in answers (15.1) | 11.x kept on purpose: 12.x adds `elkjs` (EPL-2.0 OR GPL-3.0), outside our licence rule. Its sanitiser `dompurify` is pinned to 3.4.18 (2026-11-14) by an override in `pnpm-workspace.yaml`: 3.5.0, which Mermaid's range would take, was 7 days old |
+| `katex` | 0.16.47 (2026-05-16) | MIT | formulas in answers (15.1) | the same version Mermaid uses (one copy) |
+| `remark-math` | 6.0.0 (2023-09-19) | MIT | reads `$$…$$` in answers for KaTeX (15.1) | with `micromark-extension-math` 3.1.0 and `mdast-util-math` 3.0.0 (MIT) |
+| `highlight.js` | 11.12.0 (2026-08-12) | BSD-3-Clause | code highlighting in answers (15.1) | core and 25 languages only |
+
+Quizzes and flashcards (15.2) added no library.
+
 Missions 18 and 20 (2026-11-29) added **no package**: tool calls use the AI SDK already installed (`ai` 7.0.143:
 `tool`, `jsonSchema`, `stepCountIs`), input schemas zod's own `toJSONSchema`. The e2e of plugins in the chat needs
 `INTEGRATIONS_ENCRYPTION_KEY` on the local test server (a throwaway value, never a real one).

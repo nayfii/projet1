@@ -1,7 +1,7 @@
 import { readArtifact } from "@/modules/artifacts/parse";
 import { fencesIn } from "./blocks/fences";
 import { readBlock } from "./blocks/registry";
-import { RESULT_LANGUAGE, resultForModel } from "./blocks/result";
+import { MAY_HOLD_RESULT, resultForModel } from "./blocks/result";
 import type { MessagePart, TimelineMessage } from "./types";
 
 /**
@@ -33,8 +33,6 @@ export function partsOf(content: string, extras: { attachments?: TimelineMessage
   return parts;
 }
 
-/** A quick look before reading the parts: most messages hold no result. */
-const MAY_HOLD_RESULT = new RegExp(`(?:\`{3,}|~{3,})[ \\t]*${RESULT_LANGUAGE}\\b`);
 
 /**
  * A person's message as the next model reads it, whichever model answers: each block result as one compact text

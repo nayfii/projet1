@@ -1,24 +1,53 @@
 "use client";
 
 import * as React from "react";
-import ReactMarkdown, { type Components } from "react-markdown";
+import ReactMarkdown, { type Components, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { cn } from "@/lib/utils";
 import { linkAppCitations, linkCitations } from "@/modules/memory/citations";
+import { MAY_HOLD_MATH } from "../blocks/math";
 import { AnswerBlockView } from "./blocks/answer-block";
 import { fenceIsClosed, rehypeClosedFences } from "./blocks/closed-fences";
 
 const REMARK_PLUGINS = [remarkGfm];
 const REHYPE_PLUGINS = [rehypeClosedFences];
 
+type MathSupport = import("./blocks/math-view").MathSupport & { remarkPlugins: NonNullable<Options["remarkPlugins"]> };
+let mathSupport: MathSupport | null = null;
+let loadingMath: Promise<MathSupport> | null = null;
+
+/**
+ * Formulas (CHAT_PARITY CP-07): the maths reader and KaTeX are loaded the first time an answer holds `$$`, `\(` or `\[`
+ * (`blocks/math.ts`), then kept; until they are there, the answer shows the formula's text.
+ */
+function useMathSupport(wanted: boolean): MathSupport | null {
+  const [, setLoaded] = React.useState(false);
+  React.useEffect(() => {
+    if (!wanted || mathSupport) return;
+    let active = true;
+    (loadingMath ??= import("./blocks/math-view").then((m) => (mathSupport = { ...m.mathSupport, remarkPlugins: [...REMARK_PLUGINS, m.mathSupport.remarkPlugin] }))).then(
+      () => active && setLoaded(true),
+      () => undefined,
+    );
+    return () => {
+      active = false;
+    };
+  }, [wanted]);
+  return wanted ? mathSupport : null;
+}
+
 /**
  * AI answers rendered as Markdown. Raw HTML in the text is never rendered (react-markdown's default),
  * so a model cannot inject markup or scripts into the page. Fenced blocks of a registered language (a chart,
- * an artifact, a ready-to-send card…) are drawn by their view (`blocks/registry.ts`, `ui/blocks/answer-block.tsx`).
+ * an artifact, a ready-to-send card, a diagram…) are drawn by their view (`blocks/registry.ts`,
+ * `ui/blocks/answer-block.tsx`); formulas by KaTeX once loaded (`useMathSupport`).
  */
 function MarkdownView({ children, className, onCite, onCiteApp }: { children: string; className?: string; onCite?: (position: number) => void; onCiteApp?: (n: number) => void }) {
   // "[S1]" citations become small badges that open the Source Proof; "[A1]" ones the item read from an app.
-  const content = onCiteApp ? linkAppCitations(onCite ? linkCitations(children) : children) : onCite ? linkCitations(children) : children;
+  const sourced = onCite ? linkCitations(children) : children;
+  const cited = onCiteApp ? linkAppCitations(sourced) : sourced;
+  const math = useMathSupport(MAY_HOLD_MATH.test(cited));
+  const content = math ? math.normalise(cited) : cited;
   const withCitations = React.useMemo<Components>(
     () => ({
       ...components,
@@ -48,9 +77,10 @@ function MarkdownView({ children, className, onCite, onCiteApp }: { children: st
     }),
     [onCite, onCiteApp],
   );
+  const withMath = React.useMemo<Components>(() => (math ? { ...withCitations, ...math.components } : withCitations), [math, withCitations]);
   return (
     <div className={cn("markdown text-[15px] leading-7", className)}>
-      <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS} components={withCitations}>
+      <ReactMarkdown remarkPlugins={math ? math.remarkPlugins : REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS} components={withMath}>
         {content}
       </ReactMarkdown>
     </div>

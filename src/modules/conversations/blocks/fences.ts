@@ -61,13 +61,13 @@ export function fencesIn(markdown: string): Fence[] {
 /**
  * Whether the fenced block found at [start, end) of `source` (a Markdown parser's positions) has its closing
  * fence. A block still being written runs to the end of the text without one. Indentation and quote marks before
- * the fences are ignored.
+ * the fences are ignored. A display formula (`$$` on its own lines, 15.1) is closed the same way.
  */
 export function fenceClosed(source: string, start: number, end: number): boolean {
   const lines = source.slice(start, end).replace(/\s+$/, "").split("\n");
   if (lines.length < 2) return false;
   const bare = (line: string) => line.replace(/^(?:[ \t]*>)*[ \t]*/, "");
-  const open = /^(`{3,}|~{3,})/.exec(bare(lines[0]))?.[1];
-  const close = /^(`{3,}|~{3,})\s*$/.exec(bare(lines[lines.length - 1]))?.[1];
+  const open = /^(`{3,}|~{3,}|\${2,})/.exec(bare(lines[0]))?.[1];
+  const close = /^(`{3,}|~{3,}|\${2,})\s*$/.exec(bare(lines[lines.length - 1]))?.[1];
   return Boolean(open && close && close[0] === open[0] && close.length >= open.length);
 }

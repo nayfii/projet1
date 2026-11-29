@@ -2,13 +2,15 @@ import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import { fenceClosed } from "@/modules/conversations/blocks/fences";
+import { mathAsCode } from "@/modules/conversations/blocks/math";
 import { exportForm, readBlock, TABLE_LANGUAGES } from "@/modules/conversations/blocks/registry";
 
 /**
  * An AI answer (Markdown) as simple blocks, the common ground of the Word, PDF, CSV and Excel exports.
  * Citation marks ([S1]) are dropped. Fenced blocks of a registered language take their export form from the
  * answer blocks' registry (`conversations/blocks/registry.ts`): a chart becomes the table of its data, an
- * artifact block (````artifact-sheet …) its content as the artifact's own export reads it; the others stay code.
+ * artifact block (````artifact-sheet …) its content as the artifact's own export reads it, a diagram its source, a
+ * formula its LaTeX; the others stay code.
  */
 
 export type Inline = { text: string; bold?: boolean; italic?: boolean; code?: boolean };
@@ -103,7 +105,10 @@ function toBlocks(node: Node, source: string): Block[] {
   }
 }
 
-export function markdownToBlocks(markdown: string): Block[] {
+export function markdownToBlocks(answer: string): Block[] {
+  // A formula ($$…$$, \(…\), \[…\]) goes into the file as its LaTeX, in code: Word and PDF draw no formula, and its
+  // text would otherwise lose its backslashes and underscores to Markdown.
+  const markdown = mathAsCode(answer);
   const tree = unified().use(remarkParse).use(remarkGfm).parse(markdown) as Node;
   return (tree.children ?? []).flatMap((c) => toBlocks(c, markdown)).filter((b) => !(b.type === "paragraph" && !plain(b.inlines)));
 }

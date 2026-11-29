@@ -318,6 +318,7 @@ function Surfaces() {
   const tabs = ["tabA", "tabB", "tabC"] as const;
   const [tab, setTab] = React.useState<(typeof tabs)[number]>("tabA");
   const [open, setOpen] = React.useState(false);
+  const [flipped, setFlipped] = React.useState(false);
   return (
     <Section title={t("title")} body={t("body")}>
       <div className="grid gap-3 sm:grid-cols-2">
@@ -387,6 +388,20 @@ function Surfaces() {
             <code className="mt-1 block font-mono text-[11px] text-muted-foreground">{".motion-collapse"}</code>
           </div>
         </div>
+      </Card>
+      <Card className="p-5">
+        {/* A card that turns over in place (flashcards in answers). */}
+        <button type="button" data-flipped={flipped || undefined} onClick={() => setFlipped((v) => !v)} className="motion-flip block w-full max-w-72 rounded-xl text-left">
+          <span data-card className="grid h-24">
+            <span data-face="front" aria-hidden={flipped || undefined} className="flex items-center justify-center rounded-xl border bg-muted/60 px-4 text-center text-sm [grid-area:1/1]">
+              {t("flipFront")}
+            </span>
+            <span data-face="back" aria-hidden={!flipped || undefined} className="flex items-center justify-center rounded-xl border bg-accent px-4 text-center text-sm [grid-area:1/1]">
+              {t("flipBack")}
+            </span>
+          </span>
+        </button>
+        <code className="mt-2 block font-mono text-[11px] text-muted-foreground">{".motion-flip"}</code>
       </Card>
     </Section>
   );

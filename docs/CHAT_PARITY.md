@@ -30,7 +30,7 @@ interface is reused (CLAUDE.md §13).
 
 ## Summary
 
-48 capabilities compared: **14 Done** (2 of them blocked by keys or credit), **11 Partial**, **23 Missing** (after steps 14.1, 14.2 and 16.1, 2026-11-29; 11 / 13 / 24 when written).
+48 capabilities compared: **19 Done** (2 of them blocked by keys or credit), **11 Partial**, **18 Missing** (after steps 14.1, 14.2, 16.1, 15.1 and 15.2, 2026-11-29; 11 / 13 / 24 when written).
 Already at parity: answers in Markdown with tables and code, documents in the right panel with versions and
 downloads, ready-to-send cards, image analysis, file text analysis, dictation, downloads in PDF / Word / Excel / CSV,
 creating a reusable tool from a conversation, custom assistants and project spaces; image creation and web search are
@@ -58,18 +58,18 @@ Sources are numbered `[O…]` OpenAI (ChatGPT), `[A…]` Anthropic (Claude), `[G
 | # | Capability | Reference (source) | State in Cendr (proof) | How Cendr does it natively, provider-independent | P | M | Dependency / blocker |
 |---|---|---|---|---|---|---|---|
 | CP-05 | Markdown, tables, code blocks with copy | Code blocks [O2]; all products | **Done**: `conversations/ui/markdown.tsx` (raw HTML never rendered; images in answers never loaded) | — | — | — | — |
-| CP-06 | Syntax highlighting in code | Code blocks [O2] | **Missing**: `CodeBlock` is a plain `<pre>` | highlight.js core + ~15 common languages (BSD-3-Clause), loaded on demand, applied once the block is closed · no server cost | P1 | 15 | — |
-| CP-07 | Math formulas | LaTeX rendering [A8]; `\( \)` and `\[ \]` delimiters [O12] | **Missing**: `$$…$$` shows as raw text | remark-math + rehype-katex + KaTeX (all MIT), loaded only for an answer holding `$$`, `\(` or `\[`; single `$` off so amounts ("15 $") never turn into math; MathML output for screen readers · no server cost | P1 | 15 | — |
+| CP-06 | Syntax highlighting in code | Code blocks [O2] | **Done** (15.1, 2026-11-29): `CodeBlock` (`conversations/ui/blocks/code-block.tsx`) highlights a closed block that names its language, after the answer's end, in idle time, with highlight.js 11.12.0 (core + 25 languages, `ui/blocks/highlight.ts`, colours `--code-*` in `appearance.css`, `highlight.css`) loaded on demand (37 KB gzip); u:answer-render; e:answer-blocks | highlight.js core + ~15 common languages (BSD-3-Clause), loaded on demand, applied once the block is closed · no server cost | P1 | 15 | — |
+| CP-07 | Math formulas | LaTeX rendering [A8]; `\( \)` and `\[ \]` delimiters [O12] | **Done** (15.1, 2026-11-29): `conversations/blocks/math.ts` (formulas outside code; `\(…\)`, `\[…\]` and lone `$$` lines normalised; a single `$` never maths), `ui/blocks/math-view.tsx` (remark-math 6.0.0 + KaTeX 0.16.47, `trust: false`, MathML; loaded when an answer holds `$$`, `\(` or `\[`; ```` ```math ```` too), exports as LaTeX in code; u:answer-render; e:answer-blocks. rehype-katex not used: KaTeX is called per formula and memoised by its text | remark-math + rehype-katex + KaTeX (all MIT), loaded only for an answer holding `$$`, `\(` or `\[`; single `$` off so amounts ("15 $") never turn into math; MathML output for screen readers · no server cost | P1 | 15 | — |
 | CP-08 | Charts in answers | Interactive bar, line, pie, scatter charts [O3]; charts inside answers [A2]; charts from data [L2] | **Partial**: line and bar, ≤ 3 series, with a data table (`conversations/chart-spec.ts`, `conversations/ui/chart.tsx`, CHAT-20) | Same SVG renderer extended: area, stacked bar, scatter, donut ≤ 5 parts; check the chart against the answer's table (CHAT-20 gap); colours from `--chart-*` tokens. No library · no server cost | P2 | 15 | — |
-| CP-09 | Diagrams and schemas: flowcharts, sequence diagrams, mind maps, org charts, Gantt, timelines | "Diagrams and flowcharts" [A1]; diagrams inside answers [A2] | **Missing** | ` ```mermaid ` blocks drawn by Mermaid (MIT; it bundles DOMPurify, Apache-2.0 / MPL-2.0 dual — used under Apache-2.0), loaded on demand, `securityLevel: "strict"`; an org chart is a top-down flowchart; large diagrams open in the right panel; SVG / PNG download made in the browser · no server cost | P0 | 15 | — |
+| CP-09 | Diagrams and schemas: flowcharts, sequence diagrams, mind maps, org charts, Gantt, timelines | "Diagrams and flowcharts" [A1]; diagrams inside answers [A2] | **Done** (15.1, 2026-11-29): registry entry `mermaid` (`conversations/blocks/diagram.ts`: known diagram types, ≤ 20,000 characters, directives and front-matter settings removed), view `ui/blocks/diagram-view.tsx` + `ui/blocks/mermaid.ts` (Mermaid 11.17.2, strict, colours from the theme's tokens, drawn again on a theme change, SVG kept per text and colours, name for screen readers, "Voir le code", "Agrandir", SVG download); a diagram Mermaid refuses stays code; u:answer-render; e:answer-blocks, csp. Not done: PNG download, "Ouvrir à droite" | ` ```mermaid ` blocks drawn by Mermaid (MIT; it bundles DOMPurify, Apache-2.0 / MPL-2.0 dual — used under Apache-2.0), loaded on demand, `securityLevel: "strict"`; an org chart is a top-down flowchart; large diagrams open in the right panel; SVG / PNG download made in the browser · no server cost | P0 | 15 | — |
 | CP-10 | A custom interactive visual made for one question | Interactive visuals in the chat [A2]; dynamic view [G9] | **Missing** | Small ` ```html ` blocks shown inline in the same sandboxed frame as CP-20 (height through the frame's message bridge); native components (CP-11 to CP-16) preferred whenever one fits · no server cost | P2 | 15 | after CP-20 |
 
 ### C. Interactive components (Mission 15)
 
 | # | Capability | Reference (source) | State in Cendr (proof) | How Cendr does it natively, provider-independent | P | M | Dependency / blocker |
 |---|---|---|---|---|---|---|---|
-| CP-11 | Quiz / QCM with answers recorded and a score | Study mode quizzes [O9]; quizzes [G7], "quiz" from a Canvas document [G1] | **Missing** (CHAT-19, scenario C) | ` ```quiz ` JSON checked by a hand-written validator; lazy component; the answers and the score are posted as a "post" turn (the existing `TurnKind` of `conversations/server/chat-service.ts`, as artifact edits are), with a compact result the next model reads (CP-02). No new table (RLS of `messages`) · no server cost | P0 | 15 | — |
-| CP-12 | Flashcards | Flashcards [O9b]; flashcards [G7b] | **Missing** | ` ```flashcards `, same registry; the card turns with the motion tokens (transform and opacity; reduced motion → crossfade); "known / to review" posted as a result | P1 | 15 | — |
+| CP-11 | Quiz / QCM with answers recorded and a score | Study mode quizzes [O9]; quizzes [G7], "quiz" from a Canvas document [G1] | **Done** (15.2, 2026-11-29; scenario C): registry entry `quiz` (`conversations/blocks/study.ts`: hand-written validator, ≤ 20 questions, 2–6 choices, one or several right answers, bounded texts), view `ui/blocks/quiz-view.tsx` (native radios and checkboxes, "Valider", verdicts and explanations, `aria-live` score), result posted through the chat's post turn with a `state` that shows the same answers again after a reload (`blocks/result.ts`, `ui/blocks/block-results.tsx`); u:study-blocks; i:chat scenario C; e:study-blocks, csp | ` ```quiz ` JSON checked by a hand-written validator; lazy component; the answers and the score are posted as a "post" turn (the existing `TurnKind` of `conversations/server/chat-service.ts`, as artifact edits are), with a compact result the next model reads (CP-02). No new table (RLS of `messages`) · no server cost | P0 | 15 | — |
+| CP-12 | Flashcards | Flashcards [O9b]; flashcards [G7b] | **Done** (15.2, 2026-11-29): registry entry `flashcards` (≤ 40 cards), view `ui/blocks/flashcards-view.tsx` (a card that turns over: `.motion-flip`, faces swapped at once with reduced motion; "Je savais" / "À revoir"; the summary announced and posted; the cards to review again); e:study-blocks | ` ```flashcards `, same registry; the card turns with the motion tokens (transform and opacity; reduced motion → crossfade); "known / to review" posted as a result | P1 | 15 | — |
 | CP-13 | Forms in the chat (collect information, then the AI continues) | "Small interactive tools" [A1]; dynamic view [G9] | **Missing** in the chat; app forms exist (`agents/definitions.ts`, the app run form) | ` ```form ` reusing the app form's field kinds; the filled form is posted as the person's message (Hide masks it like any message) | P1 | 15 | — |
 | CP-14 | Calculators and simulators | Compound-interest curve and clickable tables in answers [A2]; dynamic view [G9] | **Missing** (CHAT-21) | ` ```calculator `: inputs and formulas computed live by our own small arithmetic parser (no `eval`, bounded length and depth); richer simulators as HTML artifacts (CP-20). No library · no server cost | P2 | 15 | — |
 | CP-15 | Timelines and comparators | Infographics and web pages from a document [G1]; visuals in answers [A2] | **Partial**: Markdown tables only | ` ```timeline ` and ` ```compare ` native components (dates; criteria with the best value marked); Mermaid's timeline as an alternative | P2 | 15 | — |
@@ -284,6 +284,28 @@ FEATURE_MATRIX, ARCHITECTURE §A3 (artifact engine row), SECURITY.md (new data f
 ### Mission 15 — Interactive response engine
 
 **15.1 — Diagrams, formulas and code highlighting, on demand** · CP-09, CP-07, CP-06 · P0 / P1
+- *State*: **done 2026-11-29**. Registry entries `mermaid` (`blocks/diagram.ts`) and `math` (`blocks/math.ts`), both
+  drawn once closed (`fenceClosed` now also closes a `$$` block); lazy views with a shimmer that reserves the block's
+  height (`lazyBlock(…, { placeholder })`, `BlockPlaceholder`); `ui/blocks/idle.ts` (`whenIdle`, a small memo).
+  **Diagrams**: Mermaid 11.17.2 (`ui/blocks/mermaid.ts`): imported on the first diagram, one at a time, `securityLevel:
+  "strict"`, `secure` locking the security level, theme, styles, fonts, layout and limits; theme `base` with the
+  colours of `--card`, `--foreground`, `--border`, `--muted*`, `--accent`, `--chart-1..3` read through a canvas (any
+  CSS colour → hex), redrawn on a change of `data-scheme` / `data-theme` / `data-ambient` / `data-glass-tone`
+  (the previous drawing stays until the new one is ready); drawn after the answer's end, in idle time; SVG kept per
+  (text, colours); Mermaid's own name replaced by ours ("Diagramme (Logigramme) : …"); a diagram Mermaid refuses
+  stays code and Mermaid leaves nothing in the page. **Formulas**: remark-math 6.0.0 and KaTeX 0.16.47 in one lazy
+  chunk loaded when an answer holds `$$`, `\(` or `\[`; `normaliseMath` gives remark-math one form outside code
+  (`singleDollarTextMath: false`); KaTeX `trust: false`, `throwOnError: false`, `maxSize`, `maxExpand`,
+  `htmlAndMathml`, memoised by text. **Code**: highlight.js 11.12.0 (core + 25 languages) on closed blocks that name
+  their language, after the answer's end, in idle time. Rules: `DIAGRAM_RULES` in the cached system prompt (+3 lines,
+  522 characters ≈ +150 tokens). Exports: a diagram as its source, a formula as its LaTeX in code (`mathAsCode`).
+  Simulated provider: `[[diagram]]`, `[[diagrams]]` (sequence, mind map, org chart, Gantt), `[[diagram-invalid]]`,
+  `[[math]]`, `[[code]]`. **Bundle** (KB = 1,024 B, gzip 6): chat first load 468.6 → 470.2 KB (+1.6), shared chunk
+  227.6 KB unchanged; on demand: Mermaid's core 157 KB + each diagram type's chunk, KaTeX 78 KB + 4 KB CSS (fonts
+  as needed), highlight.js 37 KB. remark-gfm stays in `markdown.tsx` only: imported from the maths chunk too, it was
+  split out of the Markdown chunk (+19 KB raw, measured). Tests: u:answer-render (13), blocks; e:answer-blocks (6),
+  csp (+1: every block on screen, nothing refused). Not done: PNG download, "Ouvrir à droite" (CP-09); timings to
+  re-measure on a quiet machine.
 - *Extends*: the registry of 14.1 with ` ```mermaid ` (Mermaid, `securityLevel: "strict"`, `startOnLoad: false`,
   diagram text size capped, configuration directives limited to the theme, colours from the theme tokens and drawn
   again when the theme changes, "Voir le code", zoom, SVG / PNG download, "Ouvrir à droite"); a Markdown variant with
@@ -302,6 +324,27 @@ FEATURE_MATRIX, ARCHITECTURE §A3 (artifact engine row), SECURITY.md (new data f
   allows their inline styles, fonts load from our own site.
 
 **15.2 — Quiz and flashcards with recorded answers (scenario C)** · CP-11, CP-12 · P0 / P1
+- *State*: **done 2026-11-29**. `conversations/blocks/study.ts` (pure: `readQuiz`, `readFlashcards` with bounds — text
+  ≤ 30,000 characters, ≤ 20 questions of 2–6 distinct choices, `answer` an index or a list, never every choice; ≤ 40
+  cards —, a key from the block's `id` or its text, a fingerprint, scoring, `quizState` / `flashcardsState` and their
+  readers, export as Markdown). The result block (14.2) takes an optional `state` line (`f=<fingerprint>;a=1,0+2`,
+  letters, digits and separators only, ≤ 400): what the block needs to show the same answers again; never given to a
+  model (`resultForModel`), refused by the request schema if it is anything else, dropped when unreadable. Views
+  (lazy, a shimmer at their height meanwhile): `ui/blocks/quiz-view.tsx` and `ui/blocks/flashcards-view.tsx`
+  (3 KB gzip each). `ui/blocks/block-results.tsx`: the chat provides `BlockResultsContext` (the viewer's latest result
+  per block — the same map while results do not change, so answers do not draw other messages again — and
+  `post`, the chat's silent post turn shared with artifact edits: `postSilently` in `chat-view.tsx`); a posted result
+  shows as the person's line and a card (`ResultCard`). No new table: a result is a message (RLS, Hide, group starting
+  point). Posting counts against the chat's rate limit (the chat route). A network failure now takes a silent post back
+  (it used to stay on screen as if saved). `STUDY_RULES` in the cached system prompt (576 characters ≈ +165 tokens).
+  Simulated provider: `[[quiz]]` (a QCM from the attached files' text, one question with several answers),
+  `[[flashcards]]`, and "Results received" in its answers. Motion: `.motion-flip` (new, docs/MOTION.md, shown on
+  `/platform/motion`). **Bundle**: chat first load 470.2 → 472.6 KB gzip (+2.4), shared chunk 227.6 KB unchanged.
+  Tests: u:study-blocks (11), chat (state); i:chat scenario C (3: masked like a typed message — client name and IBAN —,
+  state kept for the page and never sent, Claude reads the score once; a group newcomer from their arrival, their own
+  result; the state's format); e:study-blocks (4: QCM from a PDF answered with the keyboard only, score announced and
+  posted, reload, another model reads the score; flashcards by keyboard, summary kept; phone width with reduced motion),
+  csp (+1). Not done: a correction by the AI on request (the person asks in the chat, as for any question).
 - *Extends*: the registry (` ```quiz `, ` ```flashcards `, hand-written validators with bounds: questions,
   choices, lengths); the "post" turn of `chat-service.ts` (answers and score, no model call unless the person asks
   for a correction); `context.ts` (14.2: the next model reads the score); rules in `buildSystemPrompt`; flip and

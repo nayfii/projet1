@@ -661,7 +661,9 @@
       "tabC": "Settings",
       "collapse": "Show details",
       "collapseHide": "Hide details",
-      "collapseBody": "Its height follows its content, then it stays still. Closed, it is out of the keyboard's and screen readers' way."
+      "collapseBody": "Its height follows its content, then it stays still. Closed, it is out of the keyboard's and screen readers' way.",
+      "flipFront": "Front: click to turn the card over",
+      "flipBack": "Back: the card turns in place"
     },
     "loading": {
       "title": "Loading",
@@ -959,7 +961,94 @@
     "olderNotLoaded": "{count, plural, one {The first message of this conversation is not shown here.} other {The first # messages of this conversation are not shown here.}}",
     "renameNotSaved": "The new name was not saved: the previous one is back.",
     "changeNotSaved": "The change was not saved.",
-    "fallbackNote": "{from} was unavailable: answered by {to}."
+    "fallbackNote": "{from} was unavailable: answered by {to}.",
+    "blocks": {
+      "close": "Close",
+      "diagram": {
+        "label": "Diagram ({kind})",
+        "labelTitled": "Diagram ({kind}): {title}",
+        "drawing": "Preparing the diagram…",
+        "showCode": "View code",
+        "showDiagram": "View diagram",
+        "enlarge": "Enlarge",
+        "download": "Download (SVG)",
+        "kind": {
+          "flowchart": "Flowchart",
+          "sequence": "Sequence diagram",
+          "mindmap": "Mind map",
+          "gantt": "Gantt chart",
+          "timeline": "Timeline",
+          "class": "Class diagram",
+          "state": "State diagram",
+          "er": "Data model",
+          "journey": "Journey",
+          "pie": "Pie chart",
+          "quadrant": "Matrix",
+          "git": "Git history",
+          "chart": "Chart",
+          "other": "Diagram"
+        }
+      },
+      "formula": {
+        "drawing": "Preparing the formula…"
+      },
+      "quiz": {
+        "label": "Quiz",
+        "question": "Question {number} of {total}",
+        "several": "Several answers possible",
+        "check": "Check my answers",
+        "answerAll": "Answer every question to check.",
+        "score": "Score: {score} out of {total}",
+        "saved": "Answers saved in the conversation",
+        "saving": "Saving…",
+        "notSaved": "Your answers could not be saved. Try again.",
+        "retry": "Start again",
+        "correct": "Correct",
+        "incorrect": "Incorrect",
+        "expected": "Expected answer: {answer}",
+        "selfStudy": "For practice: the correct answers are in the page, this is not an exam.",
+        "posted": "My answers to the quiz “{title}”",
+        "summary": "{score} / {total}",
+        "detail": "{number}. {question} — my answer: {answer} ({verdict})",
+        "verdictRight": "right",
+        "verdictWrong": "wrong; expected: {expected}",
+        "none": "none",
+        "readOnly": "You can read this quiz; only participants who can write can save their answers.",
+        "saveAgain": "Try again"
+      },
+      "flashcards": {
+        "label": "Flashcards",
+        "card": "Card {number} of {total}",
+        "front": "Front",
+        "back": "Back",
+        "flip": "Turn the card over",
+        "flipHint": "Space or Enter to turn over",
+        "known": "I knew it",
+        "review": "To review",
+        "done": "Done: {known} known, {review} to review",
+        "again": "Go through the cards again",
+        "againReview": "Review the cards to review",
+        "saved": "Result saved in the conversation",
+        "saving": "Saving…",
+        "notSaved": "The result could not be saved. Try again.",
+        "posted": "My review “{title}”",
+        "summary": "{known} / {total} known",
+        "detail": "{number}. {front} — {verdict}",
+        "verdictKnown": "known",
+        "verdictReview": "to review",
+        "saveAgain": "Try again"
+      },
+      "result": {
+        "label": "Result",
+        "details": "Details",
+        "kind": {
+          "quiz": "Quiz",
+          "flashcards": "Flashcards",
+          "other": "Result"
+        }
+      },
+      "preparing": "Preparing…"
+    }
   },
   "quota": {
     "warningUser": "You have used {percent}% of your AI credits this month.",

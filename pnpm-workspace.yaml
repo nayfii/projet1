@@ -1,3 +1,6 @@
 ignoredBuiltDependencies:
   - sharp
   - unrs-resolver
+# Mermaid's sanitiser: the newest release at least two weeks old (docs/DEPENDENCIES_AND_BLOCKERS.md "Libraries").
+overrides:
+  dompurify: 3.4.18
