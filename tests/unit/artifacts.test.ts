@@ -33,6 +33,15 @@ describe("artifacts (provider-independent blocks)", () => {
     expect(hasOpenArtifact(invoice(1))).toBe(false);
   });
 
+  it("an artifact shown as an example inside another code block is code, as the page shows it (one scanner, 14.2)", () => {
+    const example = ["Le format :", "", "`````markdown", "````artifact-document", "id: exemple", "", "# Exemple", "````", "`````", "", invoice(900)].join("\n");
+    expect(artifactsIn(example).map((a) => a.key)).toEqual(["facture-martin"]);
+    expect(textBeforeArtifacts(example)).toContain("`````markdown");
+    // Windows line ends are read like the others.
+    expect(artifactsIn(invoice(5).replace(/\n/g, "\r\n"))[0]).toMatchObject({ key: "facture-martin", body: expect.stringContaining("Total : 5 €") });
+    expect(artifactsIn(invoice(5).replace(/\n/g, "\r\n"))[0].body).not.toContain("\r");
+  });
+
   it("works without an id or title (from the first heading) and with three backticks", () => {
     const [a] = artifactsIn("```artifact-sheet\n# Budget été\n| A | B |\n|---|---|\n| 1 | 2 |\n```");
     expect(a.title).toBe("Budget été");

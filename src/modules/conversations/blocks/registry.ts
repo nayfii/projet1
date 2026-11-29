@@ -1,12 +1,14 @@
 import { ARTIFACT_KINDS, readArtifact, type ArtifactKind } from "@/modules/artifacts/parse";
 import { parseChartSpec, type ChartSpec } from "../chart-spec";
+import { readResult, resultForModel, RESULT_LANGUAGE, type BlockResult } from "./result";
 
 /**
- * Answer blocks (docs/CHAT_PARITY.md CP-01): the fenced blocks a model writes in an answer that Cendr shows as
- * something other than code — a chart, an artifact card, a ready-to-send card, a Motion Design composition, a
- * Video Editor plan. ONE registry, read by the chat's Markdown (`ui/blocks/answer-block.tsx`), the exports
- * (`exports/blocks.ts`) and the message parts (`conversations/parts.ts`). A new kind of block is one entry here
- * (its fence languages, its validator, its export form) and one view in `ui/blocks/answer-block.tsx`.
+ * Answer blocks (docs/CHAT_PARITY.md CP-01): the fenced blocks of a message that Cendr reads as something other
+ * than code — a chart, an artifact card, a ready-to-send card, a Motion Design composition, a Video Editor plan,
+ * and a block's result posted by a person (`result.ts`, 14.2). ONE registry, read by the chat's Markdown
+ * (`ui/blocks/answer-block.tsx`), the exports (`exports/blocks.ts`) and the message parts (`conversations/parts.ts`).
+ * A new kind of block is one entry here (its fence languages, its validator, its export form) and one view in
+ * `ui/blocks/answer-block.tsx`.
  *
  * Pure: no React, no zod. It runs in the chat's first load for every answer and on our server. Each entry's
  * reader is the block's validator, hand-written with bounds (like `chart-spec.ts`); when it says no, the block
@@ -25,6 +27,8 @@ export type BlockData = {
   hyperframes: { text: string };
   /** A JSON object; the full plan is checked by its view (zod, loaded on demand). */
   editplan: { text: string };
+  /** What a person did with an interactive block (a quiz's score…), posted as their message. */
+  result: BlockResult;
 };
 export type BlockId = keyof BlockData;
 export type AnswerBlock = { [K in BlockId]: { id: K; lang: string; data: BlockData[K] } }[BlockId];
@@ -97,6 +101,13 @@ const ENTRIES: { [K in BlockId]: Entry<K> } = {
     whileWriting: "code",
     exported: asCode,
   },
+  result: {
+    languages: [RESULT_LANGUAGE],
+    read: (text) => readResult(text),
+    whileWriting: "code",
+    // Not expected in an answer (a person posts it); exported as what a model reads of it.
+    exported: (result) => ({ as: "code", text: resultForModel(result) }),
+  },
 };
 
 const BY_LANGUAGE = new Map<string, BlockId>(
@@ -127,20 +138,6 @@ export function exportForm(block: AnswerBlock): ExportForm {
 
 /** Languages whose block exports as a table (a quick look for "is there a table to export?"). */
 export const TABLE_LANGUAGES = ["chart"] as const;
-
-/**
- * Whether the fenced block found at [start, end) of `source` (a Markdown parser's positions) has its closing
- * fence. A block still being written runs to the end of the text without one. Indentation and blockquote marks
- * before the fences are ignored.
- */
-export function fenceClosed(source: string, start: number, end: number): boolean {
-  const lines = source.slice(start, end).replace(/\s+$/, "").split("\n");
-  if (lines.length < 2) return false;
-  const bare = (line: string) => line.replace(/^(?:[ \t]*>)*[ \t]*/, "");
-  const open = /^(`{3,}|~{3,})/.exec(bare(lines[0]))?.[1];
-  const close = /^(`{3,}|~{3,})\s*$/.exec(bare(lines[lines.length - 1]))?.[1];
-  return Boolean(open && close && close[0] === open[0] && close.length >= open.length);
-}
 
 function isJsonObject(text: string): boolean {
   if (!/^\s*\{/.test(text)) return false;

@@ -1,7 +1,8 @@
 import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
-import { exportForm, fenceClosed, readBlock, TABLE_LANGUAGES } from "@/modules/conversations/blocks/registry";
+import { fenceClosed } from "@/modules/conversations/blocks/fences";
+import { exportForm, readBlock, TABLE_LANGUAGES } from "@/modules/conversations/blocks/registry";
 
 /**
  * An AI answer (Markdown) as simple blocks, the common ground of the Word, PDF, CSV and Excel exports.

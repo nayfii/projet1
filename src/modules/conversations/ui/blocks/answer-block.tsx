@@ -20,7 +20,14 @@ const VIEWS: { [K in BlockId]: React.ComponentType<BlockViewProps<BlockData[K]>>
   hyperframes: FoldedView,
   // The Video Editor's plan: its full check needs zod, which is not part of the chat's first load.
   editplan: lazyBlock(() => import("@/modules/render/ui/edit-plan-block")),
+  // A block's result is posted by a person (their messages are not drawn as Markdown); one written in an answer
+  // stays code. Its own card comes with the blocks that post results (CHAT_PARITY 15.2).
+  result: ResultView,
 };
+
+function ResultView({ children }: BlockViewProps<BlockData["result"]>) {
+  return <CodeBlock>{children}</CodeBlock>;
+}
 
 function ChartView({ data }: BlockViewProps<BlockData["chart"]>) {
   return <Chart spec={data} />;

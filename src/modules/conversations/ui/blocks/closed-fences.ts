@@ -1,4 +1,4 @@
-import { fenceClosed } from "../../blocks/registry";
+import { fenceClosed } from "../../blocks/fences";
 
 type HastNode = {
   type: string;

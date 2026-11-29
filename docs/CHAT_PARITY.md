@@ -30,7 +30,7 @@ interface is reused (CLAUDE.md §13).
 
 ## Summary
 
-48 capabilities compared: **12 Done** (2 of them blocked by keys or credit), **12 Partial**, **24 Missing** (after step 14.1, 2026-11-29; 11 / 13 / 24 when written).
+48 capabilities compared: **13 Done** (2 of them blocked by keys or credit), **11 Partial**, **24 Missing** (after steps 14.1–14.2, 2026-11-29; 11 / 13 / 24 when written).
 Already at parity: answers in Markdown with tables and code, documents in the right panel with versions and
 downloads, ready-to-send cards, image analysis, file text analysis, dictation, downloads in PDF / Word / Excel / CSV,
 creating a reusable tool from a conversation, custom assistants and project spaces; image creation and web search are
@@ -49,7 +49,7 @@ Sources are numbered `[O…]` OpenAI (ChatGPT), `[A…]` Anthropic (Claude), `[G
 | # | Capability | Reference (source) | State in Cendr (proof) | How Cendr does it natively, provider-independent | P | M | Dependency / blocker |
 |---|---|---|---|---|---|---|---|
 | CP-01 | Answer blocks drawn by kind (chart, card, diagram, quiz…), heavy ones loaded on demand, with a text fallback | Writing and code blocks [O2]; visuals inside answers [A2] | **Done** (14.1, 2026-11-29): one registry `conversations/blocks/registry.ts` (fence language → hand-written validator, rule while the block is written, export form) read by `conversations/ui/markdown.tsx` (views in `conversations/ui/blocks/answer-block.tsx`; closing fence marked by `ui/blocks/closed-fences.ts`) and `exports/blocks.ts`; lazy views through `ui/blocks/lazy-block.tsx` (the code meanwhile and on failure); `tests/unit/blocks.test.ts` | One registry: block language → hand-written validator (like `conversations/chart-spec.ts`, so zod stays out of the first load), lazy component, text fallback, export fallback; used by `markdown.tsx` and `exports/blocks.ts`. No library · no server cost | P0 | 14 | — |
-| CP-02 | Switching model keeps what was created (artifacts, results, files) | Cendr's own promise (CLAUDE.md §4.1 "Continue with Claude"; MASTER_PLAN scenario A) | **Partial** (MOD-21): one context builder `conversations/context.ts`; artifacts travel as text inside messages; no typed parts for results | Typed message parts (text, artifact, block and its result, web sources, attachments) derived by one pure function from the stored text, read by `context.ts`, `artifacts/parse.ts` and the exports; results (a quiz score, a computation) reach the next model, whoever it is, as compact text. No new table · no server cost | P0 | 14 | — |
+| CP-02 | Switching model keeps what was created (artifacts, results, files) | Cendr's own promise (CLAUDE.md §4.1 "Continue with Claude"; MASTER_PLAN scenario A) | **Done** (14.2, 2026-11-29): typed parts `MessagePart` (`conversations/types.ts`) derived by `partsOf` (`conversations/parts.ts`) with the artifact parser's own fence scanner (`conversations/blocks/fences.ts`, now used by `artifacts/parse.ts`); block results (`conversations/blocks/result.ts`) posted through the chat's post turn (`result` field) and read by `context.ts` as one compact text; `tests/integration/chat.test.ts` scenario A (ChatGPT → Gemini → Claude). The blocks that post results come with 15.2 | Typed message parts (text, artifact, block and its result, web sources, attachments) derived by one pure function from the stored text, read by `context.ts`, `artifacts/parse.ts` and the exports; results (a quiz score, a computation) reach the next model, whoever it is, as compact text. No new table · no server cost | P0 | 14 | — |
 | CP-03 | Chat page split into parts (composer, timeline, header, workspace) | — (maintainability: ARCHITECTURE R10) | **Partial**: `conversations/ui/chat-view.tsx` is 2,274 lines | Split without changing behaviour, under the existing e2e suite, before adding the panel, voice and research controls | P1 | 14 | — |
 | CP-04 | Very long conversations: load older messages; live text after a reload | — | **Partial**: the page shows the newest 1,000 messages (Mission 07); CHAT-12 (the answer appears when done) | "Load older" by key; replay of a streaming answer from stored progress | P3 | 14 | coordinate with Mission 28 pass 2 (the page sending ~100 messages) |
 
@@ -209,6 +209,18 @@ FEATURE_MATRIX, ARCHITECTURE §A3 (artifact engine row), SECURITY.md (new data f
 - *Security*: components get parsed data only; raw HTML still off.
 
 **14.2 — Typed message parts; results survive a model switch** · CP-02 · P0
+- *State*: **done 2026-11-29**. `MessagePart` (text, artifact with its download index, other block, result, attachment,
+  web page; each with the exact `raw` text it came from) in `conversations/types.ts`; `partsOf` and `textForModel` in
+  `conversations/parts.ts`; one fence scanner `conversations/blocks/fences.ts` used by `partsOf` and by
+  `artifacts/parse.ts` (`artifactsIn`, `hasOpenArtifact`, `textBeforeArtifacts`: an artifact shown as an example
+  inside another code block is now code, as the page shows it); the ```` ```result ```` block
+  (`conversations/blocks/result.ts`: `of`, `key`, `title`, `summary`, details; bounded) registered in the block
+  registry; the chat request takes `result` with `silent` only, our server writes the block after the person's line
+  (`prepareChatTurn`), then Hide masks and stores it like any message; `context.ts` gives a person's results to the next
+  model as `[Result posted by the person in the workspace — quiz "…" (id …): 7 / 10]` plus its details (≤ 4,000
+  characters), artifacts in full. No new table, no added server read (a regular expression first: most messages hold no
+  result). Chat first load 464.5 KB gzip (+0.5). The timeline shows a posted result as the person's text until the
+  blocks that post results get their card (15.2).
 - *Extends*: `conversations/types.ts` (parts), one pure `partsOf(content)` reusing `artifacts/parse.ts`;
   `conversations/context.ts` (a block's result becomes a compact text for the next model);
   `conversations/server/chat-service.ts` (the "post" turn carries a structured result block).

@@ -5,7 +5,8 @@ import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { describe, expect, it } from "vitest";
 import fr from "../../messages/fr.json";
-import { exportForm, fenceClosed, isBlockLanguage, readBlock } from "@/modules/conversations/blocks/registry";
+import { fenceClosed, fencesIn } from "@/modules/conversations/blocks/fences";
+import { exportForm, isBlockLanguage, readBlock } from "@/modules/conversations/blocks/registry";
 import { Markdown } from "@/modules/conversations/ui/markdown";
 import { markdownToBlocks } from "@/modules/exports/blocks";
 
@@ -31,7 +32,7 @@ function fences(markdown: string) {
 
 describe("answer blocks: one registry", () => {
   it("knows the languages drawn today, and only those", () => {
-    for (const lang of ["chart", "hyperframes", "editplan", "artifact-document", "artifact-sheet", "artifact-slides", "artifact-code", "copy-email", "copy-message", "copy-linkedin", "copy-prompt", "copy-text"]) {
+    for (const lang of ["chart", "hyperframes", "editplan", "artifact-document", "artifact-sheet", "artifact-slides", "artifact-code", "copy-email", "copy-message", "copy-linkedin", "copy-prompt", "copy-text", "result"]) {
       expect(isBlockLanguage(lang)).toBe(true);
     }
     for (const lang of ["", "js", "python", "html", "mermaid", "charts", "artifact-pdf", "copy-sms", "artifact-", null, undefined]) expect(isBlockLanguage(lang)).toBe(false);
@@ -91,6 +92,28 @@ describe("answer blocks: one registry", () => {
     expect(exportForm(readBlock("artifact-code", "id: x\nlang: py\n\nprint(1)")!)).toEqual({ as: "code", text: "print(1)" });
     expect(exportForm(readBlock("copy-email", "Objet : A")!)).toEqual({ as: "code", text: "Objet : A" });
     expect(exportForm(readBlock("editplan", "{}")!)).toEqual({ as: "code", text: "{}" });
+  });
+});
+
+describe("one scanner for the fences of a message (artifacts and message parts, 14.2)", () => {
+  it("finds each block with its language, info, inside and place; the inside of a block is never another block", () => {
+    const text = `Intro\n${fence("chart", CHART)}\n\n\`\`\`\`markdown\n${fence("chart", "{}")}\n\`\`\`\`\nFin`;
+    const found = fencesIn(text);
+    expect(found.map((f) => [f.lang, f.closed])).toEqual([
+      ["chart", true],
+      ["markdown", true],
+    ]);
+    expect(text.slice(found[0].start, found[0].end)).toBe(fence("chart", CHART));
+    expect(found[0].inner).toBe(CHART);
+    expect(fencesIn("````artifact-document title=\"Plan\"\nx\n````")[0]).toMatchObject({ lang: "artifact-document", info: ' title="Plan"', inner: "x" });
+  });
+
+  it("stops at a block still being written: the rest of the text is inside it", () => {
+    expect(fencesIn("a\n```chart\n{\n").map((f) => [f.lang, f.closed, f.inner])).toEqual([["chart", false, "{"]]);
+    // "```chart" does not close a block: only a bare fence does, so the chart is part of the code.
+    expect(fencesIn("```py\nprint(1)\n```chart\n{}\n```").map((f) => [f.lang, f.inner])).toEqual([["py", "print(1)\n```chart\n{}"]]);
+    // Inline code is not a block (a backtick fence's info string holds no backtick).
+    expect(fencesIn("```a``` b")).toEqual([]);
   });
 });
 
