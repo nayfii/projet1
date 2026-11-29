@@ -13,6 +13,7 @@ import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { AUTO_CATEGORIES, type AutoCategory, type HideSettings } from "../categories";
 import { addSensitiveTermAction, removeSensitiveTermAction, saveHideSettingsAction } from "../server/actions";
+import { useActionTransition } from "@/lib/action-client";
 
 type Term = { id: string; term: string; category: "client" | "project" | "file" | "term" };
 const TERM_CATEGORIES = ["client", "project", "file", "term"] as const;
@@ -24,7 +25,7 @@ export function HideSettingsForm({ initial, terms }: { initial: HideSettings; te
   const initialAuto = initial.defaultModes.includes("automatic");
   const [auto, setAuto] = React.useState(initialAuto);
   const [categories, setCategories] = React.useState<Set<AutoCategory>>(new Set(initial.autoCategories));
-  const [saving, startSaving] = React.useTransition();
+  const [saving, startSaving] = useActionTransition();
   const dirty =
     auto !== initialAuto ||
     categories.size !== initial.autoCategories.length ||
@@ -100,7 +101,7 @@ function TermsManager({ terms }: { terms: Term[] }) {
   const t = useTranslations("hideAdmin");
   const tErrors = useTranslations("errors");
   const [category, setCategory] = React.useState<Term["category"]>("project");
-  const [busy, startBusy] = React.useTransition();
+  const [busy, startBusy] = useActionTransition();
   const formRef = React.useRef<HTMLFormElement>(null);
 
   return (

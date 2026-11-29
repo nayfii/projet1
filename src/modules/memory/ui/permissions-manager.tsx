@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Field, Spinner } from "@/components/ui/form";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { deleteCategoryAction, saveCategoryAction, setSpaceGrantsAction } from "../server/permissions";
+import { useActionTransition } from "@/lib/action-client";
 
 type Category = { id: string; name: string; description: string | null; systemKey: "everyone" | "management" | null; members: string[] };
 type Space = { id: string; kind: MemoryKind; clientName: string | null; read: string[]; write: string[] };
@@ -24,7 +25,7 @@ export function PermissionsManager({ categories, spaces, members }: { categories
   const tErrors = useTranslations("errors");
   const [editingCategory, setEditingCategory] = React.useState<Category | "new" | null>(null);
   const [editingSpace, setEditingSpace] = React.useState<Space | null>(null);
-  const [busy, startBusy] = React.useTransition();
+  const [busy, startBusy] = useActionTransition();
 
   const categoryName = (c: Category) => (c.systemKey ? t(`system.${c.systemKey}`) : c.name);
   // Groups in the same order as the list above (automatic groups first).
@@ -131,7 +132,7 @@ function CategoryDialog({ category, members, onClose }: { category: Category | "
   const t = useTranslations("permissions");
   const tErrors = useTranslations("errors");
   const tCommon = useTranslations("common");
-  const [saving, startSaving] = React.useTransition();
+  const [saving, startSaving] = useActionTransition();
   const existing = category && category !== "new" ? category : null;
 
   return (
@@ -212,7 +213,7 @@ function GrantsDialog({
   const tCommon = useTranslations("common");
   const [read, setRead] = React.useState<Set<string>>(new Set());
   const [write, setWrite] = React.useState<Set<string>>(new Set());
-  const [saving, startSaving] = React.useTransition();
+  const [saving, startSaving] = useActionTransition();
   const [loadedFor, setLoadedFor] = React.useState<string | null>(null);
   if (space && loadedFor !== space.id) {
     setLoadedFor(space.id);

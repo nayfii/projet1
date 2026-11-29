@@ -12,6 +12,7 @@ import type { PickerModel } from "@/modules/conversations/ui/model-picker";
 import { toolSchema, type ToolInput, type Visibility } from "../definitions";
 import { draftToolAction, saveToolAction } from "../server/actions";
 import { ToolEditor } from "./tool-editor";
+import { useActionTransition } from "@/lib/action-client";
 
 export type ToolEditorContext = { models: PickerModel[]; autoEnabled: boolean; hasTeam: boolean; canApprove: boolean };
 
@@ -36,7 +37,7 @@ export function TurnIntoToolDialog({
   const router = useRouter();
   const [draft, setDraft] = React.useState<{ tool: ToolInput; aiGenerated: boolean; specific: boolean } | null>(null);
   const [visibility, setVisibility] = React.useState<Visibility>("private");
-  const [saving, startSaving] = React.useTransition();
+  const [saving, startSaving] = useActionTransition();
 
   // A fresh draft each time the dialog opens (the state is reset when it closes).
   React.useEffect(() => {

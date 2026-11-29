@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState, useTransition } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 import { toast } from "sonner";
@@ -18,6 +18,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { CopyLinkButton } from "@/modules/organizations/ui/invite-form";
 import { createCompanyForCustomerAction, updateCompanyForPlatformAction } from "../server/actions";
 import { grantCreditsAction } from "@/modules/usage/server/actions";
+import { useActionTransition, useFormAction } from "@/lib/action-client";
 
 type Company = {
   id: string;
@@ -54,7 +55,7 @@ export function CompaniesManager({
   const format = useFormatter();
   const [creating, setCreating] = useState(startWithNew && plans.length > 0);
   const [granting, setGranting] = useState<Company | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useActionTransition();
   const [query, setQuery] = useState("");
   // A long list shows its first rows; the search looks through every company.
   const [limit, setLimit] = useState(PAGE_SIZE);
@@ -229,7 +230,7 @@ export function CompaniesManager({
 function CreateCompanyForm({ plans }: { plans: { id: string; name: string }[] }) {
   const t = useTranslations("platform");
   const tErrors = useTranslations("errors");
-  const [state, action] = useActionState(createCompanyForCustomerAction, null);
+  const [state, action] = useFormAction(createCompanyForCustomerAction, null);
 
   if (state?.ok && state.data) {
     return (
@@ -272,7 +273,7 @@ function CreateCompanyForm({ plans }: { plans: { id: string; name: string }[] })
 function GrantCreditsForm({ companyId, onDone }: { companyId: string; onDone: () => void }) {
   const t = useTranslations("platform");
   const tErrors = useTranslations("errors");
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useActionTransition();
   return (
     <form
       className="space-y-4"

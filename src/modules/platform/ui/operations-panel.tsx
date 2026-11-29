@@ -54,7 +54,8 @@ export async function OperationsPanel({ ops }: { ops: OperationsHealth | null })
   return (
     <section className="mt-8" data-testid="operations">
       <h2 className="mb-3 text-sm font-medium">{t("title")}</h2>
-      <div className="grid gap-3 md:grid-cols-2">
+      {/* *:min-w-0: on a phone the cards keep the screen's width; the latency table scrolls inside its card. */}
+      <div className="grid gap-3 *:min-w-0 md:grid-cols-2">
         <Card className="p-5" data-testid="ops-clock">
           <div className="flex items-start justify-between gap-2">
             <h3 className="flex items-center gap-2 font-medium">

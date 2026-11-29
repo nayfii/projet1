@@ -16,6 +16,7 @@ import { CATEGORY_ICON, CategoryGlyph, EmptyNote, PageHeader, useCategoryName, u
 import { useShell } from "./shell";
 import { useIndex } from "./selectors";
 import { useStudio, useStudioActions } from "./store";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 
 /** Pseudo-categories of the library. */
 export const UNCATEGORIZED = "none";
@@ -135,6 +136,7 @@ function CategoryCard({ category, docs, onEdit }: { category: Category | null; d
   const dates = useDates();
   const name = useCategoryName();
   const actions = useStudioActions();
+  const [confirm, confirmDialog] = useConfirm();
   const last = docs.reduce<string | null>((max, d) => (!max || d.updated_at > max ? d.updated_at : max), null);
   const href = `/studio/knowledge/c/${category?.id ?? UNCATEGORIZED}`;
   return (
@@ -164,8 +166,8 @@ function CategoryCard({ category, docs, onEdit }: { category: Category | null; d
             <DropdownMenuSeparator />
             <DropdownMenuItem
               destructive
-              onSelect={() => {
-                if (window.confirm(t("deleteCategoryConfirm", { name: name(category), count: docs.length }))) void actions.deleteCategory(category.id);
+              onSelect={async () => {
+                if (await confirm({ title: t("deleteCategory"), body: t("deleteCategoryConfirm", { name: name(category), count: docs.length }), confirmLabel: t("deleteCategory"), destructive: true })) void actions.deleteCategory(category.id);
               }}
             >
               <Trash2Icon />
@@ -174,6 +176,7 @@ function CategoryCard({ category, docs, onEdit }: { category: Category | null; d
           </DropdownMenuContent>
         </DropdownMenu>
       ) : null}
+      {confirmDialog}
     </div>
   );
 }
@@ -433,7 +436,9 @@ export function DocumentMenu({ doc, onDeleted, onBeforeDuplicate }: { doc: Docum
   const actions = useStudioActions();
   const router = useRouter();
   const name = useCategoryName();
+  const [confirm, confirmDialog] = useConfirm();
   return (
+    <>
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="icon-sm" aria-label={t("documentMenu", { title: doc.title })} className="shrink-0 text-muted-foreground">
@@ -488,7 +493,7 @@ export function DocumentMenu({ doc, onDeleted, onBeforeDuplicate }: { doc: Docum
         <DropdownMenuItem
           destructive
           onSelect={async () => {
-            if (window.confirm(t("deleteConfirm", { title: doc.title })) && (await actions.deleteDocument(doc.id))) onDeleted?.();
+            if ((await confirm({ title: t("delete"), body: t("deleteConfirm", { title: doc.title }), confirmLabel: t("delete"), destructive: true })) && (await actions.deleteDocument(doc.id))) onDeleted?.();
           }}
         >
           <Trash2Icon />
@@ -496,5 +501,7 @@ export function DocumentMenu({ doc, onDeleted, onBeforeDuplicate }: { doc: Docum
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+    {confirmDialog}
+    </>
   );
 }

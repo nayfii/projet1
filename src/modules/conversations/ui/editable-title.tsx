@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { Spinner } from "@/components/ui/form";
 import { cn } from "@/lib/utils";
+import { runAction } from "@/lib/action-client";
 import { renameConversationAction } from "../server/actions";
 
 /**
@@ -51,11 +52,11 @@ export function EditableTitle({
     const previous = title;
     onRenamed(next);
     setSaving(true);
-    const result = await renameConversationAction({ conversationId, title: next });
+    const result = await runAction(() => renameConversationAction({ conversationId, title: next }), { description: t("renameNotSaved") });
     setSaving(false);
-    if (!result.ok) {
+    if (!result?.ok) {
       onRenamed(previous);
-      toast.error(tErrors(result.error));
+      if (result) toast.error(tErrors(result.error));
     }
   };
 

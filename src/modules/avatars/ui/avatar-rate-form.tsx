@@ -7,12 +7,13 @@ import { Button } from "@/components/ui/button";
 import { Field, Spinner } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { setAvatarRateAction } from "../server/admin-actions";
+import { useActionTransition } from "@/lib/action-client";
 
 /** Platform admin: what one personal avatar creation costs in credits, and its estimated provider cost. */
 export function AvatarRateForm({ credits, costUsd, model }: { credits: number; costUsd: number; model: string }) {
   const t = useTranslations("platformModels");
   const tErrors = useTranslations("errors");
-  const [saving, startSaving] = React.useTransition();
+  const [saving, startSaving] = useActionTransition();
   return (
     <section className="space-y-3 glass-standard rounded-xl border p-5" aria-labelledby="avatar-rate">
       <div>

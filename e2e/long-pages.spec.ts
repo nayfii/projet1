@@ -1,12 +1,12 @@
 import { execSync } from "node:child_process";
 import pg from "pg";
-import { test, expect, devices, type Browser, type BrowserContext, type Page } from "@playwright/test";
-import { signIn, skipAvatarStep } from "./helpers";
+import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import { followLinksHere, signInHere, skipAvatarStep } from "./helpers";
 
 /**
  * Heavy pages stay light (V1.1 phase 9): a long conversation opens on its latest messages and shows the
  * earlier ones on request; our console's companies list draws 50 rows at a time while its search looks
- * through all; the main pages fit a phone's width (no sideways scrolling).
+ * through all; the main pages fit a phone's width (no sideways scrolling), our console's included.
  */
 test.describe.configure({ mode: "serial" });
 const run = Date.now().toString(36);
@@ -28,12 +28,13 @@ const db = async <T,>(sql: string, params: unknown[] = []) => {
 
 test.beforeAll(async ({ browser }: { browser: Browser }) => {
   context = await browser.newContext({ locale: "fr-FR", viewport: { width: 1280, height: 860 } });
+  await followLinksHere(context);
   page = await context.newPage();
 });
 test.afterAll(async () => context.close());
 
 test("a long conversation opens on its latest messages; earlier ones come on request", async () => {
-  await signIn(page, email);
+  await signInHere(page, email, "/onboarding");
   await page.getByLabel("Votre nom").fill("Claire Martin");
   await page.getByLabel("Nom de l'entreprise").fill(`Longue ${run}`);
   await page.getByRole("button", { name: "Créer l'espace" }).click();
@@ -62,12 +63,18 @@ test("a long conversation opens on its latest messages; earlier ones come on req
   const answers = main.locator("article");
   await expect(main.getByText("Message numéro 118", { exact: true })).toBeVisible();
   await expect(answers).toHaveCount(20);
-  await expect(main.getByText("Premier message", { exact: true })).toHaveCount(0);
-  await main.getByRole("button", { name: "Afficher les messages précédents (80)" }).click();
-  await expect(answers).toHaveCount(50);
-  await main.getByRole("button", { name: "Afficher les messages précédents (20)" }).click();
-  await expect(answers).toHaveCount(60);
-  await expect(main.getByText("Premier message", { exact: true })).toBeVisible();
+  // The person's messages (the title in the header may still read "Premier message").
+  const firstQuestion = main.locator(".group\\/user").getByText("Premier message", { exact: true });
+  await expect(firstQuestion).toHaveCount(0);
+  // Clicked again if the first click came before the page was ready (a development server is slower).
+  const showEarlier = async (label: string, count: number) =>
+    expect(async () => {
+      await main.getByRole("button", { name: label }).click({ timeout: 2_000 });
+      await expect(answers).toHaveCount(count, { timeout: 1_000 });
+    }).toPass();
+  await showEarlier("Afficher les messages précédents (80)", 50);
+  await showEarlier("Afficher les messages précédents (20)", 60);
+  await expect(firstQuestion).toBeVisible();
   await expect(main.getByRole("button", { name: /Afficher les messages précédents/ })).toHaveCount(0);
   // A new message still shows at the bottom.
   await page.reload();
@@ -81,8 +88,10 @@ test("a long conversation opens on its latest messages; earlier ones come on req
 test("our console's companies list draws 50 rows at a time; the search looks through all", async ({ browser }) => {
   const [{ n }] = await db<{ n: string }>("select count(*)::text as n from public.companies");
   test.skip(Number(n) <= 50, "needs more than 50 companies in the local database");
-  const admin = await (await browser.newContext({ locale: "fr-FR" })).newPage();
-  await signIn(admin, "platform@demo.local");
+  const adminContext = await browser.newContext({ locale: "fr-FR" });
+  await followLinksHere(adminContext);
+  const admin = await adminContext.newPage();
+  await signInHere(admin, "platform@demo.local", "/platform/companies", { twoStep: true });
   await admin.goto("/platform/companies");
   const rows = admin.getByRole("row");
   await expect(rows).toHaveCount(51);
@@ -96,15 +105,29 @@ test("our console's companies list draws 50 rows at a time; the search looks thr
   await admin.context().close();
 });
 
-test("on a phone, the main pages fit the screen's width", async ({ browser }) => {
-  const phone = await browser.newContext({ ...devices["Pixel 7"], locale: "fr-FR" });
+test("on a phone, the main pages fit the screen's width (company administration and our console included)", async ({ browser }) => {
+  const fits = async (mobile: Page, paths: string[]) => {
+    for (const path of paths) {
+      await mobile.goto(path);
+      await expect(mobile.getByRole("main")).toBeVisible();
+      // Against the layout width (a phone browser may zoom out to fit wider content, widening innerWidth).
+      const overflow = await mobile.evaluate(() => document.documentElement.scrollWidth - Math.min(window.innerWidth, document.documentElement.clientWidth));
+      expect(overflow, path).toBeLessThanOrEqual(1);
+    }
+  };
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "fr-FR" });
+  await followLinksHere(phone);
   const mobile = await phone.newPage();
-  await signIn(mobile, email);
-  for (const path of ["/", "/chat", `/chat/${conversationId}`, "/memory", "/memory/import", "/apps", "/workflows", "/integrations", "/clients", "/profile", "/admin"]) {
-    await mobile.goto(path);
-    await expect(mobile.getByRole("main")).toBeVisible();
-    const overflow = await mobile.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-    expect(overflow, path).toBeLessThanOrEqual(1);
-  }
+  await signInHere(mobile, email, "/");
+  // The usage page has figures (the first test's answers): its tables scroll inside their cards.
+  await fits(mobile, ["/", "/chat", `/chat/${conversationId}`, "/memory", "/memory/import", "/apps", "/workflows", "/integrations", "/clients", "/profile", "/admin", "/admin/usage", "/admin/agents"]);
   await phone.close();
+
+  // Our console at 390 px (FUNCTIONAL_AUDIT problem 6: these two scrolled sideways).
+  const ours = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "fr-FR" });
+  await followLinksHere(ours);
+  const admin = await ours.newPage();
+  await signInHere(admin, "platform@demo.local", "/platform", { twoStep: true });
+  await fits(admin, ["/platform/health", "/platform/plugins"]);
+  await ours.close();
 });

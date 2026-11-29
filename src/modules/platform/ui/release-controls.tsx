@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/form";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { acceptFixAction, createFixRequestAction, launchReleaseAction, rejectFixAction, runCheckAction, type ReleaseActionError } from "../server/release-actions";
+import { useActionTransition } from "@/lib/action-client";
 
 function useErrorText() {
   const t = useTranslations("platformReleases");
@@ -34,7 +35,7 @@ export function ReleaseLauncher({ next, disabledReason }: { next: string; disabl
   const router = useRouter();
   const [notes, setNotes] = React.useState("");
   const [confirming, setConfirming] = React.useState(false);
-  const [pending, start] = React.useTransition();
+  const [pending, start] = useActionTransition();
   return (
     <div className="space-y-3">
       <label className="grid gap-1.5 text-sm">
@@ -85,7 +86,7 @@ export function CheckNowButton({ disabledReason }: { disabledReason: string | nu
   const t = useTranslations("platformReleases");
   const errorText = useErrorText();
   const router = useRouter();
-  const [pending, start] = React.useTransition();
+  const [pending, start] = useActionTransition();
   return (
     <div className="flex flex-wrap items-center gap-3">
       <Button
@@ -113,7 +114,7 @@ export function FixRequestForm({ disabledReason }: { disabledReason: string | nu
   const errorText = useErrorText();
   const router = useRouter();
   const [request, setRequest] = React.useState("");
-  const [pending, start] = React.useTransition();
+  const [pending, start] = useActionTransition();
   return (
     <form
       className="space-y-3"
@@ -152,7 +153,7 @@ export function FixDecision({ requestId, canAccept = true }: { requestId: string
   const t = useTranslations("platformReleases");
   const errorText = useErrorText();
   const router = useRouter();
-  const [pending, start] = React.useTransition();
+  const [pending, start] = useActionTransition();
   const decide = (accept: boolean) =>
     start(async () => {
       const result = accept ? await acceptFixAction({ requestId }) : await rejectFixAction({ requestId });

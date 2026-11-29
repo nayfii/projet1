@@ -8,7 +8,7 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { githubConfigured, listWorkflowRuns } from "@/modules/platform/server/github";
-import { runStatus } from "@/modules/platform/releases";
+import { CHECK_BADGE, checkOutcome, runStatus } from "@/modules/platform/releases";
 import { AutoRefresh, CheckNowButton } from "@/modules/platform/ui/release-controls";
 import { SetupNotice } from "@/modules/platform/ui/setup-notice";
 
@@ -81,11 +81,11 @@ export default async function PreviewPage() {
       {latest ? (
         <>
           <Card className="mb-6 flex flex-wrap items-center gap-3 p-5">
-            <Badge variant={latest.status === "passed" ? "success" : "destructive"}>{t(`checkStatus.${latest.status as "passed" | "failed"}`)}</Badge>
+            <Badge variant={CHECK_BADGE[checkOutcome(latest)]}>{t(`checkStatus.${checkOutcome(latest)}`)}</Badge>
             <span className="text-sm font-medium">{t("checkedVersion", { version: latest.version ?? "—" })}</span>
             <span className="text-[13px] text-muted-foreground">{date(latest.finished_at)}</span>
             <span className="ml-auto text-[13px] text-muted-foreground">
-              {t("screensOk", { ok: results.filter((r) => r.ok).length, total: results.length })}
+              {results.length ? t("screensOk", { ok: results.filter((r) => r.ok).length, total: results.length }) : t("noScreens")}
             </span>
           </Card>
           <div className="grid gap-6 md:grid-cols-2">
@@ -119,10 +119,10 @@ export default async function PreviewPage() {
               const list = (c.results ?? []) as CheckResult[];
               return (
                 <div key={c.id} className="flex items-center gap-3 px-4 py-3 text-sm">
-                  <Badge variant={c.status === "passed" ? "success" : "destructive"}>{t(`checkStatus.${c.status as "passed" | "failed"}`)}</Badge>
+                  <Badge variant={CHECK_BADGE[checkOutcome(c)]}>{t(`checkStatus.${checkOutcome(c)}`)}</Badge>
                   <span className="font-medium">{c.version ?? "—"}</span>
                   <span className="flex-1 text-muted-foreground">{date(c.finished_at)}</span>
-                  <span className="text-[13px] text-muted-foreground">{t("screensOk", { ok: list.filter((r) => r?.ok).length, total: list.length })}</span>
+                  <span className="text-[13px] text-muted-foreground">{list.length ? t("screensOk", { ok: list.filter((r) => r?.ok).length, total: list.length }) : t("noScreens")}</span>
                 </div>
               );
             })}

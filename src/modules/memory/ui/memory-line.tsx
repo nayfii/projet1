@@ -23,6 +23,7 @@ import {
   type UsedMemory,
 } from "../server/consciousness-actions";
 import { decideSuggestionAction } from "../server/actions";
+import { runAction } from "@/lib/action-client";
 
 /**
  * Under an answer: what it used from memory and what it taught it (Cendr Consciousness). Every
@@ -60,7 +61,8 @@ export function MemoryLine({
     let timer = 0;
     const tick = async () => {
       if (stopped || tries++ > 26) return;
-      const next = await learningStatusAction({ jobId });
+      // Offline: asked again at the next tick.
+      const next = await learningStatusAction({ jobId }).catch(() => null);
       if (stopped) return;
       if (next && next.status !== status) return report.current(next);
       timer = window.setTimeout(tick, 1500);
@@ -105,7 +107,7 @@ export function MemoryLine({
                 size="sm"
                 className="h-6 gap-1 px-1.5 text-xs"
                 onClick={async () => {
-                  const next = await retryLearningAction({ jobId: learning.jobId });
+                  const next = await runAction(() => retryLearningAction({ jobId: learning.jobId }));
                   if (next) onLearning(next);
                 }}
               >
@@ -244,7 +246,8 @@ function LearnedPanel({ learning, onLearning, onClose }: { learning: LearningSta
           size="sm"
           className="h-7 gap-1.5 px-2 text-xs text-muted-foreground"
           onClick={async () => {
-            const result = await forgetLearningAction({ jobId: learning.jobId });
+            const result = await runAction(() => forgetLearningAction({ jobId: learning.jobId }));
+            if (!result) return;
             if (!result.ok) return void toast.error(tErrors(result.error));
             toast.success(t("forgotten"));
             onLearning({ ...learning, forgotten: true });
@@ -272,7 +275,8 @@ function FactRow({ fact, onChanged }: { fact: LearnedFact; onChanged: () => void
           size="sm"
           className="h-8"
           onClick={async () => {
-            const result = await correctFactAction({ entryId: fact.id, title: fact.title, content });
+            const result = await runAction(() => correctFactAction({ entryId: fact.id, title: fact.title, content }));
+            if (!result) return;
             if (!result.ok) return void toast.error(tErrors(result.error));
             toast.success(t("corrected"));
             setEditing(false);
@@ -312,7 +316,8 @@ function ProposalRow({ proposal, onDecided }: { proposal: ProposedFact; onDecide
   const t = useTranslations("consciousness");
   const tErrors = useTranslations("errors");
   const decide = async (approve: boolean) => {
-    const result = await decideSuggestionAction({ suggestionId: proposal.id, approve });
+    const result = await runAction(() => decideSuggestionAction({ suggestionId: proposal.id, approve }));
+    if (!result) return;
     if (!result.ok) return void toast.error(tErrors(result.error));
     toast.success(approve ? t("confirmed") : t("dismissed"));
     onDecided();

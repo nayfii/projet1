@@ -115,6 +115,21 @@ describe("exports", () => {
     expect(hasTable("Pas de tableau ici.")).toBe(false);
   });
 
+  it("finds the table of a spreadsheet artifact, as its Exporter menu offers it (and the route exports it)", () => {
+    // What the AI writes for a spreadsheet: the table inside an artifact block.
+    const answer = ["Voici le tableau.", "", "````artifact-sheet", "id: budget", "title: Budget trimestriel", "", "| Poste | Janvier |", "|---|---:|", "| Publicité | 1200 |", "````"].join("\n");
+    expect(hasTable(answer)).toBe(true);
+    const tables = tablesOf(markdownToBlocks(answer));
+    expect(tables).toEqual([{ type: "table", header: ["Poste", "Janvier"], rows: [["Publicité", "1200"]] }]);
+    expect(toCsv(markdownToBlocks(answer), ";")).toContain("Publicité;1200");
+    // A Word or PDF export shows the artifact's content, not its raw block.
+    expect(JSON.stringify(markdownToBlocks(answer))).not.toContain("artifact-sheet");
+    // A table shown as code (inside a plain fenced block) is not a table: no spreadsheet offered.
+    const code = ["```markdown", "| A | B |", "|---|---|", "| 1 | 2 |", "```"].join("\n");
+    expect(hasTable(code)).toBe(false);
+    expect(tablesOf(markdownToBlocks(code))).toHaveLength(0);
+  });
+
   it("recognises numbers written the French or the English way", () => {
     expect(cellNumber("15 200,50")).toBe(15200.5);
     expect(cellNumber("1.234,5")).toBe(1234.5);

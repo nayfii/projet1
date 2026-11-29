@@ -12,6 +12,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/form";
 import { addPlatformAdminAction, removePlatformAdminAction } from "../server/app-actions";
+import { useActionTransition } from "@/lib/action-client";
 
 export type TeamMember = { userId: string; email: string; name: string | null; addedAt: string; inCompany: boolean; me: boolean };
 
@@ -22,7 +23,7 @@ export function TeamManager({ members, invites, appUrl }: { members: TeamMember[
   const format = useFormatter();
   const router = useRouter();
   const [email, setEmail] = React.useState("");
-  const [pending, start] = React.useTransition();
+  const [pending, start] = useActionTransition();
   const date = (iso: string) => format.dateTime(new Date(iso), { dateStyle: "medium" });
 
   const add = () =>

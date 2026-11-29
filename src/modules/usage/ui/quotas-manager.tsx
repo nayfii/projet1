@@ -15,6 +15,7 @@ import { Meter } from "@/components/ui/meter";
 import { AnimatedNumber } from "@/components/motion/animated-number";
 import { QUOTA_WARNING_RATIO } from "../quota";
 import { setDefaultUserQuotaAction, setMemberQuotaAction } from "../server/actions";
+import { useActionTransition } from "@/lib/action-client";
 
 const WHOLE = { maximumFractionDigits: 0 } as const;
 
@@ -33,7 +34,7 @@ export function QuotasManager({
   const tErrors = useTranslations("errors");
   const format = useFormatter();
   const [editing, setEditing] = React.useState<Member | null>(null);
-  const [savingDefault, startSavingDefault] = React.useTransition();
+  const [savingDefault, startSavingDefault] = useActionTransition();
   const [defaultValue, setDefaultValue] = React.useState(defaultLimit === null ? "" : String(defaultLimit));
   const credits = (v: number) => format.number(v, { maximumFractionDigits: 0 });
 
@@ -127,7 +128,7 @@ function MemberLimitDialog({ member, defaultLimit, onClose }: { member: Member |
   const tErrors = useTranslations("errors");
   const tCommon = useTranslations("common");
   const format = useFormatter();
-  const [saving, startSaving] = React.useTransition();
+  const [saving, startSaving] = useActionTransition();
 
   const submit = (credits: number | null) =>
     startSaving(async () => {

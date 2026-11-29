@@ -7,12 +7,13 @@ import { Button } from "@/components/ui/button";
 import { Field, Spinner } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { setWebSearchRateAction } from "../server/app-actions";
+import { useActionTransition } from "@/lib/action-client";
 
 /** Platform admin: what one web search costs in credits, and its estimated provider cost. */
 export function WebSearchRateForm({ credits, costUsd }: { credits: number; costUsd: number }) {
   const t = useTranslations("platformModels");
   const tErrors = useTranslations("errors");
-  const [saving, startSaving] = React.useTransition();
+  const [saving, startSaving] = useActionTransition();
   return (
     <section className="space-y-3 glass-standard rounded-xl border p-5" aria-labelledby="web-search-rate">
       <div>

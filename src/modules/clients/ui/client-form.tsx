@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { GlobeIcon, LockIcon } from "lucide-react";
 import { Input, Textarea } from "@/components/ui/input";
@@ -8,6 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FormMessage, SubmitButton } from "@/components/ui/form";
 import { createClientAction } from "../server/actions";
 import { cn } from "@/lib/utils";
+import { useFormAction } from "@/lib/action-client";
 
 export function ClientForm({
   members,
@@ -33,7 +34,7 @@ export function ClientForm({
 }) {
   const t = useTranslations("clients");
   const tErrors = useTranslations("errors");
-  const [state, action] = useActionState(createClientAction, null);
+  const [state, action] = useFormAction(createClientAction, null);
   const [visibility, setVisibility] = useState<"open" | "restricted">("open");
 
   // Once per created client, even if the parent re-renders with a new callback.

@@ -15,6 +15,7 @@ import { toolSchema, type Department, type ToolInput } from "@/modules/agents/de
 import { ToolEditor } from "@/modules/agents/ui/tool-editor";
 import { DepartmentIcon } from "@/modules/agents/ui/department-icon";
 import { deletePlatformAppAction, savePlatformAppAction, setAppSwitchesAction } from "../server/app-actions";
+import { useActionTransition } from "@/lib/action-client";
 
 export type PlatformApp = { id: string; enabled: boolean; app: ToolInput };
 
@@ -39,7 +40,7 @@ export function AppsManager({ switches, apps }: { switches: { video: boolean; ap
   const router = useRouter();
   const [editing, setEditing] = React.useState<{ id: string | null; enabled: boolean; app: ToolInput } | null>(null);
   const [deleting, setDeleting] = React.useState<PlatformApp | null>(null);
-  const [pending, start] = React.useTransition();
+  const [pending, start] = useActionTransition();
 
   const toggle = (key: "video" | "appReview", on: boolean) =>
     start(async () => {

@@ -44,6 +44,7 @@ import { deleteWorkflowAction, getRunAction, pauseWorkflowAction, playWorkflowAc
 import { CopilotPanel, DRAG_TYPE, Library, RunsPanel, type RunSummary } from "./panels";
 import { SettingsPanel, type EditorContext } from "./settings-panel";
 import { CanvasActions, nodeKey, StepEdge, StepNode, type LinkData, type StepData } from "./step-node";
+import { useActionTransition, runAction } from "@/lib/action-client";
 
 const NODE_TYPES = { step: StepNode };
 const EDGE_TYPES = { step: StepEdge };
@@ -208,8 +209,9 @@ function EditorInner({ workflow, context, canEdit }: { workflow: EditorWorkflow;
     if (!runId || runDone) return;
     let stopped = false;
     const timer = window.setInterval(async () => {
-      const next = await getRunAction({ runId });
-      if (stopped || !next.ok) return;
+      // Offline: asked again at the next tick.
+      const next = await getRunAction({ runId }).catch(() => null);
+      if (stopped || !next?.ok) return;
       const view = next.data!;
       setRun(view);
       setLocalRuns((list) => list.map((r) => (r.id === view.id ? { ...r, status: view.status } : r)));
@@ -232,13 +234,14 @@ function EditorInner({ workflow, context, canEdit }: { workflow: EditorWorkflow;
         toast.error(t("saveFirst"));
         return;
       }
-      const result = await runWorkflowAction({ id: workflow.id, mode, data: testInput });
+      const result = await runAction(() => runWorkflowAction({ id: workflow.id, mode, data: testInput }));
+      if (!result) return;
       if (!result.ok) {
         toast.error(tErrors(result.error));
         return;
       }
-      const first = await getRunAction({ runId: result.data!.runId });
-      if (first.ok) {
+      const first = await getRunAction({ runId: result.data!.runId }).catch(() => null);
+      if (first?.ok) {
         const view = first.data!;
         setRun(view);
         setLocalRuns((list) => [{ id: view.id, mode: view.mode, status: view.status, createdAt: view.createdAt }, ...list]);
@@ -258,7 +261,8 @@ function EditorInner({ workflow, context, canEdit }: { workflow: EditorWorkflow;
     void startRun("test");
   };
   const openRun = async (id: string) => {
-    const result = await getRunAction({ runId: id });
+    const result = await runAction(() => getRunAction({ runId: id }));
+    if (!result) return;
     if (result.ok) setRun(result.data!);
     else toast.error(tErrors(result.error));
   };
@@ -435,7 +439,7 @@ function EditorInner({ workflow, context, canEdit }: { workflow: EditorWorkflow;
   });
 
   // ─── Play, Pause, Mettre à jour, delete ───
-  const [pending, start] = React.useTransition();
+  const [pending, start] = useActionTransition();
   const [confirm, setConfirm] = React.useState<Sensitivity[] | null>(null);
   const [webhook, setWebhook] = React.useState<string | null>(null);
   const [deleting, setDeleting] = React.useState(false);

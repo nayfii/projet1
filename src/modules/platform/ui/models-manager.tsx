@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useFormatter, useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { PencilIcon, PlusIcon } from "lucide-react";
@@ -18,6 +18,7 @@ import { ModelName } from "@/modules/conversations/ui/provider-mark";
 import type { CatalogModel } from "@/modules/providers/catalog";
 import { PROVIDER_BRANDS, PROVIDER_IDS } from "@/modules/providers/types";
 import { savePlatformModelAction } from "@/modules/providers/server/actions";
+import { useFormAction } from "@/lib/action-client";
 
 export type PlatformModel = CatalogModel & { isEnabled: boolean; defaultAllowed: boolean };
 
@@ -110,7 +111,7 @@ function ModelForm({ model, onSaved }: { model: PlatformModel | null; onSaved: (
   const tChat = useTranslations("chat");
   const tErrors = useTranslations("errors");
   const tCommon = useTranslations("common");
-  const [state, action] = useActionState(savePlatformModelAction, null);
+  const [state, action] = useFormAction(savePlatformModelAction, null);
 
   useEffect(() => {
     if (state?.ok) {

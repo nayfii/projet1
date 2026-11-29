@@ -14,6 +14,7 @@ import type { TimelineMessage } from "@/modules/conversations/types";
 import { addParticipantsAction, checkSharedHistoryAction, removeParticipantAction, setParticipantRightAction, type HistoryWarning } from "../server/actions";
 import { PARTICIPANT_RIGHTS, type ParticipantRight } from "../rights";
 import type { Colleague, Participant } from "../server/queries";
+import { useActionTransition } from "@/lib/action-client";
 
 /**
  * In the conversation header: who takes part (a dot when they are here). A click opens the list of
@@ -100,7 +101,7 @@ function PeopleDialog({
   const t = useTranslations("collaboration");
   const tErrors = useTranslations("errors");
   const tCommon = useTranslations("common");
-  const [busy, startBusy] = React.useTransition();
+  const [busy, startBusy] = useActionTransition();
   const [removing, setRemoving] = React.useState<Participant | null>(null);
   const run = (action: () => Promise<{ ok: boolean; error?: string }>) =>
     startBusy(async () => {
@@ -239,12 +240,16 @@ type AddPeopleProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   conversationId: string | null;
+  /** A new conversation is created only when colleagues are added (nothing is left behind on "Annuler"). */
+  ensureConversation?: () => Promise<string | null>;
+  /** The linked client's name when it is restricted: only people with access to it may join. */
+  restrictedClient?: string | null;
   /** Shared with everyone who joins, whatever history they get. */
   title: string | null;
   colleagues: Colleague[];
   messages: TimelineMessage[];
   preselected: string[];
-  onAdded: () => void;
+  onAdded: (conversationId: string) => void;
 };
 
 /**
@@ -263,7 +268,7 @@ export function AddPeopleDialog(props: AddPeopleProps) {
   );
 }
 
-function AddPeopleForm({ open, onOpenChange, conversationId, title, colleagues, messages, preselected, onAdded }: AddPeopleProps) {
+function AddPeopleForm({ open, onOpenChange, conversationId, ensureConversation, restrictedClient, title, colleagues, messages, preselected, onAdded }: AddPeopleProps) {
   const t = useTranslations("collaboration");
   const tErrors = useTranslations("errors");
   const tCommon = useTranslations("common");
@@ -271,23 +276,44 @@ function AddPeopleForm({ open, onOpenChange, conversationId, title, colleagues, 
   const [selected, setSelected] = React.useState<Set<string>>(() => new Set(preselected));
   const [history, setHistory] = React.useState<HistoryChoice>("now");
   const [right, setRight] = React.useState<ParticipantRight>("participant");
-  const [saving, startSaving] = React.useTransition();
+  const [saving, startSaving] = useActionTransition();
   const timeline = messages.filter((m) => m.content && m.id !== "pending-user");
   const fromSeq = history === "now" ? null : history === "all" ? (timeline[0]?.seq ?? null) : history;
   const { warnings, checking } = useHistoryWarnings(conversationId, [...selected], fromSeq, open && fromSeq !== null);
 
   const submit = () =>
     startSaving(async () => {
-      if (!conversationId) return;
-      const result = await addParticipantsAction({ conversationId, userIds: [...selected], fromSeq, role: right });
+      const id = conversationId ?? (await ensureConversation?.()) ?? null;
+      if (!id) return;
+      const result = await addParticipantsAction({ conversationId: id, userIds: [...selected], fromSeq, role: right });
       if (!result.ok) {
         toast.error(tErrors(result.error));
         return;
       }
       toast.success(t("added", { count: selected.size }));
       onOpenChange(false);
-      onAdded();
+      onAdded(id);
     });
+
+  // Nobody can join: only why, and who can change it (no rights or history to choose for nobody).
+  if (colleagues.length === 0) {
+    return (
+      <>
+        <DialogHeader>
+          <DialogTitle>{t("addTitle")}</DialogTitle>
+        </DialogHeader>
+        <div className="motion-fade space-y-1.5 rounded-lg border border-dashed px-4 py-5 text-[13px]" data-testid="no-colleagues">
+          <p className="font-medium">{restrictedClient !== null && restrictedClient !== undefined ? t("noColleaguesRestricted", { client: restrictedClient }) : t("noColleagues")}</p>
+          <p className="text-muted-foreground">{restrictedClient !== null && restrictedClient !== undefined ? t("noColleaguesRestrictedHint") : t("noColleaguesHint")}</p>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            {tCommon("close")}
+          </Button>
+        </DialogFooter>
+      </>
+    );
+  }
 
   return (
     <>
@@ -295,11 +321,7 @@ function AddPeopleForm({ open, onOpenChange, conversationId, title, colleagues, 
       <DialogTitle>{t("addTitle")}</DialogTitle>
       <DialogDescription>{t("addBody")}</DialogDescription>
     </DialogHeader>
-    {colleagues.length === 0 ? (
-      <p className="rounded-lg border border-dashed px-4 py-6 text-center text-[13px] text-muted-foreground">{t("noColleagues")}</p>
-    ) : (
-      <ColleaguePicker colleagues={colleagues} selected={selected} onChange={setSelected} label={t("who")} />
-    )}
+    <ColleaguePicker colleagues={colleagues} selected={selected} onChange={setSelected} label={t("who")} />
 
     <fieldset className="space-y-2">
       <legend className="mb-1 text-sm font-medium">{t("rightTitle")}</legend>

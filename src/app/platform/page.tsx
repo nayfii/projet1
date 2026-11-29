@@ -18,6 +18,7 @@ import { publicEnv } from "@/lib/public-env";
 import { releaseConfig } from "@/lib/env";
 import { APP_VERSION } from "@/lib/version";
 import { cn } from "@/lib/utils";
+import { checkOutcome } from "@/modules/platform/releases";
 import { PageContainer } from "@/components/ui/page-header";
 import { Card } from "@/components/ui/card";
 import { AnimatedNumber } from "@/components/motion/animated-number";
@@ -65,7 +66,7 @@ export default async function PlatformHomePage() {
   const supabase = await createClient();
   const [{ data }, { data: lastCheck }] = await Promise.all([
     supabase.rpc("platform_dashboard", { p_tz: "Europe/Paris" }),
-    supabase.from("platform_check_runs").select("status, version, finished_at").order("finished_at", { ascending: false }).limit(1).maybeSingle(),
+    supabase.from("platform_check_runs").select("status, version, finished_at, results").order("finished_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
   const d = (data ?? null) as Dashboard | null;
   const rate = d?.usd_to_eur ?? null;
@@ -118,7 +119,13 @@ export default async function PlatformHomePage() {
         <Link href="/platform/releases" className="flex items-center gap-2 rounded-full border px-3 py-1.5 text-[13px] hover:bg-accent">
           <span className="font-medium">{APP_VERSION}</span>
           {lastCheck ? (
-            lastCheck.status === "passed" ? <CircleCheckIcon className="size-4 text-success" aria-label={t("checkOk")} /> : <CircleAlertIcon className="size-4 text-destructive" aria-label={t("checkKo")} />
+            checkOutcome(lastCheck) === "passed" ? (
+              <CircleCheckIcon className="size-4 text-success" aria-label={t("checkOk")} />
+            ) : checkOutcome(lastCheck) === "unchecked" ? (
+              <CircleAlertIcon className="size-4 text-warning" aria-label={t("checkNone")} />
+            ) : (
+              <CircleAlertIcon className="size-4 text-destructive" aria-label={t("checkKo")} />
+            )
           ) : null}
         </Link>
       </header>

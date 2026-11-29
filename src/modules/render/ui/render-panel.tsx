@@ -14,6 +14,7 @@ import { FORMAT_KEYS, renderCredits, type RenderKind, type VideoFormat } from ".
 import { cancelRenderAction, requestRenderAction } from "../server/actions";
 import type { RenderJobsResponse, RenderJobView } from "../types";
 import { MotionPreview } from "./motion-preview";
+import { useActionTransition } from "@/lib/action-client";
 
 type Parsed =
   | { state: "none" }
@@ -58,7 +59,7 @@ export function RenderPanel({
   const parsed = React.useMemo(() => parse(kind, content), [kind, content]);
   const [data, setData] = React.useState<RenderJobsResponse | null>(null);
   const [chosen, setChosen] = React.useState<VideoFormat[] | null>(null);
-  const [requesting, startRequesting] = React.useTransition();
+  const [requesting, startRequesting] = useActionTransition();
 
   const load = React.useCallback(async (): Promise<RenderJobsResponse | null> => {
     const response = await fetch(`/api/render-jobs?message=${messageId}`, { cache: "no-store" }).catch(() => null);
@@ -175,7 +176,7 @@ export function RenderPanel({
 function JobRow({ job, onRetry, onChanged }: { job: RenderJobView; onRetry: () => void; onChanged: () => Promise<void> }) {
   const t = useTranslations("render");
   const tErrors = useTranslations("errors");
-  const [cancelling, startCancelling] = React.useTransition();
+  const [cancelling, startCancelling] = useActionTransition();
   const progress = Math.round(job.progress);
   const running = ACTIVE(job);
   const error = known(ERRORS, job.errorCode) ? job.errorCode : "default";

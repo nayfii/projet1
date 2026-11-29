@@ -11,6 +11,20 @@ export function runStatus(run: { status: string; conclusion: string | null }): R
   return run.conclusion === "success" ? "succeeded" : "failed";
 }
 
+export type CheckOutcome = "passed" | "failed" | "unchecked";
+
+/**
+ * What a check of the live version (Aperçu) found. One that looked at no screen checked nothing:
+ * "not checked", never "all good" (scripts/verify/check.mjs records it as failed).
+ */
+export function checkOutcome(run: { status: string; results: unknown }): CheckOutcome {
+  const screens = Array.isArray(run.results) ? run.results.filter((r) => r && typeof r === "object") : [];
+  if (screens.length === 0) return "unchecked";
+  return run.status === "passed" && screens.every((r) => (r as { ok?: unknown }).ok === true) ? "passed" : "failed";
+}
+
+export const CHECK_BADGE: Record<CheckOutcome, "success" | "destructive" | "warning"> = { passed: "success", failed: "destructive", unchecked: "warning" };
+
 export type FixStatus = "sending" | "not_sent" | "working" | "ready" | "checks_failed" | "no_change" | "failed" | "accepted" | "rejected";
 
 /** One request to Claude Code: its workflow run (by title) and its pull request (by branch). */

@@ -17,6 +17,8 @@ import { ARCHIVED, DocumentMenu, UNCATEGORIZED } from "./knowledge";
 import { CategoryGlyph, CategoryMenu, StatusIcon, useCategoryName, useDates } from "./primitives";
 import { useIndex } from "./selectors";
 import { usePanel, useStudio, useStudioActions } from "./store";
+import { useDownload } from "@/lib/download";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 
 type SaveState = "saved" | "dirty" | "saving" | "error" | "conflict";
 const draftKey = (id: string) => `cendr-studio:doc-draft:${id}`;
@@ -29,6 +31,8 @@ export function DocumentEditor({ id }: { id: string }) {
   const router = useRouter();
   const name = useCategoryName();
   const dates = useDates();
+  const download = useDownload();
+  const [confirm, confirmDialog] = useConfirm();
   const [doc, setDoc] = React.useState<StudioDocument | null>(null);
   const [failed, setFailed] = React.useState<null | "not_found" | "error">(null);
   const [blocks, setBlocks] = React.useState<Block[]>([]);
@@ -180,6 +184,7 @@ export function DocumentEditor({ id }: { id: string }) {
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-8 sm:py-8">
+      {confirmDialog}
       <div className="mb-8 flex flex-wrap items-center gap-2">
         <nav aria-label={t("breadcrumb")} className="flex min-w-0 items-center gap-1 text-[13px] text-muted-foreground">
           <Link href="/studio/knowledge" className="hover:text-foreground">
@@ -207,10 +212,8 @@ export function DocumentEditor({ id }: { id: string }) {
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             {(["md", "docx", "pdf"] as const).map((f) => (
-              <DropdownMenuItem key={f} asChild>
-                <a href={exportHref(f)} download>
-                  {t(`formats.${f}`)}
-                </a>
+              <DropdownMenuItem key={f} onSelect={() => void download(exportHref(f))}>
+                {t(`formats.${f}`)}
               </DropdownMenuItem>
             ))}
           </DropdownMenuContent>
@@ -253,8 +256,8 @@ export function DocumentEditor({ id }: { id: string }) {
           <Button
             size="sm"
             variant="outline"
-            onClick={() => {
-              if (!window.confirm(t("conflictLoadConfirm"))) return;
+            onClick={async () => {
+              if (!(await confirm({ title: t("conflictLoad"), body: t("conflictLoadConfirm"), confirmLabel: t("conflictLoad"), destructive: true }))) return;
               const content = (conflict.content as unknown as Block[]) ?? [];
               setTitle(conflict.title);
               setBlocks(content.length ? content : [block("p")]);

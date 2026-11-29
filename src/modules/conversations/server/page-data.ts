@@ -43,7 +43,7 @@ export async function getChatPageData(ctx: MemberContext) {
     // Only clients the user can work on (an Admin may see restricted clients' names without access).
     clients: clients
       .filter((c) => c.visibility === "open" || ctx.active.role === "owner" || c.assignees.some((a) => a.userId === ctx.user.id))
-      .map((c) => ({ id: c.id, name: c.name })),
+      .map((c) => ({ id: c.id, name: c.name, restricted: c.visibility === "restricted" })),
     quota: quota?.state ?? null,
     // Memories this person can write into ("Save to memory").
     memoryTargets: spaces

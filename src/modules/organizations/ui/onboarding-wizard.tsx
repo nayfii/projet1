@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useCallback, useState, useTransition } from "react";
+import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { ArrowRightIcon, CheckIcon, FileTextIcon, UsersIcon } from "lucide-react";
@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 import type { ErrorCode } from "@/lib/errors";
 
 import type { OnboardingStep } from "../onboarding-steps";
+import { useActionTransition, useFormAction } from "@/lib/action-client";
 
 export type { OnboardingStep } from "../onboarding-steps";
 
@@ -47,7 +48,7 @@ export function OnboardingWizard(props: Props) {
   const router = useRouter();
   const go = useCallback((step: OnboardingStep) => router.push(`/onboarding?step=${step}`), [router]);
   const home = useCallback(() => router.push("/"), [router]);
-  const [finishing, startFinishing] = useTransition();
+  const [finishing, startFinishing] = useActionTransition();
   // The last onboarding step: the company is set up, the person goes straight to the first conversation.
   const finish = (next: "/chat" | "/memory/import?from=onboarding" = "/chat") =>
     startFinishing(async () => {
@@ -156,8 +157,8 @@ function StartStep({ fullName, email, invitations = [], signupOpen = false }: Pr
   const t = useTranslations("onboarding");
   const tErrors = useTranslations("errors");
   const router = useRouter();
-  const [state, action] = useActionState(createCompanyAction, null);
-  const [joining, startJoining] = useTransition();
+  const [state, action] = useFormAction(createCompanyAction, null);
+  const [joining, startJoining] = useActionTransition();
   const [joinError, setJoinError] = useState<ErrorCode | null>(null);
 
   return (

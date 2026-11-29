@@ -14,6 +14,7 @@ import {
   type SidebarState,
   type Theme,
 } from "@/lib/theme";
+import { useActionTransition } from "@/lib/action-client";
 
 type Appearance = { theme: Theme; ambient: Ambient; motion: Motion; sidebar: SidebarState; glassTone: GlassTone };
 
@@ -33,7 +34,7 @@ const AppearanceContext = React.createContext<AppearanceContextValue | null>(nul
  */
 export function AppearanceProvider({ initial, children }: { initial: Appearance; children: React.ReactNode }) {
   const [state, setState] = React.useState(initial);
-  const [, startTransition] = React.useTransition();
+  const [, startTransition] = useActionTransition();
   usePerformanceGuard();
 
   const value = React.useMemo<AppearanceContextValue>(() => {
@@ -70,7 +71,7 @@ export function AppearanceProvider({ initial, children }: { initial: Appearance;
         setState((s) => ({ ...s, glassTone }));
       },
     };
-  }, [state]);
+  }, [state, startTransition]);
 
   return <AppearanceContext.Provider value={value}>{children}</AppearanceContext.Provider>;
 }

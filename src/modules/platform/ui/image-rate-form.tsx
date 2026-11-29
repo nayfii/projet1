@@ -7,12 +7,13 @@ import { Button } from "@/components/ui/button";
 import { Field, Spinner } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { setImageRateAction } from "../server/app-actions";
+import { useActionTransition } from "@/lib/action-client";
 
 /** Platform admin: what one image made in the chat costs in credits, and its estimated provider cost. */
 export function ImageRateForm({ credits, costUsd, model }: { credits: number; costUsd: number; model: string }) {
   const t = useTranslations("platformModels");
   const tErrors = useTranslations("errors");
-  const [saving, startSaving] = React.useTransition();
+  const [saving, startSaving] = useActionTransition();
   return (
     <section className="space-y-3 rounded-xl border bg-card p-5" aria-labelledby="image-rate">
       <div>

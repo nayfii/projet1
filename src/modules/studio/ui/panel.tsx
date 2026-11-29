@@ -15,6 +15,7 @@ import { AutoText, CategoryGlyph, CategoryMenu, ChoiceMenu, DateField, InlineTex
 import { useShell } from "./shell";
 import { useIndex, useMilestoneItems } from "./selectors";
 import { usePanel, useStudio, useStudioActions } from "./store";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 
 /**
  * The side panel: a task or a milestone opens on the right without leaving the page (its scroll and
@@ -93,6 +94,7 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
   const dates = useDates();
   const today = useToday();
   const milestones = useMilestoneItems();
+  const [confirm, confirmDialog] = useConfirm();
   const task = data.tasks.find((x) => x.id === id);
   if (!task) return <Missing onClose={onClose} />;
   const status = task.status === "cancelled" ? "done" : task.status;
@@ -119,7 +121,7 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
               <DropdownMenuItem
                 destructive
                 onSelect={async () => {
-                  if (window.confirm(t("deleteTaskConfirm")) && (await actions.deleteTask(id))) onClose();
+                  if ((await confirm({ title: t("deleteTask"), body: t("deleteTaskConfirm"), confirmLabel: t("deleteTask"), destructive: true })) && (await actions.deleteTask(id))) onClose();
                 }}
               >
                 <Trash2Icon />
@@ -172,6 +174,7 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
           {task.completed_at ? ` · ${t("completed", { date: dates.relative(task.completed_at) })}` : ""}
         </p>
       </div>
+      {confirmDialog}
     </>
   );
 }
@@ -189,6 +192,7 @@ function MilestonePanel({ id, onClose }: { id: string; onClose: () => void }) {
   const shell = useShell();
   const [picking, setPicking] = React.useState(false);
   const [draft, setDraft] = React.useState("");
+  const [confirm, confirmDialog] = useConfirm();
   const milestone = data.milestones.find((m) => m.id === id);
   if (!milestone) return <Missing onClose={onClose} />;
   const progress = index.progress.get(id) ?? { done: 0, total: 0, ratio: null };
@@ -241,7 +245,7 @@ function MilestonePanel({ id, onClose }: { id: string; onClose: () => void }) {
               <DropdownMenuItem
                 destructive
                 onSelect={async () => {
-                  if (window.confirm(t("deleteMilestoneConfirm")) && (await actions.deleteMilestone(id))) onClose();
+                  if ((await confirm({ title: t("deleteMilestone"), body: t("deleteMilestoneConfirm"), confirmLabel: t("deleteMilestone"), destructive: true })) && (await actions.deleteMilestone(id))) onClose();
                 }}
               >
                 <Trash2Icon />
@@ -310,6 +314,7 @@ function MilestonePanel({ id, onClose }: { id: string; onClose: () => void }) {
           }}
         />
       ) : null}
+      {confirmDialog}
     </>
   );
 }

@@ -7,12 +7,13 @@ import { Button } from "@/components/ui/button";
 import { Field, Spinner } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { setRenderRatesAction } from "../server/admin-actions";
+import { useActionTransition } from "@/lib/action-client";
 
 /** Platform admin: video credits per second of video, for Motion Design and the Video Editor. */
 export function RenderRatesForm({ motion, videoEdit }: { motion: number; videoEdit: number }) {
   const t = useTranslations("platformModels");
   const tErrors = useTranslations("errors");
-  const [saving, startSaving] = React.useTransition();
+  const [saving, startSaving] = useActionTransition();
   return (
     <section className="space-y-3 glass-standard rounded-xl border p-5" aria-labelledby="render-rates">
       <div>

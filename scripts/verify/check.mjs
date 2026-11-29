@@ -118,7 +118,8 @@ for (const role of ["owner", "member"]) {
 }
 await browser.close();
 
-const status = results.every((r) => r.ok) ? "passed" : "failed";
+// No screen looked at is not a pass (an empty list would make every() true): it fails, loudly.
+const status = results.length > 0 && results.every((r) => r.ok) ? "passed" : "failed";
 const insert = await supabase.from("platform_check_runs").insert({
   github_run_id: process.env.GITHUB_RUN_ID ? Number(process.env.GITHUB_RUN_ID) : null,
   version: typeof live.version === "string" ? live.version.slice(0, 40) : null,

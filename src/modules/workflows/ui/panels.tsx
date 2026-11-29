@@ -15,6 +15,7 @@ import { copilotAction } from "../server/copilot";
 import type { RunView } from "../server/actions";
 import type { EditorContext } from "./settings-panel";
 import { nodeKey } from "./step-node";
+import { runAction } from "@/lib/action-client";
 
 export const DRAG_TYPE = "application/x-cendr-node";
 
@@ -127,8 +128,14 @@ export function CopilotPanel({ workflowId, graph, selected, readOnly, onApply }:
     setMessages((m) => [...m, { role: "user", text }]);
     setDraft("");
     setBusy(true);
-    const result = await copilotAction({ workflowId, graph, message: text, history, selected });
+    const result = await runAction(() => copilotAction({ workflowId, graph, message: text, history, selected }));
     setBusy(false);
+    if (!result) {
+      // Offline: the request is given back, to send again.
+      setMessages((m) => m.slice(0, -1));
+      setDraft(text);
+      return;
+    }
     if (!result.ok) {
       const error = t.has(`batchError.${result.error}` as "batchError.provider_error") ? t(`batchError.${result.error}` as "batchError.provider_error") : tErrors(result.error as "unknown");
       setMessages((m) => [...m, { role: "assistant", text: error }]);

@@ -113,11 +113,13 @@ test("a PDF asked in the chat: the answer says so and a download button gives th
   await composer().fill("Fais-moi un PDF de présentation de l'atelier.");
   await page.getByRole("button", { name: "Envoyer" }).click();
   await waitForAnswer(1);
-  const button = answers().last().getByRole("link", { name: "Télécharger le PDF" });
+  // A button since 2026-11-28: the file is saved only when it was really made (src/lib/download.ts).
+  const button = answers().last().getByRole("button", { name: "Télécharger le PDF" });
   await expect(button).toBeVisible();
-  const download = await page.request.get((await button.getAttribute("href"))!);
-  expect(download.status()).toBe(200);
-  expect(download.headers()["content-type"]).toContain("application/pdf");
+  const [download] = await Promise.all([page.waitForEvent("download"), button.click()]);
+  expect(download.suggestedFilename()).toMatch(/\.pdf$/);
+  const bytes = await (await download.createReadStream()).toArray();
+  expect(Buffer.concat(bytes).subarray(0, 5).toString()).toBe("%PDF-");
 });
 
 test("Hide: one switch, and its three modes in a small menu", async () => {

@@ -9,6 +9,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { requestClientAccessAction } from "../server/consciousness-actions";
+import { useActionTransition } from "@/lib/action-client";
 
 /**
  * A link to a client someone cannot open: one click asks for access. The page says nothing about
@@ -20,7 +21,7 @@ export function RequestAccess({ clientId }: { clientId: string }) {
   const [reason, setReason] = React.useState("");
   const [days, setDays] = React.useState<number | null>(30);
   const [sent, setSent] = React.useState(false);
-  const [pending, startTransition] = React.useTransition();
+  const [pending, startTransition] = useActionTransition();
   return (
     <Card className="mx-auto mt-10 max-w-md space-y-4 p-6" data-testid="request-access">
       <div className="flex size-10 items-center justify-center rounded-xl bg-muted">

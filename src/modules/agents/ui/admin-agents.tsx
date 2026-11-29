@@ -21,6 +21,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { MODEL_CHOICE_AUTO, modelDisplay } from "@/modules/providers/catalog";
 import type { PickerModel } from "@/modules/conversations/ui/model-picker";
 import { AgentBadges } from "./agent-badges";
+import { useActionTransition } from "@/lib/action-client";
 
 const ROLES = ["owner", "admin", "manager", "member"] as const;
 
@@ -42,7 +43,7 @@ export function AdminAgents({
   const tErrors = useTranslations("errors");
   const tRoles = useTranslations("roles");
   const format = useFormatter();
-  const [busy, startBusy] = React.useTransition();
+  const [busy, startBusy] = useActionTransition();
   const act = (fn: () => Promise<{ ok: boolean; error?: string }>, done: string) =>
     startBusy(async () => {
       const result = await fn();
@@ -105,7 +106,7 @@ export function AdminAgents({
                   <span className="block truncate text-xs text-muted-foreground">{a.creatorName ? t("by", { name: a.creatorName }) : null}</span>
                 </Link>
                 <AgentBadges agent={a} />
-                <fieldset className="flex items-center gap-3" aria-label={t("enabledFor", { name: a.name })}>
+                <fieldset className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5" aria-label={t("enabledFor", { name: a.name })}>
                   {ROLES.map((role) => (
                     <label key={role} className="flex items-center gap-1.5 text-[13px]">
                       <Checkbox
@@ -167,7 +168,7 @@ function BuiltinRow({ agent, models, autoEnabled }: { agent: AgentDetail; models
   const tRoles = useTranslations("roles");
   const [settings, setSettings] = React.useState<AgentSettings>(agent.settings ?? DEFAULT_SETTINGS(agent));
   const [editing, setEditing] = React.useState(false);
-  const [busy, startBusy] = React.useTransition();
+  const [busy, startBusy] = useActionTransition();
   const text = agentText(agent, t as unknown as DynamicT);
   const save = (next: AgentSettings, done: string) =>
     startBusy(async () => {
@@ -191,7 +192,7 @@ function BuiltinRow({ agent, models, autoEnabled }: { agent: AgentDetail; models
           {adapted ? ` · ${t("adapted")}` : ""}
         </p>
       </div>
-      <fieldset className="flex items-center gap-3" aria-label={t("enabledFor", { name: text.name })} disabled={busy || !settings.enabled}>
+      <fieldset className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5" aria-label={t("enabledFor", { name: text.name })} disabled={busy || !settings.enabled}>
         {ROLES.map((role) => (
           <label key={role} className="flex items-center gap-1.5 text-[13px]">
             <Checkbox

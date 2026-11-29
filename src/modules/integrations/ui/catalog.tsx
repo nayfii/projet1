@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { useFormatter, useTranslations } from "next-intl";
+import { useFormatter, useNow, useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { CheckCircle2Icon, CircleAlertIcon, PlugIcon, RefreshCwIcon, ShieldCheckIcon, UnplugIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -15,6 +15,7 @@ import type { ProviderAvailability } from "../server/access";
 import type { ConnectionView } from "../server/queries";
 import { checkConnectionAction, revokeConnectionAction, setProviderEnabledAction } from "../server/actions";
 import { PluginTile } from "./provider-logo";
+import { useActionTransition } from "@/lib/action-client";
 
 /**
  * Plugins (CLAUDE.md §12): one card per app, with what Cendr does with it in one line and its state.
@@ -51,7 +52,7 @@ function PluginCard({ provider, availability, connections, canGovern }: { provid
   const router = useRouter();
   const [connecting, setConnecting] = React.useState(false);
   const [details, setDetails] = React.useState(false);
-  const [pending, start] = React.useTransition();
+  const [pending, start] = useActionTransition();
   const coming = upcoming(provider, availability);
   // On the card: the person's own connection and the company's. Colleagues' personal connections (seen
   // by the Owner and "models" Admins, to govern them) are listed in the details.
@@ -181,9 +182,10 @@ function ConnectionRow({ connection: c, canGovern }: { connection: ConnectionVie
   const t = useTranslations("integrations");
   const tErrors = useTranslations("errors");
   const format = useFormatter();
+  const now = useNow({ updateInterval: 60_000 });
   const router = useRouter();
   const [revoking, setRevoking] = React.useState(false);
-  const [pending, start] = React.useTransition();
+  const [pending, start] = useActionTransition();
   const mayManage = c.mine || canGovern;
 
   return (
@@ -200,7 +202,7 @@ function ConnectionRow({ connection: c, canGovern }: { connection: ConnectionVie
       </p>
       <p className="mt-0.5 text-xs text-muted-foreground">
         {c.mine ? t("connectedByYou") : t("connectedBy", { name: c.ownerName ?? "?" })} · {c.apps.map((a) => t(`app.${a}` as "app.gmail")).join(", ")}
-        {c.lastUsedAt ? ` · ${t("lastUsed", { when: format.relativeTime(new Date(c.lastUsedAt)) })}` : ""}
+        {c.lastUsedAt ? ` · ${t("lastUsed", { when: format.relativeTime(new Date(Math.min(Date.parse(c.lastUsedAt), now.getTime())), now) })}` : ""}
       </p>
       {mayManage ? (
         <div className="mt-2 flex flex-wrap items-center gap-1">

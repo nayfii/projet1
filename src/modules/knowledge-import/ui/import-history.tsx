@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { ImportSummary } from "../server/queries";
 import { deleteImportAction } from "../server/actions";
+import { useActionTransition } from "@/lib/action-client";
 
 /** Past imports: what was found, left out as private, proposed and kept. Each can be deleted. */
 export function ImportHistory({ history, reviewId }: { history: ImportSummary[]; reviewId: string | null }) {
@@ -23,7 +24,7 @@ export function ImportHistory({ history, reviewId }: { history: ImportSummary[];
   const router = useRouter();
   const [deleting, setDeleting] = React.useState<ImportSummary | null>(null);
   const [removeSaved, setRemoveSaved] = React.useState(true);
-  const [pending, startTransition] = React.useTransition();
+  const [pending, startTransition] = useActionTransition();
 
   if (history.length === 0) return null;
   return (

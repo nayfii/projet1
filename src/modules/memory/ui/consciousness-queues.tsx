@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { TRANSITION } from "@/lib/motion";
 import { decideSuggestionAction } from "../server/actions";
 import { cancelClientAccessAction, decideClientAccessAction } from "../server/consciousness-actions";
+import { runAction } from "@/lib/action-client";
 
 /** How a decided item leaves: its row closes (height and padding), its content fades. */
 const LEAVE = { height: 0, paddingTop: 0, paddingBottom: 0, opacity: 0 };
@@ -44,7 +45,8 @@ export function ProposalQueue({ proposals }: { proposals: Proposal[] }) {
             variant="outline"
             className="h-7 gap-1 px-2 text-xs"
             onClick={async () => {
-              const r = await decideSuggestionAction({ suggestionId: p.id, approve: true });
+              const r = await runAction(() => decideSuggestionAction({ suggestionId: p.id, approve: true }));
+              if (!r) return;
               if (!r.ok) return void toast.error(tErrors(r.error));
               toast.success(t("confirmed"));
               setDone((s) => new Set(s).add(p.id));
@@ -59,7 +61,8 @@ export function ProposalQueue({ proposals }: { proposals: Proposal[] }) {
             variant="ghost"
             className="h-7 px-2 text-xs"
             onClick={async () => {
-              const r = await decideSuggestionAction({ suggestionId: p.id, approve: false });
+              const r = await runAction(() => decideSuggestionAction({ suggestionId: p.id, approve: false }));
+              if (!r) return;
               if (!r.ok) return void toast.error(tErrors(r.error));
               setDone((s) => new Set(s).add(p.id));
             }}
@@ -93,7 +96,8 @@ export function AccessRequestQueue({ requests }: { requests: Request[] }) {
   const visible = requests.filter((r) => !done.has(r.id));
   if (visible.length === 0) return null;
   const decide = async (r: Request, approve: boolean, days: number | null) => {
-    const result = await decideClientAccessAction({ requestId: r.id, approve, days });
+    const result = await runAction(() => decideClientAccessAction({ requestId: r.id, approve, days }));
+    if (!result) return;
     if (!result.ok) return void toast.error(tErrors(result.error));
     toast.success(approve ? t("granted") : t("refused"));
     setDone((s) => new Set(s).add(r.id));
@@ -147,7 +151,8 @@ export function MyAccessRequests({ requests }: { requests: Request[] }) {
               variant="ghost"
               className="h-6 px-1.5 text-xs"
               onClick={async () => {
-                const result = await cancelClientAccessAction({ requestId: r.id });
+                const result = await runAction(() => cancelClientAccessAction({ requestId: r.id }));
+                if (!result) return;
                 if (!result.ok) return void toast.error(tErrors(result.error));
                 router.refresh();
               }}

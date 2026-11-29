@@ -2,10 +2,12 @@ import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import { parseChartSpec } from "@/modules/conversations/chart-spec";
+import { isArtifactKind, readArtifact } from "@/modules/artifacts/parse";
 
 /**
  * An AI answer (Markdown) as simple blocks, the common ground of the Word, PDF, CSV and Excel exports.
- * Citation marks ([S1]) are dropped; a chart becomes the table of its data.
+ * Citation marks ([S1]) are dropped; a chart becomes the table of its data; an artifact block
+ * (````artifact-sheet …) becomes its content, as the artifact's own export reads it.
  */
 
 export type Inline = { text: string; bold?: boolean; italic?: boolean; code?: boolean };
@@ -18,7 +20,7 @@ export type Block =
   | { type: "quote"; inlines: Inline[] }
   | { type: "rule" };
 
-type Node = { type: string; value?: string; depth?: number; ordered?: boolean; lang?: string | null; children?: Node[] };
+type Node = { type: string; value?: string; depth?: number; ordered?: boolean; lang?: string | null; meta?: string | null; children?: Node[] };
 
 const CITATION = /\s?\[S\d{1,2}\]/g;
 
@@ -61,6 +63,14 @@ function toBlocks(node: Node): Block[] {
       return head ? [{ type: "table", header: head, rows }] : [];
     }
     case "code": {
+      const kind = node.lang?.startsWith("artifact-") ? node.lang.slice("artifact-".length) : null;
+      if (kind && isArtifactKind(kind)) {
+        const artifact = readArtifact(kind, node.value ?? "", node.meta ?? "");
+        if (kind === "code") return [{ type: "code", text: artifact.body }];
+        const content = markdownToBlocks(artifact.body);
+        const titled = !artifact.title || content[0]?.type === "heading";
+        return titled ? content : [{ type: "heading", level: 2, inlines: [{ text: artifact.title }] }, ...content];
+      }
       const spec = node.lang === "chart" ? parseChartSpec(node.value ?? "") : null;
       if (spec) {
         return [
@@ -86,9 +96,13 @@ export function markdownToBlocks(markdown: string): Block[] {
 
 export const tablesOf = (blocks: Block[]) => blocks.filter((b): b is Extract<Block, { type: "table" }> => b.type === "table");
 
-/** Whether an answer has a table (or a chart) to export as CSV or Excel. */
+/**
+ * Whether an answer has a table (or a chart) to export as CSV or Excel: exactly what the export
+ * route finds (a quick look first, the full reading only when a table may be there).
+ */
 export function hasTable(markdown: string): boolean {
-  return /^\s*\|.+\|\s*\n\s*\|[\s:|-]+\|/m.test(markdown) || /```chart\s*\n/.test(markdown);
+  if (!/^\s*\|.+\|\s*\n\s*\|[\s:|-]+\|/m.test(markdown) && !/```chart\s*\n/.test(markdown)) return false;
+  return tablesOf(markdownToBlocks(markdown)).length > 0;
 }
 
 /** A number as it should go into a spreadsheet cell ("1 234,50 €" → 1234.5), or null if it is text. */

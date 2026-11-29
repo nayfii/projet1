@@ -14,6 +14,7 @@ import { Label } from "@/components/ui/label";
 import { TEMPLATES } from "../templates";
 import type { WorkflowSummary } from "../server/queries";
 import { createWorkflowAction } from "../server/actions";
+import { useActionTransition } from "@/lib/action-client";
 
 /** Workflows: start from a template or from scratch, and see one's workflows with their state. */
 export function WorkflowsHome({ workflows, canShare }: { workflows: WorkflowSummary[]; canShare: boolean }) {
@@ -26,7 +27,7 @@ export function WorkflowsHome({ workflows, canShare }: { workflows: WorkflowSumm
   const [creating, setCreating] = React.useState<{ template: string | null } | null>(null);
   const [name, setName] = React.useState("");
   const [shared, setShared] = React.useState(false);
-  const [pending, start] = React.useTransition();
+  const [pending, start] = useActionTransition();
 
   const open = (template: string | null) => {
     setName(template ? t(`template.${template}.name` as "template.email_digest.name") : "");

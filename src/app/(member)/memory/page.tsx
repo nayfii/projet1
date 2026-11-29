@@ -36,6 +36,8 @@ export default async function MemoryPage() {
     consciousnessOverview(ctx),
     projectsAvailable(),
   ]);
+  // Relative dates count from this request (an explicit "now": no environment fallback).
+  const now = new Date();
   const company = spaces.find((s) => s.kind === "company");
   const clients = spaces.filter((s) => s.kind === "client" && !s.clientArchived);
   const teams = spaces.filter((s) => s.kind === "team");
@@ -189,7 +191,7 @@ export default async function MemoryPage() {
                     </Link>
                     <span className="mt-0.5 block text-[11.5px] text-muted-foreground">
                       {memoryLabel(a.where.kind, a.where.clientName, t)} · {tc(`origin.${a.sourceType as "auto"}`)} ·{" "}
-                      {format.relativeTime(new Date(a.at))}
+                      {format.relativeTime(new Date(Math.min(Date.parse(a.at), now.getTime())), now)}
                     </span>
                   </li>
                 ))}

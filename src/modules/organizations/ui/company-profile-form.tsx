@@ -1,12 +1,13 @@
 "use client";
 
-import { useActionState, useEffect } from "react";
+import { useEffect } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { Input, Textarea } from "@/components/ui/input";
 import { Field, FormMessage, SubmitButton } from "@/components/ui/form";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { updateCompanyProfileAction } from "../server/actions";
+import { useFormAction } from "@/lib/action-client";
 
 const SIZES = ["1-5", "6-10", "11-25", "26-50", "51-200", "200+"] as const;
 
@@ -31,7 +32,7 @@ export function CompanyProfileForm({
 }) {
   const t = useTranslations("company");
   const tErrors = useTranslations("errors");
-  const [state, action] = useActionState(updateCompanyProfileAction, null);
+  const [state, action] = useFormAction(updateCompanyProfileAction, null);
 
   useEffect(() => {
     if (state?.ok) {

@@ -10,6 +10,7 @@ import { ComingSoon } from "@/components/ui/coming-soon";
 import { cn, initials } from "@/lib/utils";
 import { AVATAR_ERRORS, type AvatarError } from "../files";
 import { chooseAvatarAction, discardAvatarAction, removeAvatarAction } from "../server/actions";
+import { useActionTransition, runAction } from "@/lib/action-client";
 
 type Phase = { kind: "idle" } | { kind: "generating"; photoUrl: string } | { kind: "ready"; previewUrl: string; test: boolean } | { kind: "saving"; previewUrl: string };
 
@@ -44,7 +45,7 @@ export function AvatarStudio({
   const [phase, setPhase] = React.useState<Phase>({ kind: "idle" });
   const [current, setCurrent] = React.useState(currentUrl);
   const [error, setError] = React.useState<AvatarError | null>(null);
-  const [removing, startRemoving] = React.useTransition();
+  const [removing, startRemoving] = useActionTransition();
 
   async function generate(photo: Blob) {
     lastPhoto.current = photo;
@@ -81,9 +82,9 @@ export function AvatarStudio({
   async function keep() {
     if (phase.kind !== "ready") return;
     setPhase({ kind: "saving", previewUrl: phase.previewUrl });
-    const result = await chooseAvatarAction();
-    if (!result.ok || !result.data) {
-      setError("failed");
+    const result = await runAction(() => chooseAvatarAction());
+    if (!result?.ok || !result.data) {
+      if (result) setError("failed");
       setPhase({ kind: "ready", previewUrl: phase.previewUrl, test: false });
       return;
     }
@@ -96,7 +97,7 @@ export function AvatarStudio({
 
   async function discard() {
     setPhase({ kind: "idle" });
-    await discardAvatarAction();
+    await runAction(() => discardAvatarAction());
   }
 
   const busy = phase.kind === "generating" || phase.kind === "saving";

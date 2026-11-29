@@ -1,14 +1,14 @@
 "use client";
 
-import { useTransition } from "react";
 import { useTranslations } from "next-intl";
 import { setLocale } from "../server/actions";
 import { cn } from "@/lib/utils";
+import { useActionTransition } from "@/lib/action-client";
 
 /** FR / EN switch for screens without the app menu (sign-in, onboarding). */
 export function LocaleSwitch({ locale }: { locale: string }) {
   const t = useTranslations("shell");
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useActionTransition();
   return (
     <div role="group" aria-label={t("language")} className="flex rounded-md border bg-card p-0.5 text-xs">
       {(["fr", "en"] as const).map((l) => (

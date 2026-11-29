@@ -16,7 +16,7 @@ import { ModelName } from "@/modules/conversations/ui/provider-mark";
 import { Stat } from "@/modules/usage/ui/stat";
 import { AnimatedNumber } from "@/components/motion/animated-number";
 import { UsageTable } from "@/modules/usage/ui/usage-table";
-import { daysOf, monthRange, recentMonths } from "@/modules/usage/period";
+import { activePeople, daysOf, monthRange, recentMonths } from "@/modules/usage/period";
 
 const WHOLE = { maximumFractionDigits: 0 } as const;
 
@@ -55,7 +55,7 @@ export default async function AdminUsagePage({ searchParams }: PageProps<"/admin
 
   const totals = summary?.totals;
   const days = daysOf(from, to).map((day) => ({ day, credits: summary?.byDay.find((d) => d.day === day)?.credits ?? 0 }));
-  const activeMembers = members.filter((m) => m.status === "active").length;
+  const active = activePeople(summary?.byUser ?? [], members);
   const limit = quota?.status.companyLimit ?? 0;
   const known = new Set(["chat", "agent", "confronter", "embedding", "memory", "handover", "router", "avatar", "client_summary", "dictation", "title", "image", "workflow"]);
   const empty = !summary || (summary.totals.requests === 0 && summary.video.renders === 0);
@@ -77,7 +77,11 @@ export default async function AdminUsagePage({ searchParams }: PageProps<"/admin
               meter={current && limit > 0 ? Math.min(totals.credits / limit, 1) : undefined}
             />
             <Stat label={t("aiRequests")} value={<AnimatedNumber value={totals.requests} format={WHOLE} />} hint={totals.errors ? t("errorsCount", { count: totals.errors }) : undefined} />
-            <Stat label={t("activeUsers")} value={<AnimatedNumber value={totals.active_users} format={WHOLE} />} hint={t("activeUsersHint", { members: activeMembers })} />
+            <Stat
+              label={t("activeUsers")}
+              value={<AnimatedNumber value={active.inTeam} format={WHOLE} />}
+              hint={active.former > 0 ? t("activeUsersHintFormer", { members: active.team, former: active.former }) : t("activeUsersHint", { members: active.team })}
+            />
           </div>
 
           <Chart
@@ -123,7 +127,8 @@ export default async function AdminUsagePage({ searchParams }: PageProps<"/admin
           </section>
 
           <section className="grid gap-6 lg:grid-cols-3">
-            <div className="lg:col-span-2">
+            {/* min-w-0: on a phone the table scrolls inside its card, never the page. */}
+            <div className="min-w-0 lg:col-span-2">
               <UsageTable
                 title={t("byModel")}
                 headers={[t("colModel"), t("requests"), t("credits")]}

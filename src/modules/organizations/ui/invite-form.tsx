@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { CheckIcon, CopyIcon, MailIcon, TriangleAlertIcon } from "lucide-react";
 import { Input, Textarea } from "@/components/ui/input";
@@ -10,6 +10,7 @@ import { Field, SubmitButton } from "@/components/ui/form";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { inviteMembersAction } from "../server/actions";
 import { AVAILABLE_SCOPES, ADMIN_SCOPES } from "../scopes";
+import { useFormAction } from "@/lib/action-client";
 
 /**
  * Invite one or several colleagues. Owners can also invite Admins and choose their scopes.
@@ -27,7 +28,7 @@ export function InviteForm({
   const t = useTranslations("members");
   const tErrors = useTranslations("errors");
   const tScopes = useTranslations("scopes");
-  const [state, action] = useActionState(inviteMembersAction, null);
+  const [state, action] = useFormAction(inviteMembersAction, null);
   const [role, setRole] = useState<"member" | "admin">("member");
 
   const outcomes = state?.ok ? (state.data ?? []) : [];

@@ -12,6 +12,7 @@ import { Markdown } from "@/modules/conversations/ui/markdown";
 import { HANDOVER_SECTIONS, type HandoverSections } from "../handover-sections";
 import { updateHandoverAction } from "../server/actions";
 import type { Handover } from "../server/queries";
+import { useActionTransition } from "@/lib/action-client";
 
 /** Smart Handover: the file the recipient of a transfer finds at the top. Only they see and edit it. */
 export function HandoverCard({ handover, className }: { handover: Handover; className?: string }) {
@@ -24,7 +25,7 @@ export function HandoverCard({ handover, className }: { handover: Handover; clas
   const [sections, setSections] = React.useState<HandoverSections>(handover.sections);
   const [draft, setDraft] = React.useState<HandoverSections>(handover.sections);
   const [editedAt, setEditedAt] = React.useState(handover.editedAt);
-  const [saving, startSaving] = React.useTransition();
+  const [saving, startSaving] = useActionTransition();
   const empty = HANDOVER_SECTIONS.every((k) => !sections[k]);
 
   const save = () =>

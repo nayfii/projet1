@@ -94,6 +94,7 @@ import { artifactsIn, collectArtifacts, editMessage, hasOpenArtifact, type Artif
 import { ArtifactsContext, type ArtifactsApi } from "@/modules/artifacts/ui/artifact-card";
 import { ArtifactPanel } from "@/modules/artifacts/ui/artifact-panel";
 import { ArtifactWorkspace, useStoredWidth } from "@/modules/artifacts/ui/artifact-workspace";
+import { isNetworkError, runAction } from "@/lib/action-client";
 
 type PendingAttachment = {
   key: string;
@@ -123,7 +124,7 @@ type Props = {
   models: PickerModel[];
   autoEnabled: boolean;
   defaultChoice: string;
-  clients: { id: string; name: string }[];
+  clients: { id: string; name: string; restricted?: boolean }[];
   initialClientId: string | null;
   /** May create restricted clients (the quick "create this client" dialog). */
   canRestrictClients: boolean;
@@ -247,7 +248,7 @@ export function ChatView(props: Props) {
   // Read-only participants never write (the database refuses it too).
   const inputBlocked = (blocked && !group) || readOnly;
   // Clients created from this conversation are known right away, before the page data reloads.
-  const [createdClients, setCreatedClients] = React.useState<{ id: string; name: string }[]>([]);
+  const [createdClients, setCreatedClients] = React.useState<{ id: string; name: string; restricted?: boolean }[]>([]);
   const allClients = React.useMemo(() => [...props.clients, ...createdClients], [props.clients, createdClients]);
   // The "link to a client" menu: a search field once the list gets long.
   const [clientQuery, setClientQuery] = React.useState("");
@@ -391,7 +392,16 @@ export function ChatView(props: Props) {
     if (conversationId) return conversationId;
     if (!creating.current) {
       creating.current = (async () => {
-        const result = await createConversationAction({ clientId, modelChoice });
+        let result: Awaited<ReturnType<typeof createConversationAction>>;
+        try {
+          result = await createConversationAction({ clientId, modelChoice });
+        } catch (error) {
+          creating.current = null;
+          if (!isNetworkError(error)) throw error;
+          // Offline: the same notice as in an existing conversation; what was typed stays in the box.
+          setRequestError("server_error");
+          return null;
+        }
         if (!result.ok || !result.data) {
           toast.error(t("createFailed"));
           creating.current = null;
@@ -410,17 +420,20 @@ export function ChatView(props: Props) {
 
   // Set once this person hands the conversation over: the page is about to show their copy instead.
   const departed = React.useRef(false);
-  const refreshParticipants = React.useCallback(async () => {
-    if (!conversationId || departed.current) return;
-    const next = await loadParticipantsAction({ conversationId });
-    if (departed.current) return;
-    // Nobody visible: the viewer no longer has access (transferred or removed from another window).
-    if (next.length === 0) {
-      if (window.location.pathname === `/chat/${conversationId}`) router.push("/chat");
-      return;
-    }
-    setParticipants(next);
-  }, [conversationId, router]);
+  const refreshParticipants = React.useCallback(
+    async (target: string | null = conversationId) => {
+      if (!target || departed.current) return;
+      const next = await loadParticipantsAction({ conversationId: target });
+      if (departed.current) return;
+      // Nobody visible: the viewer no longer has access (transferred or removed from another window).
+      if (next.length === 0) {
+        if (window.location.pathname === `/chat/${target}`) router.push("/chat");
+        return;
+      }
+      setParticipants(next);
+    },
+    [conversationId, router],
+  );
 
   // Real time: colleagues' messages and the answers they ask for, as this person may see them.
   const incoming = React.useRef(new Set<string>());
@@ -440,7 +453,12 @@ export function ChatView(props: Props) {
         while (incoming.current.size > 0) {
           const ids = [...incoming.current].slice(0, 50);
           ids.forEach((x) => incoming.current.delete(x));
-          const fresh = await loadTimelineMessagesAction({ conversationId: target, ids });
+          const fresh = await runAction(() => loadTimelineMessagesAction({ conversationId: target, ids }));
+          if (!fresh) {
+            // Offline: these messages are fetched with the next ones.
+            ids.forEach((x) => incoming.current.add(x));
+            break;
+          }
           if (mounted.current) setMessages((list) => mergeMessages(list, ids, fresh, liveRef.current, props.me.id));
           // A colleague mentions this person ("@Olivier"): a short notice, besides the highlighted message.
           const mine = myTokenRef.current;
@@ -454,9 +472,9 @@ export function ChatView(props: Props) {
   });
   const typingNames = [...typing].map((id) => participants.find((p) => p.userId === id)?.name).filter((n): n is string => Boolean(n));
 
-  async function openAdd(preselected: string[]) {
-    const id = await ensureConversation();
-    if (id) setAdding(preselected);
+  // A new conversation is created only once colleagues are actually added (not when the dialog opens).
+  function openAdd(preselected: string[]) {
+    setAdding(preselected);
   }
 
   // Mentions: "@IA" (the selected model or Auto), "@Claude", "@ChatGPT", "@Gemini" for allowed providers.
@@ -890,7 +908,8 @@ export function ChatView(props: Props) {
   /** Edit an earlier prompt: it and what follows are set aside on the server, then the new version is sent. */
   async function editPrompt(message: TimelineMessage, text: string) {
     if (!conversationId || busy) return;
-    const result = await rewindConversationAction({ messageId: message.id });
+    const result = await runAction(() => rewindConversationAction({ messageId: message.id }));
+    if (!result) return;
     if (!result.ok) return void toast.error(result.error === "validation" ? t("editUnavailable") : tErrors(result.error));
     setMessages((list) => list.filter((m) => m.seq < message.seq));
     await send(undefined, text);
@@ -952,10 +971,10 @@ export function ChatView(props: Props) {
     if (!conversationId) return setFeedMemory((v) => !v);
     const next = !feedMemory;
     setFeedMemory(next);
-    const result = await setConversationFeedMemoryAction({ conversationId, feed: next });
-    if (!result.ok) {
+    const result = await runAction(() => setConversationFeedMemoryAction({ conversationId, feed: next }), { description: t("changeNotSaved") });
+    if (!result?.ok) {
       setFeedMemory(!next);
-      toast.error(tErrors(result.error));
+      if (result) toast.error(tErrors(result.error));
     }
   }
 
@@ -965,10 +984,10 @@ export function ChatView(props: Props) {
     const previousName = clientName;
     setClientId(next);
     if (!conversationId) return;
-    const result = await setConversationClientAction({ conversationId, clientId: next });
-    if (!result.ok) {
+    const result = await runAction(() => setConversationClientAction({ conversationId, clientId: next }), { description: t("changeNotSaved") });
+    if (!result?.ok) {
       setClientId(previous);
-      toast.error(result.error === "no_client_access" ? tErrors("no_client_access") : t("clientLinkFailed"));
+      if (result) toast.error(result.error === "no_client_access" ? tErrors("no_client_access") : t("clientLinkFailed"));
       return;
     }
     chatList.upsert({ id: conversationId, clientId: next, clientName: next ? (nextName ?? allClients.find((c) => c.id === next)?.name ?? null) : null });
@@ -1019,7 +1038,7 @@ export function ChatView(props: Props) {
 
   async function removeAttachment(a: PendingAttachment) {
     setAttachments((current) => current.filter((x) => x.key !== a.key));
-    if (a.id) await removePendingAttachmentAction({ attachmentId: a.id });
+    if (a.id) await runAction(() => removePendingAttachmentAction({ attachmentId: a.id! }));
   }
 
   const memoryTargets = React.useMemo(
@@ -1076,7 +1095,7 @@ export function ChatView(props: Props) {
   React.useEffect(() => {
     actionsRef.current = {
       regenerate: (m, choice) => regenerate(m, choice),
-      invite: (userId) => void openAdd([userId]),
+      invite: (userId) => openAdd([userId]),
       confront: (question) => conversationId && setConfrontTarget({ conversationId, messageId: question.id, excerpt: question.content.slice(0, 200) }),
       learning: (id, state) => setMessages((list) => list.map((x) => (x.id === id ? { ...x, learning: state } : x))),
       edit: (m, text) => void editPrompt(m, text),
@@ -1141,7 +1160,7 @@ export function ChatView(props: Props) {
         <ParticipantsBar
           participants={participants}
           online={online}
-          onAdd={() => void openAdd([])}
+          onAdd={() => openAdd([])}
           canManage={canManagePeople}
           conversationId={conversationId}
           meId={props.me.id}
@@ -1654,11 +1673,13 @@ export function ChatView(props: Props) {
           if (!open) setAdding(null);
         }}
         conversationId={conversationId}
+        ensureConversation={ensureConversation}
+        restrictedClient={clientId && allClients.find((c) => c.id === clientId)?.restricted ? (clientName ?? "") : null}
         title={title}
         colleagues={props.colleagues.filter((c) => !participantIds.has(c.userId))}
         messages={messages}
         preselected={adding ?? []}
-        onAdded={() => void refreshParticipants()}
+        onAdded={(id) => void refreshParticipants(id)}
       />
       {conversationId ? (
         <TransferDialog
@@ -1690,7 +1711,8 @@ export function ChatView(props: Props) {
               variant="destructive"
               onClick={async () => {
                 if (!conversationId) return;
-                const result = await leaveConversationAction({ conversationId });
+                const result = await runAction(() => leaveConversationAction({ conversationId }));
+                if (!result) return;
                 if (!result.ok) {
                   toast.error(tErrors(result.error));
                   return;
@@ -1712,7 +1734,8 @@ export function ChatView(props: Props) {
         initial={title ?? ""}
         onSave={async (value) => {
           if (!conversationId) return;
-          const result = await renameConversationAction({ conversationId, title: value });
+          const result = await runAction(() => renameConversationAction({ conversationId, title: value }));
+          if (!result) return;
           if (!result.ok) {
             toast.error(t("renameFailed"));
             return;
@@ -1736,7 +1759,8 @@ export function ChatView(props: Props) {
               variant="destructive"
               onClick={async () => {
                 if (!conversationId) return;
-                const result = await deleteConversationAction({ conversationId });
+                const result = await runAction(() => deleteConversationAction({ conversationId }));
+                if (!result) return;
                 if (!result.ok) {
                   toast.error(t("deleteFailed"));
                   return;

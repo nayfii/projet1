@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { readFromAppAction } from "../server/actions";
+import { runAction } from "@/lib/action-client";
 
 export type PickerConnection = { id: string; provider: string; accountLabel: string | null; apps: string[] };
 type Hit = { id: string; name: string; modifiedAt: string | null; link: string | null };
@@ -41,8 +42,9 @@ export function AppFilePicker({ connections, onPicked }: { connections: PickerCo
     e?.preventDefault();
     if (!option) return;
     setBusy("search");
-    const result = await readFromAppAction({ connectionId: option.connection.id, capability: option.source.search, input: { query, limit: 15 } });
+    const result = await runAction(() => readFromAppAction({ connectionId: option.connection.id, capability: option.source.search, input: { query, limit: 15 } }));
     setBusy(null);
+    if (!result) return;
     if (!result.ok) {
       toast.error(tRun(result.error));
       return;
@@ -53,7 +55,8 @@ export function AppFilePicker({ connections, onPicked }: { connections: PickerCo
   const pick = async (hit: Hit) => {
     if (!option) return;
     setBusy(hit.id);
-    const result = await readFromAppAction({ connectionId: option.connection.id, capability: option.source.read, input: { id: hit.id } });
+    const result = await runAction(() => readFromAppAction({ connectionId: option.connection.id, capability: option.source.read, input: { id: hit.id } }));
+    if (!result) return void setBusy(null);
     if (!result.ok) {
       setBusy(null);
       toast.error(tRun(result.error));

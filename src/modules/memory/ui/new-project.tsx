@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { createProjectAction } from "../server/project-actions";
+import { useActionTransition } from "@/lib/action-client";
 
 const NO_CLIENT = "none";
 
@@ -24,7 +25,7 @@ export function NewProjectButton({ clients }: { clients: { id: string; name: str
   const [name, setName] = React.useState("");
   const [description, setDescription] = React.useState("");
   const [clientId, setClientId] = React.useState(NO_CLIENT);
-  const [pending, startTransition] = React.useTransition();
+  const [pending, startTransition] = useActionTransition();
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();

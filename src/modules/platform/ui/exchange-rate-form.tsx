@@ -1,17 +1,18 @@
 "use client";
 
-import { useActionState, useEffect } from "react";
+import { useEffect } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 import { FormMessage, SubmitButton } from "@/components/ui/form";
 import { setExchangeRateAction } from "../server/actions";
+import { useFormAction } from "@/lib/action-client";
 
 /** The rate our team uses to compare AI costs (in dollars) with euro prices. */
 export function ExchangeRateForm({ usdToEur }: { usdToEur: number | null }) {
   const t = useTranslations("platformUsage");
   const tErrors = useTranslations("errors");
-  const [state, action] = useActionState(setExchangeRateAction, null);
+  const [state, action] = useFormAction(setExchangeRateAction, null);
   useEffect(() => {
     if (state?.ok) toast.success(t("rateSaved"));
   }, [state, t]);

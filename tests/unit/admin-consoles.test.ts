@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { companyMargin, convert, totalInEur } from "@/modules/platform/margin";
 import { classifyProvider, classifyRenderQueue, type ProviderTraffic, type RenderQueue } from "@/modules/platform/health";
-import { daysOf, monthRange, recentMonths } from "@/modules/usage/period";
+import { activePeople, daysOf, monthRange, recentMonths } from "@/modules/usage/period";
+import { describeEvent } from "@/modules/audit/describe";
+import fr from "../../messages/fr.json";
+import en from "../../messages/en.json";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { ACTIVITY_CATEGORIES, isActivityCategory } from "@/modules/audit/categories";
 
 describe("margins", () => {
@@ -104,5 +109,41 @@ describe("usage periods and activity categories", () => {
     for (const action of ["auth.sign_in", "client.transferred", "hide.settings_updated", "render.requested", "agent.updated", "quota.updated"]) {
       expect(prefixes.some((p) => action.startsWith(p))).toBe(true);
     }
+  });
+});
+
+describe("our console's Journal", () => {
+  // Every action our team's events are written with (SQL functions and the app), read from the source.
+  const sql = readdirSync(join(process.cwd(), "supabase/migrations"))
+    .map((f) => readFileSync(join(process.cwd(), "supabase/migrations", f), "utf8"))
+    .join("\n");
+  const fromSql = [...sql.matchAll(/'platform'[^;]{0,80}?'([a-z_]+\.[a-z_]+)'/g)].map((m) => m[1]);
+  const fromApp = ["platform_admin.joined", "integration_app.saved", "integration_app.removed", "plan.created", "plan.updated", "plan.deleted", "model.created", "model.updated", "model.deleted", "release.launched", "check.requested", "fix.requested", "fix.accepted", "fix.rejected"];
+  const actions = [...new Set([...fromSql, ...fromApp])];
+
+  it("finds our team's actions in the source", () => {
+    expect(actions).toEqual(expect.arrayContaining(["platform_admin.invited", "platform_admin.invite_cancelled", "company.created", "credits.granted"]));
+  });
+
+  it.each(actions.map((a) => [a]))("labels %s in French and English (never the raw code)", (action) => {
+    const d = describeEvent({ action, target_id: null, metadata: { version: "v1.2", open: true } }, {});
+    expect(d.key).not.toBe("other");
+    expect((fr.activity.actions as Record<string, string>)[d.key]).toBeTruthy();
+    expect((en.activity.actions as Record<string, string>)[d.key]).toBeTruthy();
+  });
+});
+
+describe("active people on the Usage page", () => {
+  it("counts the team's people who used the AI, and apart those who no longer have access", () => {
+    const members = [
+      { userId: "a", status: "active" },
+      { userId: "b", status: "active" },
+      { userId: "c", status: "active" },
+      { userId: "d", status: "deactivated" },
+    ];
+    // The audit's case: four people used the AI this month, one was deactivated since.
+    const byUser = [{ user_id: "a" }, { user_id: "b" }, { user_id: "c" }, { user_id: "d" }, { user_id: null }];
+    expect(activePeople(byUser, members)).toEqual({ inTeam: 3, former: 1, team: 3 });
+    expect(activePeople([{ user_id: "a" }], members)).toEqual({ inTeam: 1, former: 0, team: 3 });
   });
 });

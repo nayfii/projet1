@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { UsersIcon } from "lucide-react";
@@ -8,12 +8,13 @@ import { Button } from "@/components/ui/button";
 import { FormMessage, Spinner } from "@/components/ui/form";
 import type { ErrorCode } from "@/lib/errors";
 import { acceptInvitationAction } from "../server/actions";
+import { useActionTransition } from "@/lib/action-client";
 
 export function AcceptInvitation({ token, email }: { token: string; email: string }) {
   const t = useTranslations("invite");
   const tErrors = useTranslations("errors");
   const router = useRouter();
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useActionTransition();
   const [error, setError] = useState<ErrorCode | null>(null);
 
   return (

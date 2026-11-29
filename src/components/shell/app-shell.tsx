@@ -3,7 +3,6 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useTransition } from "react";
 import {
   ActivityIcon,
   BookOpenIcon,
@@ -65,6 +64,7 @@ import { cn } from "@/lib/utils";
 import { HoverPill } from "./hover-pill";
 import { useSidebarFold } from "./use-sidebar-fold";
 import { APPEARANCE_COOKIE_MAX_AGE, SIDEBAR_WIDTH, SIDEBAR_WIDTH_COOKIE } from "@/lib/theme";
+import { useActionTransition } from "@/lib/action-client";
 
 const ICONS = {
   home: HouseIcon,
@@ -429,7 +429,7 @@ function UserMenu({
   labels,
   appearanceHref = "/profile#appearance",
 }: Pick<ShellProps, "user" | "menuLinks" | "locale" | "labels" | "appearanceHref">) {
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useActionTransition();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>

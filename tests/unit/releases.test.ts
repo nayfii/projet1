@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { nextVersion } from "@/lib/version";
 import { nextVersion as scriptNextVersion } from "../../scripts/release/version.mjs";
-import { fixStatus, runStatus } from "@/modules/platform/releases";
+import { checkOutcome, fixStatus, runStatus } from "@/modules/platform/releases";
 
 describe("version numbers", () => {
   it("go v1.0 → v1.1 → … → v1.9 → v1.10, the same in the app and in the launch workflow", () => {
@@ -31,5 +33,20 @@ describe("what the console shows", () => {
     expect(fixStatus({ status: "completed", conclusion: "failure" }, null, created)).toBe("failed");
     expect(fixStatus({ status: "completed", conclusion: "success" }, { state: "closed", merged: true, draft: false }, created)).toBe("accepted");
     expect(fixStatus(null, { state: "closed", merged: false, draft: false }, created)).toBe("rejected");
+  });
+});
+
+describe("Aperçu (the check of the live version)", () => {
+  it("never says 'all good' for a check that looked at no screen", () => {
+    expect(checkOutcome({ status: "passed", results: [] })).toBe("unchecked");
+    expect(checkOutcome({ status: "passed", results: null })).toBe("unchecked");
+    expect(checkOutcome({ status: "passed", results: [{ screen: "home", ok: true }] })).toBe("passed");
+    expect(checkOutcome({ status: "passed", results: [{ screen: "home", ok: true }, { screen: "chat", ok: false }] })).toBe("failed");
+    expect(checkOutcome({ status: "failed", results: [{ screen: "home", ok: true }] })).toBe("failed");
+  });
+
+  it("the check script records an empty check as failed", () => {
+    const script = readFileSync(join(process.cwd(), "scripts/verify/check.mjs"), "utf8");
+    expect(script).toMatch(/results\.length > 0 && results\.every\(/);
   });
 });

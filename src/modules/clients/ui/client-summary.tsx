@@ -1,34 +1,38 @@
 "use client";
 
 import * as React from "react";
-import { useFormatter, useTranslations } from "next-intl";
+import { useFormatter, useNow, useTranslations } from "next-intl";
 import { RefreshCwIcon, SparklesIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Markdown } from "@/modules/conversations/ui/markdown";
 import { clientSummaryAction } from "../server/actions";
 import type { ClientSummary } from "../server/summary";
 import { Skeleton } from "@/components/ui/skeleton";
+import { runAction } from "@/lib/action-client";
 
 /** "En bref": the client in a few lines, made by the AI from what this person may open. */
 export function ClientSummaryCard({ clientId }: { clientId: string }) {
   const t = useTranslations("clients");
   const format = useFormatter();
+  // An explicit "now" (next-intl would otherwise fall back to the environment's clock, with a warning).
+  const now = useNow({ updateInterval: 60_000 });
   const [state, setState] = React.useState<ClientSummary | null>(null);
   const [loading, setLoading] = React.useState(true);
 
   const load = React.useCallback(
     async (refresh: boolean) => {
       setLoading(true);
-      setState(await clientSummaryAction({ clientId, refresh }));
+      const result = await runAction(() => clientSummaryAction({ clientId, refresh }));
+      if (result !== undefined) setState(result);
       setLoading(false);
     },
     [clientId],
   );
   React.useEffect(() => {
     let cancelled = false;
-    void clientSummaryAction({ clientId }).then((result) => {
+    void runAction(() => clientSummaryAction({ clientId })).then((result) => {
       if (cancelled) return;
-      setState(result);
+      if (result !== undefined) setState(result);
       setLoading(false);
     });
     return () => {
@@ -70,7 +74,7 @@ export function ClientSummaryCard({ clientId }: { clientId: string }) {
             <Markdown>{state.text}</Markdown>
           </div>
           <p className="mt-4 text-xs text-muted-foreground">
-            {t("summaryFootnote", { date: format.relativeTime(new Date(state.createdAt)) })}
+            {t("summaryFootnote", { date: format.relativeTime(new Date(Math.min(Date.parse(state.createdAt), now.getTime())), now) })}
           </p>
         </div>
       ) : (

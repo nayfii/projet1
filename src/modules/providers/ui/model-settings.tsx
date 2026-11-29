@@ -14,6 +14,7 @@ import { ProviderDot } from "@/modules/conversations/ui/provider-mark";
 import { modelDisplay, MODEL_CHOICE_AUTO, type ModelTier } from "../catalog";
 import { PROVIDER_IDS, type ProviderId } from "../types";
 import { saveModelSettingsAction } from "../server/actions";
+import { useActionTransition } from "@/lib/action-client";
 
 type Model = { id: string; provider: ProviderId; label: string; tier: ModelTier; configured: boolean };
 
@@ -30,7 +31,7 @@ export function ModelSettings({
   const [allowed, setAllowed] = React.useState(new Set(initial.allowed));
   const [autoEnabled, setAutoEnabled] = React.useState(initial.autoEnabled);
   const [defaultChoice, setDefaultChoice] = React.useState(initial.defaultModelId ?? MODEL_CHOICE_AUTO);
-  const [saving, startSaving] = React.useTransition();
+  const [saving, startSaving] = useActionTransition();
 
   const defaultValid = defaultChoice === MODEL_CHOICE_AUTO ? autoEnabled : allowed.has(defaultChoice);
   const dirty =

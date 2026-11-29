@@ -35,6 +35,28 @@ export function ColleaguePicker({
   const input = React.useRef<HTMLInputElement>(null);
   const list = React.useRef<HTMLUListElement>(null);
   const root = React.useRef<HTMLDivElement>(null);
+  // A press elsewhere while the list is open (often a button under it: "Annuler", "Ajouter"): the
+  // list folds once the press is over, so what was pressed does not move away before the click lands.
+  const pressing = React.useRef(false);
+  const foldAfterPress = React.useRef(false);
+  React.useEffect(() => {
+    if (!open) return;
+    const down = () => (pressing.current = true);
+    const up = () => {
+      pressing.current = false;
+      if (!foldAfterPress.current) return;
+      foldAfterPress.current = false;
+      window.setTimeout(() => setOpen(false), 0);
+    };
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", up, true);
+    return () => {
+      window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", up, true);
+    };
+  }, [open]);
 
   const matches = React.useMemo(() => colleagues.filter((c) => matchesSearch(query, c.name, c.email, c.expertise.join(" "))), [colleagues, query]);
   const shown = matches.slice(0, SHOWN);
@@ -86,7 +108,9 @@ export function ColleaguePicker({
       ref={root}
       className="space-y-2"
       onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false);
+        if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+        if (pressing.current) foldAfterPress.current = true;
+        else setOpen(false);
       }}
     >
       <label htmlFor={id} className="block text-sm font-medium">

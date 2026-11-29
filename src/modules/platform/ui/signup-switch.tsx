@@ -5,12 +5,13 @@ import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { Switch } from "@/components/ui/switch";
 import { setOpenSignupAction } from "../server/app-actions";
+import { useActionTransition } from "@/lib/action-client";
 
 /** Who may create a company: only those our team invites (launch), or anyone signed in. */
 export function SignupSwitch({ open }: { open: boolean }) {
   const t = useTranslations("platform");
   const tErrors = useTranslations("errors");
-  const [pending, start] = React.useTransition();
+  const [pending, start] = useActionTransition();
   return (
     <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border px-4 py-3">
       <span>

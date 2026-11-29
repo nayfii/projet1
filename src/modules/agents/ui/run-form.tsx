@@ -23,6 +23,8 @@ import type { AgentDetail } from "../server/queries";
 import { ToolEditor } from "./tool-editor";
 import type { ToolEditorContext } from "./turn-into-tool-dialog";
 import { DictationField } from "@/modules/dictation/ui/dictation-field";
+import { useActionTransition, runAction } from "@/lib/action-client";
+import { Swap } from "@/components/motion/swap";
 
 /** Key under which the first message of a run waits for the conversation screen to send it. */
 export const RUN_STORAGE_PREFIX = "tool-run:";
@@ -64,13 +66,15 @@ export function RunForm({
   );
   // Files chosen in "files" fields, uploaded with the first message once the run starts.
   const [files, setFiles] = React.useState<Record<string, File[]>>({});
-  const [running, startRunning] = React.useTransition();
+  const [running, startRunning] = useActionTransition();
   const [sending, setSending] = React.useState<{ done: number; total: number } | null>(null);
   const text = agentText(agent, t as unknown as DynamicT);
   const allFiles = Object.values(files).flat();
   const [editing, setEditing] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
   const missing = invalidRunFields(agent.inputFields, values);
+  // Said beside "Lancer" (greyed): which fields still need something, not only the "*".
+  const missingLabels = agent.inputFields.filter((f) => missing.includes(f.key)).map((f) => text.field(f));
 
   const run = () =>
     startRunning(async () => {
@@ -188,7 +192,13 @@ export function RunForm({
           </details>
         ) : null}
         <div className="flex items-center justify-between gap-3 pt-1">
-          <p className="text-xs text-muted-foreground" aria-live="polite">{sending ? t("uploadingFiles", { done: sending.done + 1, total: sending.total }) : t("runHint")}</p>
+          <p className="text-xs text-muted-foreground" aria-live="polite" data-testid="run-hint">
+            {sending ? (
+              t("uploadingFiles", { done: sending.done + 1, total: sending.total })
+            ) : (
+              <Swap id={missingLabels.length ? "missing" : "ready"}>{missingLabels.length ? t("missingFields", { fields: missingLabels.join(", ") }) : t("runHint")}</Swap>
+            )}
+          </p>
           <Button type="submit" variant="brand" disabled={!agent.usable || missing.length > 0 || running}>
             {running ? <Spinner /> : <PlayIcon />}
             {t("run")}
@@ -232,7 +242,8 @@ export function RunForm({
             <Button
               variant="destructive"
               onClick={async () => {
-                const result = await deleteToolAction({ id: agent.id });
+                const result = await runAction(() => deleteToolAction({ id: agent.id }));
+                if (!result) return;
                 if (!result.ok) {
                   toast.error(tErrors(result.error));
                   return;
@@ -268,7 +279,7 @@ function EditDialog({ agent, editor, onClose }: { agent: AgentDetail; editor: To
     output_format: agent.outputFormat,
   });
   const [visibility, setVisibility] = React.useState<Visibility>(agent.visibility);
-  const [saving, startSaving] = React.useTransition();
+  const [saving, startSaving] = useActionTransition();
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[90dvh] max-w-2xl overflow-y-auto" closeLabel={tCommon("close")}>

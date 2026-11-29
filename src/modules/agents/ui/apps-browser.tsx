@@ -8,6 +8,7 @@ import { SearchIcon, StarIcon } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import { runAction } from "@/lib/action-client";
 import { setFavoriteAppAction } from "../server/actions";
 import { DepartmentIcon } from "./department-icon";
 
@@ -42,9 +43,9 @@ export function AppsBrowser({ apps, departments, recent }: { apps: BrowserApp[];
       else s.delete(app.id);
       return s;
     });
-    const result = await setFavoriteAppAction({ agentId: app.id, favorite: next });
-    if (!result.ok) {
-      toast.error(tErrors(result.error));
+    const result = await runAction(() => setFavoriteAppAction({ agentId: app.id, favorite: next }), { description: t("favoriteNotSaved") });
+    if (!result?.ok) {
+      if (result) toast.error(tErrors(result.error), { description: t("favoriteNotSaved") });
       setFavorites((prev) => {
         const s = new Set(prev);
         if (next) s.delete(app.id);

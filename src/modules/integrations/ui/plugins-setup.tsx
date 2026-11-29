@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import type { PluginsSetup, ProviderSetupView } from "../server/provider-apps";
 import { checkProviderAppAction, removeProviderAppAction, saveProviderAppAction, type PluginCheck } from "../server/provider-app-actions";
 import { PluginTile } from "./provider-logo";
+import { useActionTransition } from "@/lib/action-client";
 
 /**
  * Our console → Plugins: for each provider, what to register (steps, the redirect address, the
@@ -107,7 +108,7 @@ function Prerequisites({ setup }: { setup: PluginsSetup }) {
           )}
         </StatusLine>
         <StatusLine ok={setup.appUrlIssue === null} warn={setup.appUrlIssue === "local"}>
-          <span className="font-medium">{t("appUrl")}</span> <span className="font-mono text-xs">{setup.appUrl}</span>
+          <span className="font-medium">{t("appUrl")}</span> <span className="break-all font-mono text-xs">{setup.appUrl}</span>
           {setup.appUrlIssue ? <span className="mt-1 block text-muted-foreground">{t(`appUrlIssue.${setup.appUrlIssue}`)}</span> : null}
         </StatusLine>
       </ul>
@@ -131,8 +132,8 @@ function ProviderSetupCard({ provider, keyConfigured, tableReady }: { provider: 
   const [secret, setSecret] = React.useState("");
   const [check, setCheck] = React.useState<PluginCheck | null>(null);
   const [removing, setRemoving] = React.useState(false);
-  const [pending, start] = React.useTransition();
-  const [checking, startCheck] = React.useTransition();
+  const [pending, start] = useActionTransition();
+  const [checking, startCheck] = useActionTransition();
   const ready = provider.source !== null && keyConfigured;
   const hasSecret = !!provider.saved && !provider.saved.unreadable;
   const canSave = tableReady && keyConfigured && clientId.trim().length > 0 && (hasSecret || secret.trim().length > 0);
@@ -222,7 +223,8 @@ function ProviderSetupCard({ provider, keyConfigured, tableReady }: { provider: 
         </ol>
       </details>
 
-      <div className="mt-4 grid gap-4 md:grid-cols-2">
+      {/* *:min-w-0: a long address is cut with "…" (copy button beside it) instead of widening the page. */}
+      <div className="mt-4 grid gap-4 *:min-w-0 md:grid-cols-2">
         <div className="space-y-1.5">
           <h4 className="text-xs font-medium text-muted-foreground">{t("redirectTitle")}</h4>
           <div className="flex items-center gap-2">

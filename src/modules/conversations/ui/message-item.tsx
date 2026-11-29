@@ -55,6 +55,7 @@ import { mentionsPerson, type PersonToken } from "@/modules/collaboration/mentio
 import { ConfrontationView } from "@/modules/confronter/ui/confrontation-view";
 import type { ConfrontationProgress } from "@/modules/confronter/types";
 import { hasTable } from "@/modules/exports/blocks";
+import { useDownload } from "@/lib/download";
 import { ArtifactCard, ArtifactMessageContext } from "@/modules/artifacts/ui/artifact-card";
 import { artifactSource, artifactsIn, textBeforeArtifacts } from "@/modules/artifacts/parse";
 
@@ -488,8 +489,11 @@ function AssistantMessage({
   LearningProps) {
   const t = useTranslations("chat");
   const tCollab = useTranslations("collaboration");
+  const download = useDownload();
   const [copied, setCopied] = React.useState(false);
   const [openSource, setOpenSource] = React.useState<number | null>(null);
+  // Read once per answer (the full reading only runs when a table may be there).
+  const table = React.useMemo(() => message.status === "complete" && hasTable(message.content), [message.status, message.content]);
   // Also while a colleague's request is being answered (real time shows the answer once written).
   const waiting = (live || message.status === "streaming") && !message.content;
   const brand = message.model ? modelDisplay(message.model.provider, message.model.label).brand : "";
@@ -569,11 +573,9 @@ function AssistantMessage({
         <MemoryLine messageId={message.id} memory={message.memory} learning={message.learning} onLearning={(state) => onLearning?.(state)} />
       ) : null}
       {pdfAsked && message.status === "complete" && message.content.trim() && !live ? (
-        <Button asChild variant="outline" size="sm" className="gap-1.5">
-          <a href={`/api/messages/${message.id}/export?format=pdf`} download>
-            <DownloadIcon />
-            {t("downloadPdf")}
-          </a>
+        <Button variant="outline" size="sm" className="gap-1.5" onClick={() => void download(`/api/messages/${message.id}/export?format=pdf`)}>
+          <DownloadIcon />
+          {t("downloadPdf")}
         </Button>
       ) : null}
       <SourceSheet source={message.sources.find((x) => x.position === openSource) ?? null} onClose={() => setOpenSource(null)} />
@@ -619,7 +621,7 @@ function AssistantMessage({
           ) : null}
           {message.status === "complete" ? <SaveToMemory message={message} memoryTargets={memoryTargets} conversationId={conversationId} /> : null}
           {!confrontation && !imageAnswer && message.status === "complete" ? <ConfrontButton onConfront={onConfront} /> : null}
-          {message.status === "complete" && message.content.trim() ? <ExportMenu messageId={message.id} table={hasTable(message.content)} /> : null}
+          {message.status === "complete" && message.content.trim() ? <ExportMenu messageId={message.id} table={table} /> : null}
           {canRegenerate ? (
             <>
               <Tooltip content={t("regenerate")}>
@@ -695,6 +697,7 @@ function WebSourceList({ sources }: { sources: TimelineMessage["webSources"] }) 
 
 function ExportMenu({ messageId, table }: { messageId: string; table: boolean }) {
   const t = useTranslations("chat");
+  const download = useDownload();
   const formats = [
     ["docx", t("exportDocx")],
     ["pdf", t("exportPdf")],
@@ -717,10 +720,8 @@ function ExportMenu({ messageId, table }: { messageId: string; table: boolean })
       <DropdownMenuContent align="start" className="w-56">
         <DropdownMenuLabel>{t("export")}</DropdownMenuLabel>
         {formats.map(([format, label]) => (
-          <DropdownMenuItem key={format} asChild>
-            <a href={`/api/messages/${messageId}/export?format=${format}`} download>
-              {label}
-            </a>
+          <DropdownMenuItem key={format} onSelect={() => void download(`/api/messages/${messageId}/export?format=${format}`)}>
+            {label}
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>

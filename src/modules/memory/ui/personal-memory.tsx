@@ -7,6 +7,7 @@ import { CheckIcon, LockIcon, PencilIcon, PlusIcon, Trash2Icon, XIcon } from "lu
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { addPersonalNoteAction, deletePersonalNoteAction, updatePersonalNoteAction } from "../server/personal-actions";
+import { useActionTransition } from "@/lib/action-client";
 
 /** "What the AI knows about me": the person's own notes, used for them only. */
 export function PersonalMemory({ notes }: { notes: { id: string; content: string }[] }) {
@@ -14,7 +15,7 @@ export function PersonalMemory({ notes }: { notes: { id: string; content: string
   const tErrors = useTranslations("errors");
   const [draft, setDraft] = React.useState("");
   const [editing, setEditing] = React.useState<{ id: string; content: string } | null>(null);
-  const [busy, startBusy] = React.useTransition();
+  const [busy, startBusy] = useActionTransition();
   const run = (action: () => Promise<{ ok: boolean; error?: string }>, done?: () => void) =>
     startBusy(async () => {
       const result = await action();

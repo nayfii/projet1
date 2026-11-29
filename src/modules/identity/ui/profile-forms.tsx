@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useTransition } from "react";
+import { useEffect } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -10,6 +10,7 @@ import { Field, FormMessage, SubmitButton } from "@/components/ui/form";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { setLocale, updateMyProfile } from "../server/actions";
 import { updateMyCardAction } from "@/modules/organizations/server/actions";
+import { useActionTransition, useFormAction } from "@/lib/action-client";
 
 export function ProfileForms(props: {
   email: string;
@@ -22,9 +23,9 @@ export function ProfileForms(props: {
   const t = useTranslations("profile");
   const tShell = useTranslations("shell");
   const tErrors = useTranslations("errors");
-  const [profileState, profileAction] = useActionState(updateMyProfile, null);
-  const [cardState, cardAction] = useActionState(updateMyCardAction, null);
-  const [localePending, startLocale] = useTransition();
+  const [profileState, profileAction] = useFormAction(updateMyProfile, null);
+  const [cardState, cardAction] = useFormAction(updateMyCardAction, null);
+  const [localePending, startLocale] = useActionTransition();
 
   useEffect(() => {
     if (profileState?.ok) toast.success(t("saved"));

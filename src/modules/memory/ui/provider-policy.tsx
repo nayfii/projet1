@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Switch } from "@/components/ui/switch";
 import { AssistantAvatar } from "@/modules/avatars/ui/assistant-avatar";
 import { setProviderPolicyAction } from "../server/consciousness-actions";
+import { runAction } from "@/lib/action-client";
 
 const PROVIDERS = ["anthropic", "openai", "google"] as const;
 
@@ -36,10 +37,10 @@ export function ProviderPolicy({ spaceId, blocked }: { spaceId: string; blocked:
                 onCheckedChange={async (on) => {
                   const next = on ? value.filter((x) => x !== p) : [...value, p];
                   setValue(next);
-                  const result = await setProviderPolicyAction({ spaceId, blocked: next as ("openai" | "anthropic" | "google")[] });
-                  if (!result.ok) {
+                  const result = await runAction(() => setProviderPolicyAction({ spaceId, blocked: next as ("openai" | "anthropic" | "google")[] }));
+                  if (!result?.ok) {
                     setValue(value);
-                    toast.error(tErrors(result.error));
+                    if (result) toast.error(tErrors(result.error));
                   }
                 }}
               />

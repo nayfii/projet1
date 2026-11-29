@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { MailIcon } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -11,6 +11,7 @@ import { signInWithPasswordAction } from "../server/password-actions";
 import Link from "next/link";
 import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/ui/password-input";
+import { useFormAction } from "@/lib/action-client";
 
 type LoginFormProps = {
   next: string;
@@ -28,8 +29,8 @@ export function LoginForm(props: LoginFormProps) {
 function LoginFlow({ next, googleEnabled, linkError, showLocalMailHint, onReset }: LoginFormProps & { onReset: () => void }) {
   const t = useTranslations("auth");
   const tErrors = useTranslations("errors");
-  const [linkState, linkAction] = useActionState(sendMagicLink, null);
-  const [passwordState, passwordAction] = useActionState(signInWithPasswordAction, null);
+  const [linkState, linkAction] = useFormAction(sendMagicLink, null);
+  const [passwordState, passwordAction] = useFormAction(signInWithPasswordAction, null);
   const sentTo = linkState?.ok ? linkState.data?.email : null;
 
   return (

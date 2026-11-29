@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useFormatter, useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { LayersIcon, PencilIcon, PlusIcon } from "lucide-react";
@@ -16,6 +16,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { PlanRow } from "../server/queries";
 import { savePlanAction } from "../server/actions";
+import { useFormAction } from "@/lib/action-client";
 
 export function PlansManager({ header, plans }: { header: { title: string; description: string }; plans: PlanRow[] }) {
   const t = useTranslations("platform");
@@ -95,7 +96,7 @@ function PlanForm({ plan, onSaved }: { plan: PlanRow | null; onSaved: () => void
   const t = useTranslations("platform");
   const tErrors = useTranslations("errors");
   const tCommon = useTranslations("common");
-  const [state, action] = useActionState(savePlanAction, null);
+  const [state, action] = useFormAction(savePlanAction, null);
 
   useEffect(() => {
     if (state?.ok) {

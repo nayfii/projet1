@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { transferClientAction, transferConversationAction } from "../server/actions";
 import type { Colleague } from "../server/queries";
 import { HistoryWarnings, useHistoryWarnings } from "./people";
+import { runAction } from "@/lib/action-client";
 
 /**
  * Transfer a conversation or a restricted client to a colleague, after confirmation. The AI drafts a
@@ -47,16 +48,25 @@ export function TransferDialog({
   async function submit() {
     if (!recipient) return;
     setRunning(true);
-    const result =
+    const result = await runAction(() =>
       target.kind === "conversation"
-        ? await transferConversationAction({ conversationId: target.id, toUserId: recipient.userId })
-        : await transferClientAction({ clientId: target.id, toUserId: recipient.userId });
+        ? transferConversationAction({ conversationId: target.id, toUserId: recipient.userId })
+        : transferClientAction({ clientId: target.id, toUserId: recipient.userId }),
+    );
     setRunning(false);
+    if (!result) return;
     if (!result.ok) {
       toast.error(tErrors(result.error));
       return;
     }
-    toast.success(result.data?.aiGenerated ? t("transferDone", { name: recipient.name }) : t("transferDoneNoAi", { name: recipient.name }));
+    toast.success(
+      result.data?.aiGenerated
+        ? t("transferDone", { name: recipient.name })
+        : // A memory kept away from every allowed AI provider: the handover file is left for the person to write.
+          result.data && "aiSkipped" in result.data && result.data.aiSkipped === "provider_restricted"
+          ? t("transferDoneRestricted", { name: recipient.name })
+          : t("transferDoneNoAi", { name: recipient.name }),
+    );
     onOpenChange(false);
     const copyId = result.data && "copyId" in result.data && typeof result.data.copyId === "string" ? result.data.copyId : null;
     onTransferred(copyId);

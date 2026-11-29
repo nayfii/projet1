@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { Markdown } from "@/modules/conversations/ui/markdown";
 import { parseTables, slidesOf, tablesToMarkdown, type ArtifactVersion, type SheetTable } from "../parse";
 import { ARTIFACT_ICONS } from "./artifact-card";
+import { useDownload } from "@/lib/download";
 
 const DOWNLOADS: Record<ArtifactVersion["kind"], ("pdf" | "docx" | "md" | "xlsx" | "csv" | "code")[]> = {
   document: ["pdf", "docx", "md"],
@@ -46,6 +47,7 @@ export function ArtifactPanel({
 }) {
   const t = useTranslations("artifacts");
   const format = useFormatter();
+  const download = useDownload();
   const current = versions.find((v) => v.version === version) ?? versions.at(-1)!;
   const Icon = ARTIFACT_ICONS[current.kind];
   const title = current.title || t(`kind.${current.kind}`);
@@ -118,10 +120,8 @@ export function ArtifactPanel({
           <DropdownMenuContent align="end" className="w-52">
             <DropdownMenuLabel>{t("download")}</DropdownMenuLabel>
             {DOWNLOADS[current.kind].map((f) => (
-              <DropdownMenuItem key={f} asChild>
-                <a href={`/api/messages/${current.messageId}/artifacts/${current.index}?format=${f}`} download>
-                  {t(`format.${f}`)}
-                </a>
+              <DropdownMenuItem key={f} onSelect={() => void download(`/api/messages/${current.messageId}/artifacts/${current.index}?format=${f}`)}>
+                {t(`format.${f}`)}
               </DropdownMenuItem>
             ))}
           </DropdownMenuContent>

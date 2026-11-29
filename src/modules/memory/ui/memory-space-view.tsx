@@ -25,7 +25,6 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Input, Textarea } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/form";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { AnimatePresence, motion } from "motion/react";
 import { PRESET, SPRING } from "@/lib/motion";
@@ -36,6 +35,8 @@ import { decideSuggestionAction, deleteDocumentAction, deleteEntryAction, propos
 import { EntryDialog } from "./entry-dialog";
 import { DocumentUploader } from "./document-uploader";
 import { AppFilePicker, type PickerConnection } from "@/modules/integrations/ui/app-file-picker";
+import { useActionTransition, runAction } from "@/lib/action-client";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
 type Tab = "entries" | "documents" | "suggestions";
 
@@ -156,7 +157,7 @@ function EntriesList({
   const router = useRouter();
   const [editing, setEditing] = React.useState<EntryRow | null>(null);
   const [deleting, setDeleting] = React.useState<EntryRow | null>(null);
-  const [busy, startBusy] = React.useTransition();
+  const [busy, startBusy] = useActionTransition();
   const [highlight, setHighlight] = React.useState<string | null>(null);
 
   React.useEffect(() => {
@@ -265,7 +266,8 @@ function EntriesList({
         onCancel={() => setDeleting(null)}
         onConfirm={async () => {
           if (!deleting) return;
-          const result = await deleteEntryAction({ entryId: deleting.id });
+          const result = await runAction(() => deleteEntryAction({ entryId: deleting.id }));
+          if (!result) return;
           if (result.ok) toast.success(t("entryDeleted"));
           else toast.error(tErrors(result.error));
           setDeleting(null);
@@ -340,7 +342,8 @@ function DocumentsList({ documents, canWrite, spaceId }: { documents: DocumentRo
         onCancel={() => setDeleting(null)}
         onConfirm={async () => {
           if (!deleting) return;
-          const result = await deleteDocumentAction({ documentId: deleting.id });
+          const result = await runAction(() => deleteDocumentAction({ documentId: deleting.id }));
+          if (!result) return;
           if (result.ok) toast.success(t("documentDeleted"));
           else toast.error(tErrors(result.error));
           setDeleting(null);
@@ -400,7 +403,7 @@ export function SuggestionCard({
   const router = useRouter();
   const [title, setTitle] = React.useState(suggestion.title);
   const [content, setContent] = React.useState(suggestion.content);
-  const [busy, startBusy] = React.useTransition();
+  const [busy, startBusy] = useActionTransition();
   const [done, setDone] = React.useState<null | "approved" | "rejected">(null);
 
   const decide = (approve: boolean) =>
@@ -452,26 +455,6 @@ export function SuggestionCard({
 }
 
 function ConfirmDelete({ open, title, body, onCancel, onConfirm }: { open: boolean; title: string; body: string; onCancel: () => void; onConfirm: () => Promise<void> }) {
-  const tCommon = useTranslations("common");
   const t = useTranslations("memory");
-  const [busy, startBusy] = React.useTransition();
-  return (
-    <Dialog open={open} onOpenChange={(o) => !o && onCancel()}>
-      <DialogContent className="max-w-md" closeLabel={tCommon("close")}>
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{body}</DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <Button variant="ghost" onClick={onCancel}>
-            {tCommon("cancel")}
-          </Button>
-          <Button variant="destructive" disabled={busy} onClick={() => startBusy(onConfirm)}>
-            {busy ? <Spinner /> : null}
-            {t("delete")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
+  return <ConfirmDialog open={open} onOpenChange={(o) => !o && onCancel()} title={title} body={body} confirmLabel={t("delete")} destructive onConfirm={onConfirm} />;
 }

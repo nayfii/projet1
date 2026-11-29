@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
@@ -11,6 +11,7 @@ import { Spinner } from "@/components/ui/form";
 import { PROVIDER_BRANDS, PROVIDER_ERROR_CODES } from "@/modules/providers/types";
 import { checkAllModelsAction } from "../server/actions";
 import type { ModelCheck } from "../server/model-check";
+import { useActionTransition } from "@/lib/action-client";
 
 /**
  * "Test each model": once the AI keys are in place, every model the product uses is tried for real,
@@ -20,7 +21,7 @@ export function ModelCheckPanel() {
   const t = useTranslations("platformHealth");
   const tErrors = useTranslations("errors");
   const router = useRouter();
-  const [pending, start] = useTransition();
+  const [pending, start] = useActionTransition();
   const [result, setResult] = useState<{ testMode: boolean; checks: ModelCheck[] } | null>(null);
   const reason = (code: string | null) => t(`codes.${(PROVIDER_ERROR_CODES as readonly string[]).includes(code ?? "") ? code! : "unknown"}` as "codes.unknown");
   const working = result?.checks.filter((c) => c.ok).length ?? 0;

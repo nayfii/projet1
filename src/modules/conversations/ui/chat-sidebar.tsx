@@ -25,6 +25,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Spinner } from "@/components/ui/form";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { runAction } from "@/lib/action-client";
 import {
   deleteConversationAction,
   renameConversationAction,
@@ -148,9 +149,9 @@ function SearchPanel({ onPick }: { onPick: () => void }) {
     let cancelled = false;
     const timer = setTimeout(async () => {
       setLoading(true);
-      const result = await searchConversationsAction(q);
+      const result = await runAction(() => searchConversationsAction(q));
       if (!cancelled) {
-        setHits(result);
+        if (result) setHits(result);
         setLoading(false);
       }
     }, 250);
@@ -244,23 +245,31 @@ function ConversationRow({ item, active }: { item: ChatListItem; active: boolean
     if (active) markSeen(item.id);
   }, [active, item.id, markSeen]);
 
+  // Shown at once; not saved (offline, refused), the previous state comes back and the person is told.
   const rename = async () => {
     const next = title.trim();
     setRenaming(false);
-    if (!next || next === item.title) return;
+    const previous = item.title;
+    if (!next || next === previous) return;
     upsert({ id: item.id, title: next, lastMessageAt: item.lastMessageAt });
-    const result = await renameConversationAction({ conversationId: item.id, title: next });
-    if (!result.ok) toast.error(tErrors(result.error));
+    const result = await runAction(() => renameConversationAction({ conversationId: item.id, title: next }), { description: t("renameNotSaved") });
+    if (result?.ok) return;
+    upsert({ id: item.id, title: previous, lastMessageAt: item.lastMessageAt });
+    setTitle(previous ?? "");
+    if (result) toast.error(tErrors(result.error), { description: t("renameNotSaved") });
   };
   const setFlag = async (flag: "pin" | "archive", on: boolean) => {
     const now = new Date().toISOString();
+    const before = { id: item.id, pinnedAt: item.pinnedAt ?? null, archivedAt: item.archivedAt ?? null, lastMessageAt: item.lastMessageAt };
     upsert(flag === "pin" ? { id: item.id, pinnedAt: on ? now : null, lastMessageAt: item.lastMessageAt } : { id: item.id, archivedAt: on ? now : null, pinnedAt: null, lastMessageAt: item.lastMessageAt });
-    const result =
-      flag === "pin"
-        ? await setConversationPinnedAction({ conversationId: item.id, pinned: on })
-        : await setConversationArchivedAction({ conversationId: item.id, archived: on });
-    if (!result.ok) toast.error(tErrors(result.error));
-    else if (flag === "archive" && on) toast(t("archivedToast"), { action: { label: t("undo"), onClick: () => void setFlag("archive", false) } });
+    const result = await runAction(
+      () => (flag === "pin" ? setConversationPinnedAction({ conversationId: item.id, pinned: on }) : setConversationArchivedAction({ conversationId: item.id, archived: on })),
+      { description: t("changeNotSaved") },
+    );
+    if (!result?.ok) {
+      upsert(before);
+      if (result) toast.error(tErrors(result.error), { description: t("changeNotSaved") });
+    } else if (flag === "archive" && on) toast(t("archivedToast"), { action: { label: t("undo"), onClick: () => void setFlag("archive", false) } });
   };
 
   if (renaming) {
@@ -365,7 +374,8 @@ function ConversationRow({ item, active }: { item: ChatListItem; active: boolean
               variant="destructive"
               onClick={async () => {
                 setConfirmDelete(false);
-                const result = await deleteConversationAction({ conversationId: item.id });
+                const result = await runAction(() => deleteConversationAction({ conversationId: item.id }));
+                if (!result) return;
                 if (!result.ok) return void toast.error(tErrors(result.error));
                 remove(item.id);
                 if (active) router.push("/chat");

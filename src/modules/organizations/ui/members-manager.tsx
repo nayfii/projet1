@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useFormatter, useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { MailIcon, MoreHorizontalIcon, PlusIcon, ShieldIcon, UserMinusIcon, UserCheckIcon, PencilIcon, UsersRoundIcon } from "lucide-react";
@@ -13,6 +13,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/form";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -25,6 +26,7 @@ import { revokeInvitationAction, setMemberTeamAction, updateMemberAction } from 
 import { ADMIN_SCOPES, AVAILABLE_SCOPES, type AdminScope } from "../scopes";
 import type { MemberRow } from "../server/queries";
 import { InviteForm } from "./invite-form";
+import { useActionTransition } from "@/lib/action-client";
 
 type Invitation = { id: string; email: string; role: "owner" | "admin" | "manager" | "member"; createdAt: string };
 
@@ -49,7 +51,8 @@ export function MembersManager({
   const [inviteOpen, setInviteOpen] = useState(false);
   const [editing, setEditing] = useState<{ member: MemberRow; asManager: boolean } | null>(null);
   const [scopesFor, setScopesFor] = useState<MemberRow | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [deactivating, setDeactivating] = useState<MemberRow | null>(null);
+  const [pending, startTransition] = useActionTransition();
 
   const run = (fn: () => Promise<{ ok: boolean; error?: ErrorCode }>, success: string) =>
     startTransition(async () => {
@@ -139,7 +142,7 @@ export function MembersManager({
                       {m.status === "active" ? (
                         <DropdownMenuItem
                           destructive
-                          onSelect={() => run(() => updateMemberAction({ userId: m.userId, status: "deactivated" }), t("updated"))}
+                          onSelect={() => setDeactivating(m)}
                         >
                           <UserMinusIcon />
                           {t("deactivate")}
@@ -162,6 +165,22 @@ export function MembersManager({
           );
         })}
       </Card>
+
+      <ConfirmDialog
+        open={deactivating !== null}
+        onOpenChange={(open) => !open && setDeactivating(null)}
+        title={t("deactivateTitle", { name: deactivating?.fullName ?? deactivating?.email ?? "" })}
+        body={t("deactivateBody")}
+        confirmLabel={t("deactivate")}
+        destructive
+        onConfirm={async () => {
+          if (!deactivating) return;
+          const result = await updateMemberAction({ userId: deactivating.userId, status: "deactivated" });
+          if (!result.ok) return void toast.error(tErrors(result.error ?? "unknown"));
+          toast.success(t("updated"));
+          setDeactivating(null);
+        }}
+      />
 
       {invitations.length > 0 ? (
         <section className="space-y-3">
@@ -234,7 +253,7 @@ function EditMemberDialog({
   const [jobTitle, setJobTitle] = useState(member.jobTitle ?? "");
   const [expertise, setExpertise] = useState(member.expertise.join(", "));
   const [team, setTeam] = useState(member.teamName ?? "");
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useActionTransition();
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -298,7 +317,7 @@ function ScopesDialog({ member, onClose }: { member: MemberRow; onClose: () => v
   const [scopes, setScopes] = useState<AdminScope[]>(
     member.adminScopes.filter((s): s is AdminScope => (ADMIN_SCOPES as readonly string[]).includes(s)),
   );
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useActionTransition();
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>

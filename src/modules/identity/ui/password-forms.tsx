@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { useActionState } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
@@ -11,12 +10,13 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Field, FormMessage, SubmitButton } from "@/components/ui/form";
 import { PasswordInput } from "@/components/ui/password-input";
 import { requestPasswordResetAction, setPasswordAction } from "../server/password-actions";
+import { useFormAction } from "@/lib/action-client";
 
 /** "Forgot password": the address, then always the same answer (never tells whether an account exists). */
 export function ForgotPasswordForm() {
   const t = useTranslations("auth");
   const tErrors = useTranslations("errors");
-  const [state, action] = useActionState(requestPasswordResetAction, null);
+  const [state, action] = useFormAction(requestPasswordResetAction, null);
   const sentTo = state?.ok ? state.data?.email : null;
 
   if (sentTo) {
@@ -59,7 +59,7 @@ export function ResetPasswordForm({ email }: { email: string }) {
   const t = useTranslations("auth");
   const tPassword = useTranslations("password");
   const tErrors = useTranslations("errors");
-  const [state, action] = useActionState(setPasswordAction, null);
+  const [state, action] = useFormAction(setPasswordAction, null);
   return (
     <div className="w-full max-w-sm space-y-8">
       <div className="space-y-2">
@@ -82,7 +82,7 @@ export function PasswordCard({ hasPassword, needsCurrent }: { hasPassword: boole
   const t = useTranslations("password");
   const tAuth = useTranslations("auth");
   const tErrors = useTranslations("errors");
-  const [state, action] = useActionState(setPasswordAction, null);
+  const [state, action] = useFormAction(setPasswordAction, null);
   const formRef = React.useRef<HTMLFormElement>(null);
   React.useEffect(() => {
     if (state?.ok) {

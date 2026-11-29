@@ -75,6 +75,18 @@ const KNOWN = new Set<string>([
   "fix_requested",
   "fix_accepted",
   "fix_rejected",
+  // Our console (Journal): our team and the platform's settings.
+  "platform_admin_joined",
+  "platform_admin_invited",
+  "platform_admin_invite_cancelled",
+  "platform_admin_removed",
+  "app_saved",
+  "app_deleted",
+  "settings_signup",
+  "settings_apps",
+  "settings_web_search_rate",
+  "settings_avatar_rate",
+  "settings_image_rate",
 ]);
 
 type EventLike = { action: string; target_id: string | null; metadata: Json };
@@ -112,6 +124,8 @@ export function describeEvent(
       provider: event.target_id ?? "",
       ok: meta.ok === true ? "yes" : "no",
       rate: typeof meta.usd_to_eur === "number" ? meta.usd_to_eur : 0,
+      version: String(meta.version ?? ""),
+      open: meta.open === true ? "yes" : "no",
     },
   };
 }

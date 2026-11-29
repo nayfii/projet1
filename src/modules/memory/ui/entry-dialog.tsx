@@ -9,6 +9,7 @@ import { Field, Spinner } from "@/components/ui/form";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { createEntryAction, updateEntryAction } from "../server/actions";
+import { useActionTransition } from "@/lib/action-client";
 
 export type MemoryTarget = { spaceId: string; label: string };
 
@@ -36,7 +37,7 @@ export function EntryDialog({
   const t = useTranslations("memory");
   const tErrors = useTranslations("errors");
   const tCommon = useTranslations("common");
-  const [saving, startSaving] = React.useTransition();
+  const [saving, startSaving] = useActionTransition();
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

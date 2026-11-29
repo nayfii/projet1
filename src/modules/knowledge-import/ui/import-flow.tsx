@@ -10,6 +10,7 @@ import { clip, shortHash } from "../adapters";
 import { exportFingerprint, readExport } from "../archive";
 import { IMPORT_LIMITS, ImportReadError, type ImportedItem, type ImportSource, type ImportWarning, type ParsedExport } from "../types";
 import { analyzeImportBatchAction, finishAnalysisAction, startImportAction } from "../server/actions";
+import { runAction } from "@/lib/action-client";
 
 const SOURCES: ImportSource[] = ["chatgpt", "claude", "gemini", "perplexity", "files"];
 const ACCEPT = ".zip,.json,.md,.markdown,.txt,.html,.htm,.csv,.pdf,.docx";
@@ -63,13 +64,16 @@ export function ImportFlow({ onboarding = false }: { onboarding?: boolean }) {
 
   const start = async (ready: Ready) => {
     const selected = ready.items.slice(0, IMPORT_LIMITS.analysed);
-    const result = await startImportAction({
-      source: ready.parsed.source,
-      fileName: ready.fileNames.join(", ").slice(0, 255),
-      fingerprint: exportFingerprint(ready.parsed, ready.fileNames),
-      found: ready.items.length + ready.parsed.skipped,
-      selected: selected.length,
-    });
+    const result = await runAction(() =>
+      startImportAction({
+        source: ready.parsed.source,
+        fileName: ready.fileNames.join(", ").slice(0, 255),
+        fingerprint: exportFingerprint(ready.parsed, ready.fileNames),
+        found: ready.items.length + ready.parsed.skipped,
+        selected: selected.length,
+      }),
+    );
+    if (!result) return;
     if (!result.ok) {
       setPhase({ kind: "error", code: result.error });
       return;

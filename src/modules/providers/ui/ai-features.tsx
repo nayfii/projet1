@@ -1,19 +1,20 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { BrainIcon, GlobeIcon, ImageIcon, MicIcon } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { saveAiFeaturesAction } from "../server/actions";
+import { useActionTransition } from "@/lib/action-client";
 
 /** Company switches: client memory fed automatically, voice dictation, web search, images. Each saves at once. */
 export function AiFeatures({ initial }: { initial: { autoClientMemory: boolean; dictation: boolean; webSearch: boolean; images: boolean } }) {
   const t = useTranslations("aiFeatures");
   const tErrors = useTranslations("errors");
   const [state, setState] = useState(initial);
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useActionTransition();
 
   const save = (key: "autoClientMemory" | "dictation" | "webSearch" | "images", value: boolean) => {
     const previous = state;

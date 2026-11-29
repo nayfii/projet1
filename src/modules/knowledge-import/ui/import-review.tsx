@@ -13,6 +13,7 @@ import { memoryLabel } from "@/modules/memory/labels";
 import { defaultDestination, PERSONAL, type ImportDestination } from "../destinations";
 import type { PendingProposal } from "../server/queries";
 import { applyImportAction } from "../server/actions";
+import { useActionTransition } from "@/lib/action-client";
 
 type Row = PendingProposal & { checked: boolean; destination: string; editing: boolean };
 
@@ -32,7 +33,7 @@ export function ImportReview({ importId, proposals, destinations }: { importId: 
       return { ...p, destination, checked: !p.sensitive && destination === PERSONAL, editing: false };
     }),
   );
-  const [pending, startTransition] = React.useTransition();
+  const [pending, startTransition] = useActionTransition();
   const update = (id: string, patch: Partial<Row>) => setRows((all) => all.map((r) => (r.id === id ? { ...r, ...patch } : r)));
   const name = (d: ImportDestination) => (d.kind === "personal" ? t("destination.personal") : d.kind === "client" ? tMemory("clientMemoryNamed", { client: d.name ?? "" }) : memoryLabel(d.kind, d.name, tMemory));
   const audience = (id: string) => {

@@ -1,6 +1,5 @@
 "use client";
 
-import { useActionState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { ArrowRightIcon } from "lucide-react";
@@ -12,6 +11,7 @@ import { setPasswordAction } from "@/modules/identity/server/password-actions";
 import { PasswordInput } from "@/components/ui/password-input";
 import type { ActionResult } from "@/lib/errors";
 import { AvatarStudio } from "@/modules/avatars/ui/avatar-studio";
+import { useFormAction } from "@/lib/action-client";
 
 export function WelcomeForm({
   companyName,
@@ -38,7 +38,7 @@ export function WelcomeForm({
   const tAuth = useTranslations("auth");
   const router = useRouter();
 
-  const [state, action] = useActionState(async (_: ActionResult | null, formData: FormData): Promise<ActionResult> => {
+  const [state, action] = useFormAction(async (_: ActionResult | null, formData: FormData): Promise<ActionResult> => {
     const profile = await updateMyProfile(null, formData);
     if (!profile.ok) return profile;
     const card = await updateMyCardAction(null, formData);

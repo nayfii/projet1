@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
@@ -19,6 +19,7 @@ import type { ClientRow } from "../server/queries";
 import { deleteClientAction, setClientAssignmentAction, updateClientAction } from "../server/actions";
 import { ClientForm } from "./client-form";
 import { AvatarStack } from "./client-badges";
+import { useActionTransition } from "@/lib/action-client";
 
 type Member = { userId: string; name: string };
 
@@ -42,7 +43,7 @@ export function ClientsManager({
   const [creating, setCreating] = useState(startWithNew);
   const [assigning, setAssigning] = useState<ClientRow | null>(null);
   const [deleting, setDeleting] = useState<ClientRow | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useActionTransition();
 
   const update = (input: Parameters<typeof updateClientAction>[0], success: string) =>
     startTransition(async () => {
@@ -184,7 +185,7 @@ function DeleteClientDialog({ client, onClose }: { client: ClientRow; onClose: (
   const tErrors = useTranslations("errors");
   const tCommon = useTranslations("common");
   const [name, setName] = useState("");
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useActionTransition();
   const matches = name.trim().toLowerCase() === client.name.trim().toLowerCase();
 
   return (
@@ -239,7 +240,7 @@ export function ClientAccessDialog({
   const tErrors = useTranslations("errors");
   const tCommon = useTranslations("common");
   const [assigned, setAssigned] = useState(new Set(client.assignees.map((a) => a.userId)));
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useActionTransition();
 
   const toggle = (userId: string, value: boolean) =>
     startTransition(async () => {
