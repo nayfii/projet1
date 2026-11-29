@@ -1,0 +1,456 @@
+# Chat parity — what the assistants do in their own chat, and how Cendr does it natively
+
+Written 2026-11-29 for Missions 14–17 (docs/MASTER_PLAN.md, "14–17 scope reminder"). Documents only: no code was
+changed for this file. **Requirements and their real state stay in docs/FEATURE_MATRIX.md** (CHAT rows); this file adds
+the comparison with the reference products, the native design for each capability and the build order. When a step
+lands, update its row here and the matching CHAT row there.
+
+**How this was checked.** Code read at the current tree: `src/modules/artifacts/*`, `conversations/*` (Markdown
+renderer, chart spec, ready-to-send blocks, chat service stages, context builder, system prompt), `providers/*`
+(`call-model.ts`, adapters, registry, catalogue), `images/*`, `render/*` (sandboxed Motion Design preview),
+`exports/*`, `workflows/nodes.ts`, `src/lib/csp.ts`, `src/proxy.ts`, `next.config.ts`. Engines that already exist:
+docs/ARCHITECTURE.md §A3 (every row below extends one of them). Budgets: docs/PERFORMANCE_BASELINE.md §5 and §7.
+Reference products: web searches made on 2026-11-29; each capability cites its source (list at the end). Some vendor
+help pages could not be opened from this session (help.openai.com, support.google.com and gemini.google are not on its
+network allowlist): for those, the capability comes from the search results quoting the page, and the URL is given so
+it can be checked. Plans, regions and age limits change what each product offers; this is not a claim about any
+particular account. Reference products are named only to describe a capability: nothing of their names, logos or
+interface is reused (CLAUDE.md §13).
+
+**Legend.**
+- *State in Cendr*: **Done** (works, with the file that proves it; "blocked" = the code exists, a key or credit is
+  missing) · **Partial** · **Missing**.
+- *Priority*: **P0** = the core of the founder's request, or needed by the acceptance scenarios A, C, D or by other
+  rows: build first · **P1** = high daily value for an SME team: build in 14–17 · **P2** = valuable: in 14–17 if time
+  allows · **P3** = later, kept in the plan.
+- *Cost*: "no server cost" = runs in the person's browser; "server CPU" = runs in our own functions, nothing to buy;
+  "paid" = a paid outside service. Every new library: licence and version checked at install (MIT / Apache-2.0 / BSD /
+  ISC, pinned, at least two weeks old) and registered in docs/DEPENDENCIES_AND_BLOCKERS.md. Sizes are estimates, to be
+  measured at the step.
+
+## Summary
+
+48 capabilities compared: **11 Done** (2 of them blocked by keys or credit), **13 Partial**, **24 Missing**.
+Already at parity: answers in Markdown with tables and code, documents in the right panel with versions and
+downloads, ready-to-send cards, image analysis, file text analysis, dictation, downloads in PDF / Word / Excel / CSV,
+creating a reusable tool from a conversation, custom assistants and project spaces; image creation and web search are
+built and wait for keys. The largest gaps are live HTML in the panel (apps, sites, dashboards, prototypes), diagrams,
+interactive components (quiz, flashcards, forms, calculators), targeted and undoable artifact editing, deep research,
+code execution, reading aloud and voice, and scheduled tasks from the chat.
+
+## 1. The matrix
+
+Sources are numbered `[O…]` OpenAI (ChatGPT), `[A…]` Anthropic (Claude), `[G…]` Google (Gemini), `[P…]` Perplexity,
+`[L…]` Langdock — full URLs in §4. "M" is the mission. Paths are relative to `src/modules/` unless they start with
+`src/`, `docs/`, `tests/` or `e2e/`.
+
+### A. Chat foundations (Mission 14)
+
+| # | Capability | Reference (source) | State in Cendr (proof) | How Cendr does it natively, provider-independent | P | M | Dependency / blocker |
+|---|---|---|---|---|---|---|---|
+| CP-01 | Answer blocks drawn by kind (chart, card, diagram, quiz…), heavy ones loaded on demand, with a text fallback | Writing and code blocks [O2]; visuals inside answers [A2] | **Partial**: a fixed switch in `conversations/ui/markdown.tsx` (`pre`: chart, artifact, copy-*, hyperframes, editplan); one lazy block (`render/ui/edit-plan-block.tsx` via `React.lazy`) | One registry: block language → hand-written validator (like `conversations/chart-spec.ts`, so zod stays out of the first load), lazy component, text fallback, export fallback; used by `markdown.tsx` and `exports/blocks.ts`. No library · no server cost | P0 | 14 | — |
+| CP-02 | Switching model keeps what was created (artifacts, results, files) | Cendr's own promise (CLAUDE.md §4.1 "Continue with Claude"; MASTER_PLAN scenario A) | **Partial** (MOD-21): one context builder `conversations/context.ts`; artifacts travel as text inside messages; no typed parts for results | Typed message parts (text, artifact, block and its result, web sources, attachments) derived by one pure function from the stored text, read by `context.ts`, `artifacts/parse.ts` and the exports; results (a quiz score, a computation) reach the next model, whoever it is, as compact text. No new table · no server cost | P0 | 14 | — |
+| CP-03 | Chat page split into parts (composer, timeline, header, workspace) | — (maintainability: ARCHITECTURE R10) | **Partial**: `conversations/ui/chat-view.tsx` is 2,274 lines | Split without changing behaviour, under the existing e2e suite, before adding the panel, voice and research controls | P1 | 14 | — |
+| CP-04 | Very long conversations: load older messages; live text after a reload | — | **Partial**: the page shows the newest 1,000 messages (Mission 07); CHAT-12 (the answer appears when done) | "Load older" by key; replay of a streaming answer from stored progress | P3 | 14 | coordinate with Mission 28 pass 2 (the page sending ~100 messages) |
+
+### B. Rendering inside answers (Mission 15)
+
+| # | Capability | Reference (source) | State in Cendr (proof) | How Cendr does it natively, provider-independent | P | M | Dependency / blocker |
+|---|---|---|---|---|---|---|---|
+| CP-05 | Markdown, tables, code blocks with copy | Code blocks [O2]; all products | **Done**: `conversations/ui/markdown.tsx` (raw HTML never rendered; images in answers never loaded) | — | — | — | — |
+| CP-06 | Syntax highlighting in code | Code blocks [O2] | **Missing**: `CodeBlock` is a plain `<pre>` | highlight.js core + ~15 common languages (BSD-3-Clause), loaded on demand, applied once the block is closed · no server cost | P1 | 15 | — |
+| CP-07 | Math formulas | LaTeX rendering [A8]; `\( \)` and `\[ \]` delimiters [O12] | **Missing**: `$$…$$` shows as raw text | remark-math + rehype-katex + KaTeX (all MIT), loaded only for an answer holding `$$`, `\(` or `\[`; single `$` off so amounts ("15 $") never turn into math; MathML output for screen readers · no server cost | P1 | 15 | — |
+| CP-08 | Charts in answers | Interactive bar, line, pie, scatter charts [O3]; charts inside answers [A2]; charts from data [L2] | **Partial**: line and bar, ≤ 3 series, with a data table (`conversations/chart-spec.ts`, `conversations/ui/chart.tsx`, CHAT-20) | Same SVG renderer extended: area, stacked bar, scatter, donut ≤ 5 parts; check the chart against the answer's table (CHAT-20 gap); colours from `--chart-*` tokens. No library · no server cost | P2 | 15 | — |
+| CP-09 | Diagrams and schemas: flowcharts, sequence diagrams, mind maps, org charts, Gantt, timelines | "Diagrams and flowcharts" [A1]; diagrams inside answers [A2] | **Missing** | ` ```mermaid ` blocks drawn by Mermaid (MIT; it bundles DOMPurify, Apache-2.0 / MPL-2.0 dual — used under Apache-2.0), loaded on demand, `securityLevel: "strict"`; an org chart is a top-down flowchart; large diagrams open in the right panel; SVG / PNG download made in the browser · no server cost | P0 | 15 | — |
+| CP-10 | A custom interactive visual made for one question | Interactive visuals in the chat [A2]; dynamic view [G9] | **Missing** | Small ` ```html ` blocks shown inline in the same sandboxed frame as CP-20 (height through the frame's message bridge); native components (CP-11 to CP-16) preferred whenever one fits · no server cost | P2 | 15 | after CP-20 |
+
+### C. Interactive components (Mission 15)
+
+| # | Capability | Reference (source) | State in Cendr (proof) | How Cendr does it natively, provider-independent | P | M | Dependency / blocker |
+|---|---|---|---|---|---|---|---|
+| CP-11 | Quiz / QCM with answers recorded and a score | Study mode quizzes [O9]; quizzes [G7], "quiz" from a Canvas document [G1] | **Missing** (CHAT-19, scenario C) | ` ```quiz ` JSON checked by a hand-written validator; lazy component; the answers and the score are posted as a "post" turn (the existing `TurnKind` of `conversations/server/chat-service.ts`, as artifact edits are), with a compact result the next model reads (CP-02). No new table (RLS of `messages`) · no server cost | P0 | 15 | — |
+| CP-12 | Flashcards | Flashcards [O9b]; flashcards [G7b] | **Missing** | ` ```flashcards `, same registry; the card turns with the motion tokens (transform and opacity; reduced motion → crossfade); "known / to review" posted as a result | P1 | 15 | — |
+| CP-13 | Forms in the chat (collect information, then the AI continues) | "Small interactive tools" [A1]; dynamic view [G9] | **Missing** in the chat; app forms exist (`agents/definitions.ts`, the app run form) | ` ```form ` reusing the app form's field kinds; the filled form is posted as the person's message (Hide masks it like any message) | P1 | 15 | — |
+| CP-14 | Calculators and simulators | Compound-interest curve and clickable tables in answers [A2]; dynamic view [G9] | **Missing** (CHAT-21) | ` ```calculator `: inputs and formulas computed live by our own small arithmetic parser (no `eval`, bounded length and depth); richer simulators as HTML artifacts (CP-20). No library · no server cost | P2 | 15 | — |
+| CP-15 | Timelines and comparators | Infographics and web pages from a document [G1]; visuals in answers [A2] | **Partial**: Markdown tables only | ` ```timeline ` and ` ```compare ` native components (dates; criteria with the best value marked); Mermaid's timeline as an alternative | P2 | 15 | — |
+| CP-16 | Maps | A map with local results in search answers [O8] | **Missing** | ` ```map ` points on a static SVG base map (Natural Earth, public domain; d3-geo, ISC), on demand; coordinates written by the model are labelled approximate · no server cost | P3 | 15 | street-level maps need a tile provider (paid, or a strict usage policy): founder |
+| CP-17 | Ready-to-send content (e-mail, message, post, prompt) | Writing blocks [O2] | **Done**: `CopyBlock` in `conversations/ui/markdown.tsx` (CHAT-10) | Moves into the registry of CP-01 | — | 14 | — |
+
+### D. The right panel — Canvas / Artifacts style (Mission 16)
+
+| # | Capability | Reference (source) | State in Cendr (proof) | How Cendr does it natively, provider-independent | P | M | Dependency / blocker |
+|---|---|---|---|---|---|---|---|
+| CP-18 | Documents beside the chat: versions, editing by hand, AI rewrite, PDF / Word / Markdown | Canvas [O1]; Docs artifacts [A1]; Canvas [G1]; Document Editor [L3] | **Done**: `artifacts/parse.ts`, `artifacts/ui/artifact-panel.tsx`, `src/app/api/messages/[id]/artifacts/[index]/route.ts` (CHAT-17) | — | — | — | real-model format check (keys) |
+| CP-19 | Spreadsheets: edit cells, Excel / CSV; formulas | Sheets [A1] and `.xlsx` files [A3]; sheets [O10]; spreadsheets [P1] | **Partial**: Markdown tables, cell editor, XLSX and CSV (`SheetEditor` in `artifact-panel.tsx`, `exports/server/render.ts`); no formulas | Simple formulas (`=SUM(B2:B9)`, arithmetic) computed in the view by CP-14's parser and written as real Excel formulas by exceljs (MIT, already used) · server CPU | P2 | 16 | — |
+| CP-20 | Apps, sites, dashboards, prototypes (live HTML) | Single-page websites, dashboards, interactive tools [A1]; HTML / React rendered in a sandbox [O2]; web pages [G1]; apps and dashboards [P1]; Sites [O10] | **Missing** (CHAT-21). Precedent: the Motion Design preview runs AI-written code in an opaque-origin frame behind a policy that blocks every request (`render/ui/motion-preview.tsx`, `render/composition.ts`) | New kind `artifact-html` in the artifact engine; Preview / Code tabs; the document is served to a sandboxed frame (`sandbox="allow-scripts"` only) with its own policy: no network, no outside resources; HTML download; libraries, if offered, served from our own vendor route (as `/api/render/vendor/[name]`) · no server cost | P0 | 16 | — |
+| CP-21 | React components preview | React rendered in a sandbox [O2] | **Missing** | Later: JSX compiled inside the frame (sucrase, MIT) with React served from our vendor route | P2 | 16 | after CP-20 |
+| CP-22 | Asking in the chat changes the open artifact; select a passage and ask | Highlight a section to focus the edit [O1]; "Edit with Claude" on highlighted text [A1] | **Partial**: the "same id" rule in `conversations/system-prompt.ts` (`FILES_RULES`); the chat does not tell the model which artifact is open; no selection | The open artifact's key and the selected passage go with the message; one line in the per-turn context (`buildTurnContext`, so the cached system prompt is unchanged); a "Modifier avec l'IA" control on a selection in the panel | P0 | 16 | — |
+| CP-23 | Restore an earlier version (undo) and compare versions | — (the references handle versions unevenly: branches from earlier messages [A1]); founder's scenario D | **Partial**: version picker and "show latest" (`artifact-panel.tsx`) | "Restaurer" posts the old content as a new version (the existing save path); a comparison view with jsdiff (BSD-3-Clause), on demand, by word (documents), line (code) or cell (sheets) · no server cost | P0 | 16 | — |
+| CP-24 | Presentations: view, present, PowerPoint | Slides to PowerPoint / PDF [A1], `.pptx` files [A3]; slides [O10]; PowerPoint [L2] | **Partial**: slide view, PDF and Markdown (`SlidesView`; the download route allows `pdf`, `md` for slides) | `toPptx` in `exports/server/render.ts` with pptxgenjs (MIT); a full-screen present mode in the panel · server CPU | P1 | 16 | — |
+| CP-25 | Writing and coding shortcuts (length, reading level, tone, fix, translate) | Canvas shortcuts [O1] | **Missing** | A menu in the panel that posts a predefined instruction through CP-22 | P2 | 16 | — |
+| CP-26 | Suggestions shown in place, applied in one click | Comment bubbles with "Apply" [O1]; slide comments [A1] | **Missing** | Later: proposals as a list of replacements, applied as a new version | P3 | 16 | — |
+| CP-27 | Full screen, sharing, link to a client or project, reuse | Sharing and publishing [A1]; export of a report to Docs [G2] | **Missing** (CHAT-18: artifacts live inside messages) | An `artifacts` table fed by the existing parser (additive migration, RLS like `messages`), sharing through the participant rights, links to clients and projects | P2 | 16 | — |
+| CP-28 | Animation previews | Motion template to MP4 (beta) [A1] | **Partial**: the HyperFrames preview exists only inside the Motion Design app (`render/ui/motion-preview.tsx`) | CSS / Web Animations inside HTML artifacts (CP-20); the HyperFrames preview reused for compositions | P3 | 16 | MP4 needs the render worker hosted (DEPENDENCIES #9) |
+
+### E. Multimodal, research, code, voice (Mission 17)
+
+| # | Capability | Reference (source) | State in Cendr (proof) | How Cendr does it natively, provider-independent | P | M | Dependency / blocker |
+|---|---|---|---|---|---|---|---|
+| CP-29 | Image creation | Images [O5]; images [G4]; images [P2c]; images [L2] | **Done, blocked**: `images/server/generate.ts`, `images/intent.ts`, "Image" in the "+" menu (CHAT-16); OpenAI's image model only | A second image provider through the registry (`providers/server/registry.ts` `imageModel` per provider; Gemini's image model), catalogue rows, company choice | P2 | 17 | OpenAI credit; Google key |
+| CP-30 | Image editing | Edit with a selected area [O5]; edits with several images [G4] | **Partial**: the whole image changed by an instruction, on the attached or the last image (image turn in `chat-service.ts`) | Select an area → a mask sent with the edit | P3 | 17 | same |
+| CP-31 | Image analysis | All products; image uploads [P2b] | **Done**: image parts in `conversations/context.ts` (last 6 messages), catalogue `supportsImages` | — (images are never masked by Hide: documented in docs/SECURITY.md) | — | — | — |
+| CP-32 | File analysis (PDF, Word, Excel, CSV, text) | Files in data analysis [O3]; uploads [L2] | **Done** for text: `documents/server/extract.ts`, 40,000 characters per file, 5 files (CHAT-07) | Calculations over the data → CP-37 | — | — | — |
+| CP-33 | Scanned PDFs and text inside images (OCR) | Data analysis warns that scans and image tables are unreliable [O3] | **Missing** (CHAT-33, HIDE-12) | tesseract.js + pdf.js (both Apache-2.0) in a background worker, so Hide can mask text found in images and scans become readable · no server cost in the browser, server CPU in the worker | P2 | 17 | — |
+| CP-34 | Web search with cited pages | Web search [A4b]; search [O8]; web search [L2]; Perplexity's core product | **Done, blocked**: the providers' own search tools (`webSearchTools` in `providers/server/adapters/*`), pages listed under the answer (CHAT-14) | — | — | 17 | OpenAI credit; Anthropic key with web search switched on in its console; Gemini key |
+| CP-35 | Deep research (plan → many searches → cited report) | Deep research [O4]; Deep Research [G2]; Research [A4]; Deep Research [P2]; deep research [L2] | **Missing** (CHAT-22) | Plan shown and editable → credit estimate before running (Confronter's dialog, `confronter/ui/confront-dialog.tsx`) → searches side by side through `callModel({ webSearch })` with the chosen model's provider (all three have their own search tool) → report as an `artifact-document` with its sources; `CreditBudget` per run; progress streamed (Confronter's pattern). No new service | P1 | 17 | the same keys; the credit cost of a research, set in our console |
+| CP-36 | Turn a report into another format (quiz, page, slides, audio summary) | "Create" from a Canvas document: Audio Overview, quiz, infographic, web page [G1][G3] | **Missing** | "Créer à partir de ce rapport" reusing CP-11, CP-20 and CP-24; an audio summary after CP-41 | P2 (audio P3) | 16–17 | premium voices for the audio |
+| CP-37 | Code execution and data analysis | Python in a notebook [O3], "Run" on code blocks [O2]; code execution and file creation [A3]; data analysis [L4] | **Missing** (CHAT-23) | Recommended: Python in the browser (Pyodide, MPL-2.0) in a worker inside a sandboxed frame with no network; the page hands over the attachment's bytes; results shown under the block and sent to the AI on request (Hide masks them) · no server cost. Alternatives: a hosted sandbox in the EU (paid), our render worker | P1 | 17 | founder: approach, and Pyodide's licence (MPL-2.0, outside MIT / Apache / BSD / ISC) |
+| CP-38 | Reading an answer aloud | Read Aloud [O6b] | **Missing** | The browser's speech (Web Speech API) with on-device voices only; the text from `exports/blocks.ts` (code and tables announced, not read) · no server cost, nothing leaves the device | P1 | 17 | — |
+| CP-39 | Voice conversation | Voice [O6]; voice mode on web, desktop and mobile, hands-free or push-to-talk [A5]; Live [G5]; voice mode [P2] | **Missing** (CHAT-27); dictation exists (DIC-01) | Turn by turn: dictation's capture and pause detection (`dictation/*`) → the answer → read aloud sentence by sentence (CP-38 or CP-41); Hide masks the transcript as today; real-time speech-to-speech stays out (docs/DICTATION.md: not compatible with our functions) | P2 | 17 | OpenAI credit (transcription) |
+| CP-40 | Dictation | Dictation vs voice mode [A5] | **Done**: `dictation/*` (DIC-01–04) | — | — | — | OpenAI credit |
+| CP-41 | Natural voices | Voice settings [O6] | **Missing** | OpenAI's speech model through `callMedia` (a new kind "speech" in the registry), a company switch like dictation's, credits per 1,000 characters set in our console (no price in code) · paid per use | P2 | 17 | OpenAI credit; decision on protected values (§3) |
+| CP-42 | Camera or screen shared during a voice conversation | Camera and screen sharing in Live [G5] | **Missing** | Not planned: not in the founder's list | P3 | — | — |
+
+### F. Files and automation from the chat (Missions 16–17)
+
+| # | Capability | Reference (source) | State in Cendr (proof) | How Cendr does it natively, provider-independent | P | M | Dependency / blocker |
+|---|---|---|---|---|---|---|---|
+| CP-43 | Downloadable files from any answer (PDF, Word, Excel, CSV) | Excel, PowerPoint, Word, PDF files [A3]; PDF / Word export [L3]; documents and sheets [O10] | **Done**: `exports/server/render.ts`, `src/app/api/messages/[id]/export/route.ts` (CHAT-15, CHAT-24) | PowerPoint and HTML downloads come with CP-24 and CP-20 | — | 16 | — |
+| CP-44 | Scheduled tasks created from the chat | Scheduled tasks [O7]; scheduled actions [G6]; Tasks [P3]; recurring tasks [A6] | **Missing** (CHAT-25); the engine exists (`workflows/nodes.ts` `trigger.schedule`, `workflows/server/engine.ts`) | The wish to repeat detected by rules (like `images/intent.ts`) → a "Planifier" card → a workflow on the existing engine: schedule → AI step → a new step "post the result into this conversation" | P1 | 17 | the production 1-minute clock (DEPENDENCIES "Workflows' 1-minute clock"); an e-mail notice needs a sender (#8) |
+| CP-45 | Create a workflow from the chat | Long tasks across apps and files [O10]; agents with integrations [L1] | **Partial** (CHAT-26): the copilot exists only in the editor (`workflows/server/copilot.ts`) | "Créer un workflow à partir de cette conversation": a new workflow, the copilot given the conversation as its brief (masked by Hide, delimited as data) | P1 | 17 | — |
+| CP-46 | Create an agent or reusable tool from the chat | A skill made through conversation [A7]; Gems [G8]; custom GPTs [O11] | **Done**: "Transformer en outil" (`agents/server/actions.ts` `draftToolAction`, APP-02) | Agents 2.0 belong to Mission 23 | — | — | — |
+| CP-47 | Custom assistants and project spaces | Gems [G8]; Projects [O11]; Spaces [P4]; agents [L1] | **Done**: apps (`agents/*`), clients and projects (`clients/*`, migration `20261114000002_team_project_memory.sql`), personal memory | — | — | — | — |
+| CP-48 | The chat reads connected apps during an answer | Research over Gmail, Calendar, Docs [A4]; deep research with enabled apps [O4] | **Missing** (CHAT-28) | The tool registry of Missions 18–19 (outside 14–17) | — | 18–19 | OAuth apps (DEPENDENCIES #6) |
+
+## 2. Build order for Missions 14–17
+
+Small steps, each verifiable on its own, in dependency order (CLAUDE.md §15.4). 14 comes first; 15 and 16 can then run
+in parallel when they touch different files (15 lives in `conversations/` blocks, 16 in `artifacts/`); 17 needs 14.
+
+**Recommended sequence**: 14.1 → 14.2 → 16.1 → 15.1 → 15.2 → 14.3 → 16.2 → 16.3 → 16.4 → 15.3 → 17.1 → 17.2 →
+17.3 → 17.4 → 17.5 (after the founder's choice) → the P2–P3 items. 14.3 (the chat page split) comes before 16.2 and
+the Mission 17 steps because they all add controls to the composer and the message actions.
+
+### Rules that apply to every step
+
+**Performance** (docs/PERFORMANCE_BASELINE.md §5; measured with `e2e/perf-baseline.spec.ts` before and after):
+- The chat's cold load transfers 539 KB of JavaScript (§7.6) against a **590 KB budget** (target 480): about 50 KB of
+  room. Every renderer of these missions (Mermaid, KaTeX, highlight.js, jsdiff, the sandbox frame, Pyodide,
+  tesseract.js) is a chunk loaded **on demand**, never in the chat's first load nor in the chunk shared by all
+  routes; any growth over 5 KB gzip of a first load is explained in the change or refused.
+- Conversations' TBT is at the limit (141 / 151 ms against 150 ms, §7.8): nothing new may run on the main thread while a
+  conversation opens. Renderers draw **closed blocks only** (the artifact parser's rule: a block still being written is
+  left out), are memoised by their text, and the heavy ones (Mermaid, highlighting, diff) run in idle time after the
+  answer's `done`.
+- Streaming: frames busy over 16.7 ms ≤ 60 % (now 3.5 %), long tasks 0 ms on the desktop and ≤ 1,000 ms at low end
+  during an answer; heap per streamed answer ≤ 1.5 MB.
+- Layout: CLS ≤ 0.02 (the 600-message conversation already shows 0.16): diagrams, formulas, frames and cards reserve
+  their space before their code arrives (placeholder with `.motion-shimmer`).
+- Interactions ≤ 100 ms desktop / ≤ 400 ms low end; typing p90 ≤ 20 ms.
+- Tokens: each block type adds rules to the stable system prompt (`buildSystemPrompt`, cached since Mission 10). Keep
+  them short, measure the added input with `tests/integration/token-measure.test.ts`, and never move per-turn content
+  into the system prompt (it would break the cache: R7).
+
+**Security** (docs/SECURITY.md):
+- **No script from model output in the main page.** Renderers receive validated data and build the DOM with React;
+  react-markdown keeps raw HTML off; images in answers stay unloaded (exfiltration through image addresses). Libraries
+  that inject `<script>` or need `eval` are refused in the main page.
+- **Generated HTML runs only in a sandboxed frame**: `sandbox="allow-scripts"` and nothing else (never together with
+  `allow-same-origin`; no `allow-popups`, `allow-top-navigation`, `allow-forms`, `allow-downloads`, `allow-modals`),
+  `referrerpolicy="no-referrer"`; its own policy `default-src 'none'`, `connect-src 'none'`, images and fonts from
+  `data:` / `blob:` only, `form-action 'none'`, `base-uri 'none'`. The frame can never send anything anywhere — the
+  same rule as Markdown images, since the shown content carries values Hide restored. Messages from a frame are
+  accepted only when `event.source` is that frame's window, checked against a schema.
+- **CSP nonce rules** (`src/lib/csp.ts`, `src/proxy.ts`): the page policy keeps no `'unsafe-inline'`, `'unsafe-eval'`
+  or `'wasm-unsafe-eval'` for scripts; lazy chunks load through Next's nonce-carrying scripts (`'strict-dynamic'`). A
+  frame built from text (`srcdoc`) inherits the page policy: the Motion Design preview gives the page nonce to its own
+  scripts (`pageNonce()`), acceptable because its origin is opaque and every request is blocked. For model-written
+  apps, prefer a dedicated route that sends its **own** response policy (inline handlers such as `onclick=` would be
+  refused under the inherited one, and the page nonce never enters a model-written document): the proxy must not
+  replace that route's policy, and that route alone needs `frame-ancestors 'self'` and `X-Frame-Options: SAMEORIGIN`
+  (the page policy says `frame-ancestors 'none'` and `next.config.ts` sends `DENY` everywhere). Any policy that needs
+  `'wasm-unsafe-eval'` (Pyodide, tesseract.js) lives in that frame's or worker's own policy, never the page's.
+  `tests/unit/csp.test.ts` and `e2e/csp.spec.ts` cover each new policy and show no violation on the chat.
+- **Hide before any provider**: every new path that sends text to a model or a provider (research queries, results
+  posted back, a selection to edit, a conversation given to the copilot, a natural voice, OCR text) goes through the
+  conversation's masker (`hide/server/turn.ts`, `masker.ts`) and is delimited as data where it comes from outside
+  the request (`providers/untrusted.ts`). Logs stay metadata only.
+- **Limits and credits**: every new route or action a person triggers uses `takeRateLimit` (`usage/rate-limits.ts`)
+  and charges through `computeCharge` / `CreditBudget`; prices are set in our console, never written in code.
+
+**Product**: FR/EN strings in `messages/*.json` (the client namespaces test `tests/unit/client-messages.test.ts`);
+motion from the tokens and presets only, checked against docs/MOTION.md (CLAUDE.md §14); "Bientôt" plus an
+explanation when a service is missing (§15.6); every new block degrades in the exports (`exports/blocks.ts`: a chart
+already becomes its table); the simulated provider (`providers/server/adapters/fake.ts`) writes a sample of each new
+block when the rules ask for it, as it does for charts, so every step has an e2e test; keyboard and screen readers
+(text alternative for diagrams, MathML for formulas, `aria-live` for scores). Docs to update per step: this file,
+FEATURE_MATRIX, ARCHITECTURE §A3 (artifact engine row), SECURITY.md (new data flows), DEPENDENCIES (new libraries).
+
+### Mission 14 — Universal chat architecture
+
+**14.1 — One registry for answer blocks (no behaviour change)** · CP-01, CP-17 · P0
+- *Extends*: `conversations/ui/markdown.tsx` (the `pre` switch becomes the registry), a pure
+  `conversations/blocks/registry.ts` (language → validator, text fallback, export text) with lazy components under
+  `conversations/ui/blocks/`; `exports/blocks.ts` reads the same registry; chart, artifact, copy, hyperframes and
+  editplan registered as they behave today; the lazy loader generalises `EditPlanBlock` (Suspense fallback = the code
+  block).
+- *Tests*: new `tests/unit/blocks.test.ts` (unknown language stays code; an unclosed block is not drawn; each
+  registered validator); `tests/unit/artifacts.test.ts`, `step7.test.ts`, `security-review.test.ts` and the e2e
+  `chat-ux`, `agents` (chart) and `video` (edit plan) specs unchanged and green.
+- *Performance*: chat first load unchanged (± 1 KB); streaming frames unchanged.
+- *Security*: components get parsed data only; raw HTML still off.
+
+**14.2 — Typed message parts; results survive a model switch** · CP-02 · P0
+- *Extends*: `conversations/types.ts` (parts), one pure `partsOf(content)` reusing `artifacts/parse.ts`;
+  `conversations/context.ts` (a block's result becomes a compact text for the next model);
+  `conversations/server/chat-service.ts` (the "post" turn carries a structured result block).
+- *Tests*: `tests/unit/chat.test.ts` (parts of a message with artifacts, blocks, results); an integration test in
+  `tests/integration/chat.test.ts`: an artifact and a result made with one model appear in another model's context
+  (simulated provider, as the Claude → Gemini test of `consciousness.test.ts`). Scenario A.
+- *Performance*: time to first token not worse (≤ 300 ms; the 600-message case is already over 400 ms: no added
+  server read); parsing memoised.
+- *Security*: a posted result is the person's content: masked by Hide like a typed message (test it).
+
+**14.3 — Split the chat page (no behaviour change)** · CP-03 · P1
+- *Extends*: `conversations/ui/chat-view.tsx` → composer, header, timeline and workspace parts; optionally the shared
+  AI-rendering files move to `src/components/ai/` with re-exports (R10).
+- *Tests*: the whole chat e2e suite; `perf-baseline.spec.ts` typing and interactions.
+- *Performance*: typing must not regress (p90 ≤ 20 ms); it should improve (the 2,000-line view re-renders on each key).
+- *Security*: none new.
+
+### Mission 16 — Artifacts and the right panel (first step pulled before Mission 15's components)
+
+**16.1 — Live HTML artifacts in a sandboxed frame (apps, sites, dashboards, prototypes)** · CP-20 · P0
+- *Extends*: `artifacts/parse.ts` (kind `html`), `artifacts/ui/artifact-panel.tsx` (Preview / Code tabs; downloads
+  `html`), `artifacts/ui/artifact-card.tsx` (icon); a frame component in `artifacts/ui/`; a `prepare` step that
+  removes outside scripts, links, `<base>` and refresh tags and caps the size, **shared with**
+  `render/composition.ts` (one helper, not a copy); the download route
+  `src/app/api/messages/[id]/artifacts/[index]/route.ts` (format `html`) and a frame variant of it that serves the
+  document with its own policy (read with the person's session: RLS decides, as for downloads); the frame policy
+  next to the page policy in `src/lib/csp.ts`; `src/proxy.ts` and `next.config.ts` exceptions for that route only;
+  `conversations/system-prompt.ts` `FILES_RULES` (one self-contained file, no outside resources, no storage,
+  `addEventListener` rather than inline handlers); the simulated provider's sample.
+- *Tests*: `tests/unit/artifacts.test.ts` (kind, prepare), `tests/unit/csp.test.ts` (frame policy: sandbox, no
+  network, no `'unsafe-eval'`; page policy unchanged); an integration test for the frame route (a non-participant
+  gets 404; a newcomer to a group only from their starting point; headers present); e2e in `e2e/csp.spec.ts` and
+  `e2e/chat-ux.spec.ts`: the preview runs its script; inside the frame `document.cookie` is empty, `localStorage`
+  throws, `fetch` is refused, `window.open` returns nothing, changing `top.location` fails; no violation in the page;
+  the HTML download works.
+- *Performance*: the frame is created only when the Preview tab is visible and removed when the panel closes; chat
+  first load + ≤ 5 KB (or the frame component lazy); Event Timing ≤ 100 ms while a heavy demo app runs in the frame.
+- *Security*: as in the rules above; an opaque origin cannot read the page, its cookies or storage; nothing can leave.
+
+### Mission 15 — Interactive response engine
+
+**15.1 — Diagrams, formulas and code highlighting, on demand** · CP-09, CP-07, CP-06 · P0 / P1
+- *Extends*: the registry of 14.1 with ` ```mermaid ` (Mermaid, `securityLevel: "strict"`, `startOnLoad: false`,
+  diagram text size capped, configuration directives limited to the theme, colours from the theme tokens and drawn
+  again when the theme changes, "Voir le code", zoom, SVG / PNG download, "Ouvrir à droite"); a Markdown variant with
+  remark-math + rehype-katex used only when an answer holds `$$`, `\(` or `\[` (`\( \)` and `\[ \]` normalised
+  outside code; `singleDollarTextMath: false`; KaTeX `trust: false`, `throwOnError: false`, size and expansion caps,
+  `htmlAndMathml` output); highlight.js on closed code blocks in `CodeBlock`; one short rule each in
+  `buildSystemPrompt`; `exports/blocks.ts` (a diagram exported as its source, a formula as its LaTeX: documented).
+- *Tests*: unit — detection (amounts with "$" untouched, code untouched, unclosed blocks ignored); e2e — a sample
+  flowchart draws an `svg` with an accessible name, an invalid one stays code, the theme switch redraws it, a formula
+  renders and its copy keeps the source; `e2e/csp.spec.ts` shows no violation while a diagram and a formula render.
+- *Performance*: Mermaid is the heaviest renderer (hundreds of KB gzip with its diagram code: measure) — on demand
+  only, drawn in idle time after the answer's end, SVG cached per (text, theme); KaTeX ≈ 75 KB gzip + CSS and fonts
+  (bundled, preloaded with the chunk to avoid a shift); highlight.js ≈ 30–45 KB gzip; reserved heights for CLS.
+- *Security*: strict level (labels sanitised by Mermaid's DOMPurify, no click handlers or links); KaTeX `trust:
+  false` refuses `\href`, `\url`, `\htmlClass`; no library that needs `eval`; style-src `'unsafe-inline'` already
+  allows their inline styles, fonts load from our own site.
+
+**15.2 — Quiz and flashcards with recorded answers (scenario C)** · CP-11, CP-12 · P0 / P1
+- *Extends*: the registry (` ```quiz `, ` ```flashcards `, hand-written validators with bounds: questions,
+  choices, lengths); the "post" turn of `chat-service.ts` (answers and score, no model call unless the person asks
+  for a correction); `context.ts` (14.2: the next model reads the score); rules in `buildSystemPrompt`; flip and
+  feedback with the motion presets; the simulated provider's sample built from an attached file.
+- *Tests*: unit validators; integration — a posted result is a message visible under the conversation's RLS (a group
+  newcomer from their starting point), masked by Hide, and present in the next turn's context; e2e scenario C (attach
+  a PDF → quiz → answer → score → reload: the answers stay; keyboard only).
+- *Performance*: component chunk < 10 KB gzip; answering does not re-render other messages (memoised rows).
+- *Security*: data only, text through React or the Markdown renderer (raw HTML off); the correct answers are in the
+  page (self-study, not an exam: said in the help text); posting counts against the chat's rate limit.
+
+**15.3 — Forms, calculators, timelines, comparators** · CP-13, CP-14, CP-15 · P1 / P2
+- *Extends*: the registry (` ```form ` reusing the app form's field kinds from `agents/definitions.ts`; ` ```calculator `
+  with our own arithmetic parser: + − × ÷ ^ %, min, max, round, if, inputs only, bounded; ` ```timeline `,
+  ` ```compare `); the filled form posted as the person's message.
+- *Tests*: unit parser (no identifier but the inputs, division by zero shown, depth and length caps); e2e per block.
+- *Performance*: tiny chunks; a recomputation within one frame.
+- *Security*: no `eval` or `Function` (the page policy forbids them anyway); a submitted form is masked by Hide.
+
+**15.4 and later (P2–P3)**: more chart types and the chart / table check (CP-08); inline interactive visuals in the
+frame of 16.1 (CP-10); maps on a static base map (CP-16).
+
+### Mission 16 — Artifacts and the right panel (continued)
+
+**16.2 — The chat edits the open artifact; selection edit** · CP-22 · P0
+- *Extends*: `chat-view.tsx` (after 14.3: the composer sends `{ artifact: key, version, selection? }`), the request
+  schema and the context stage of `chat-service.ts` (the key must exist in this conversation and be visible to the
+  person), `buildTurnContext` in `system-prompt.ts` (one line: which artifact is open, which passage to change, keep
+  the rest), a selection control in `artifact-panel.tsx` (document and code views).
+- *Tests*: unit turn context; integration (an unknown or invisible key is ignored); e2e (select a paragraph, ask: the
+  new version changes only that passage — the simulated provider applies a fixed edit).
+- *Performance*: no extra round trip (the artifact is already in the history); output tokens of a full rewrite measured;
+  a patch format (replacements) only if they prove costly.
+- *Security*: the selection shown in the panel carries restored values: it is masked by the conversation's masker
+  before any model, like the message itself.
+
+**16.3 — Restore, undo and compare versions (scenario D)** · CP-23 · P0
+- *Extends*: `artifact-panel.tsx` ("Restaurer cette version" through the existing `onSave`; a comparison view),
+  jsdiff loaded on demand (words for documents, lines for code, cells for sheets through `parseTables`).
+- *Tests*: unit diff mapping; e2e scenario D (edit, ask the AI, restore, compare, export).
+- *Performance*: computed on demand, size-capped (long documents compared in idle time); no cost on opening the panel.
+- *Security*: none new (same content, same rights).
+
+**16.4 — PowerPoint and HTML downloads** · CP-24, CP-43 · P1
+- *Extends*: `exports/server/render.ts` (`toPptx` with pptxgenjs: titles, points, tables; in `serverExternalPackages`
+  if it reads files at run time, as pdfkit), the download route (`pptx` for slides, `html` for HTML artifacts),
+  `DOWNLOADS` in `artifact-panel.tsx`; a present mode for slides.
+- *Tests*: unit (the file is a ZIP with N slides, read with fflate); e2e download.
+- *Performance*: server CPU only, nothing in the browser bundle.
+- *Security*: the file is built from the artifact read with the person's session (RLS), as today.
+
+**16.5 and later (P2–P3)**: full screen, writing and coding shortcuts (CP-25), simple spreadsheet formulas (CP-19),
+React preview (CP-21), animation previews (CP-28), an `artifacts` table for sharing, links and reuse (CP-27, additive
+migration, isolation tests by company, client and group starting point), suggestions applied in one click (CP-26).
+
+### Mission 17 — Multimodal and research
+
+**17.1 — Read aloud** · CP-38 · P1
+- *Extends*: `conversations/ui/message-item.tsx` (a button with the answer's actions), a small speech helper (on-device
+  voices only: `localService`; the answer's language; sentence chunks; pause / stop / speed), the text from
+  `exports/blocks.ts`.
+- *Tests*: unit text extraction and chunking; e2e with `speechSynthesis` stubbed (states, stop, no voice available →
+  a clear message, never a network voice).
+- *Performance*: no work until clicked; < 3 KB.
+- *Security*: nothing leaves the device; a voice that is not on the device is never used silently (it may send the text
+  to the browser's maker).
+
+**17.2 — Scheduled tasks from the chat** · CP-44 · P1
+- *Extends*: a rule-based detector beside `images/intent.ts` (FR/EN: "chaque lundi", "tous les jours à 8 h", "every
+  Friday"); a "Planifier" card (time in the company's time zone, the request, the model, where the result goes);
+  workflow creation through the existing engine (`workflows/server/actions.ts`, `nodes.ts`); a new step "post the
+  result into a conversation" (`workflows/nodes.ts`, `steps.ts`, `run-data.ts`, writing like
+  `conversations/server/assistant-writer.ts` with the actor's rights); "1 tâche planifiée" in the conversation header.
+- *Tests*: unit detector; integration (created with the person's rights; posting respects conversation access — a
+  participant who left stops receiving; company isolation in `workflow-isolation.test.ts`); e2e (create from the chat,
+  "Lancer un test" posts into the conversation).
+- *Performance*: nothing added to ordinary turns (a regular expression).
+- *Security*: runs as its actor (Mission 06's run data door); Hide's masker in `runAI`; approvals for sensitive steps;
+  the `workflow_run` rate limit. *Blocker*: the 1-minute clock in production; until then the card says the time is
+  approximate (the heartbeat's `lag_ms` shows by how much).
+
+**17.3 — A workflow from the conversation** · CP-45 · P1
+- *Extends*: the chat's "…" menu; an empty workflow created, then `workflows/server/copilot.ts` given a brief built
+  from the conversation's window (`conversations/server/transcript.ts`), masked by Hide and wrapped with `asData`.
+- *Tests*: integration (the copilot receives masked, delimited text); e2e (from the chat to a proposed graph).
+- *Performance*: the copilot already runs in the background of the editor.
+- *Security*: a new data flow (conversation → the copilot's model): a row in docs/SECURITY.md §2; the copilot's rate
+  limit applies.
+
+**17.4 — Deep research** · CP-35 · P1
+- *Extends*: the "+" menu; a research turn kind in `chat-service.ts` (plan by a light model of the chosen provider,
+  shown and editable; the estimate dialog of `confronter/ui/confront-dialog.tsx`; searches side by side, at most 3 at
+  once, through `callModel({ webSearch: true })`; synthesis into an `artifact-document`; web sources stored as today),
+  progress events in `stream-events.ts` (Confronter's progress pattern), `CreditBudget` for the run, one deadline
+  inside the chat route's 300 s (longer research later on the execution engine of Mission 21, not a second runner);
+  memory passages optional, through the Context Gateway (permission filtering first).
+- *Tests*: unit plan and merge; integration (one usage row per call, the budget stops the run, a query never holds a
+  value Hide protects, `blocked_providers` respected when memory is used); e2e with the simulated provider (plan →
+  progress → report → PDF).
+- *Performance*: the interface never waits (progress streamed, Stop works); the first progress line within the time to
+  first token budget.
+- *Security*: queries come from masked text (rule already in `WEB_SEARCH_RULES`); pages are data (`untrusted.ts`);
+  a rate limit for research. *Blocker*: real keys to try it for real.
+
+**17.5 — Code execution and data analysis (after the founder's choice)** · CP-37 · P1
+- *Extends*: the registry (a runnable ` ```python ` block with "Exécuter"); recommended option: the sandboxed frame of
+  16.1 with a worker started inside it, Pyodide served from our vendor route (never a CDN); the page fetches the
+  attachment with the person's session and transfers the bytes; outputs (text, tables → a sheet artifact, PNG charts)
+  shown under the block; "Envoyer le résultat à l'IA" posts them (14.2).
+- *Tests*: unit (block detection, output caps); e2e (a pandas mean on a CSV attachment; the frame cannot fetch; an
+  endless loop is stopped by the time limit).
+- *Performance*: Pyodide (several MB with numpy and pandas) loads only on the first "Exécuter", then from the cache; the
+  worker keeps the conversation responsive (interactions within budget while it computes); the worker ends when the
+  frame closes.
+- *Security*: opaque origin, no network, `'wasm-unsafe-eval'` only in the frame's policy, time and output limits;
+  results sent back are masked by Hide. A worker started from our own origin is rejected: Python could reach our API
+  through JavaScript.
+
+**17.6 and later (P2–P3)**: voice conversation turn by turn (CP-39) and natural voices (CP-41, `callMedia` kind
+"speech", credits from our console, a SECURITY.md row); OCR in a background worker so Hide can mask image text (CP-33);
+a second image provider (CP-29) and area editing (CP-30); "create from this report" (CP-36).
+
+## 3. What needs the founder (plain words)
+
+1. **Real AI access.** Credit on OpenAI, a Claude key with its web search switched on, a Gemini key (already in
+   DEPENDENCIES #1–3). Without them, web search, deep research, images and natural voices can only be tested with our
+   simulated AI.
+2. **Running code (data analysis).** Three choices: (a) free — the code runs on the employee's own computer, inside a
+   locked box in the browser; its main component (Pyodide) has a licence (MPL-2.0) outside our usual list, so it needs
+   your agreement, ideally after a quick look by a lawyer; (b) a paid hosted service, which must be in the EU (rule of
+   CLAUDE.md §8); (c) our own render server, once it is hosted (DEPENDENCIES #9). Recommendation: (a) first.
+3. **Reading aloud.** Free voices of the computer now (quality depends on the device, nothing leaves it). Later,
+   natural voices from OpenAI, paid in credits: decide whether protected values (names, IBANs) are read out — then they
+   reach OpenAI — or replaced by neutral words.
+4. **Deep research.** Choose its price in credits (set in our console, like Confronter). It uses each AI's own search:
+   no new supplier. A dedicated search service could come later (paid; EU processing to check).
+5. **Scheduled tasks.** They need the reliable 1-minute clock (Vercel Pro or Supabase's scheduler: DEPENDENCIES,
+   "Workflows' 1-minute clock"), and an e-mail sender if results should also arrive by e-mail (#8).
+6. **Maps** (low priority). Free simple maps without streets, or street maps from a paid map provider.
+7. **Created apps' address** (optional, later). Our own site is enough with the protections above; big products put
+   created apps on a separate web address for extra safety — a small yearly domain cost, to decide later.
+
+## 4. Sources
+
+Searched on 2026-11-29. [A1] was read in full; the others were read through search results (see "How this was
+checked").
+
+**OpenAI (ChatGPT)**
+- [O1] Canvas — https://help.openai.com/en/articles/9930697-what-is-the-canvas-feature-in-chatgpt-and-how-do-i-use-it
+- [O2] Writing blocks and code blocks (Preview for HTML / React, Run for Python) — https://help.openai.com/en/articles/20001246-working-with-writing-blocks-and-code-blocks-in-chatgpt
+- [O3] Data analysis (Python notebook, files, interactive charts, limits on scans) — https://help.openai.com/en/articles/8437071-data-analysis-with-chatgpt
+- [O4] Deep research — https://help.openai.com/en/articles/10500283
+- [O5] Images (create, edit with a selection) — https://help.openai.com/en/articles/9055440-editing-your-images-with-chatgpt-images · https://help.openai.com/en/articles/11084440-images-in-chatgpt
+- [O6] Voice — https://help.openai.com/en/articles/8400625-voice-mode-faq · [O6b] Read Aloud — https://www.tomsguide.com/ai/chatgpt/now-chatgpt-can-read-its-replies-out-loud-heres-how
+- [O7] Scheduled tasks — https://help.openai.com/articles/10291617-tasks-in-chatgpt
+- [O8] Search, with a map for local results — https://help.openai.com/en/articles/9237897-chatgpt-search
+- [O9] Study mode — https://openai.com/index/chatgpt-study-mode/ · [O9b] Flashcards — https://techradar.com/ai-platforms-assistants/i-thought-i-knew-dinosaurs-until-i-tried-chatgpts-new-flashcards-turns-out-i-had-a-lot-to-learn
+- [O10] Documents, spreadsheets, presentations, Sites — https://openai.com/index/chatgpt-for-your-most-ambitious-work/ · https://help-lb.openai.com/en/articles/20001278-creating-and-editing-documents-spreadsheets-and-presentations-with-chatgpt-work
+- [O11] Projects — https://intercom.help/openai/en/articles/10169521-projects-in-chatgpt · capabilities overview (custom GPTs) — https://help.openai.com/en/articles/9260256
+- [O12] Math delimiters (community) — https://community.openai.com/t/new-feature-properly-shown-mathematical-equations/73833
+
+**Anthropic (Claude)**
+- [A1] Artifacts (types, templates, editing, sharing, storage, exports; page "updated this week") — https://support.claude.com/en/articles/9487310-what-are-artifacts-and-how-do-i-use-them
+- [A2] Interactive charts, diagrams and visualizations in the chat (March 2026) — https://claude.com/blog/claude-builds-visuals
+- [A3] Create and edit files (Excel, PowerPoint, Word, PDF; code execution) — https://support.claude.com/en/articles/12111783-create-and-edit-files-with-claude
+- [A4] Research — https://support.claude.com/en/articles/11088861-using-research-on-claude · [A4b] Web search — https://support.claude.com/en/articles/10684626
+- [A5] Voice mode and dictation — https://support.claude.com/en/articles/11101966-use-voice-mode · https://claude.com/resources/tutorials/how-to-choose-between-voice-mode-and-dictation
+- [A6] Scheduled recurring tasks — https://support.claude.com/en/articles/13854387-schedule-recurring-tasks-in-claude-cowork
+- [A7] A skill made through conversation — https://support.claude.com/en/articles/12599426-how-to-create-a-skill-with-claude-through-conversation
+- [A8] LaTeX rendering — https://alternativeto.net/news/2024/8/anthropicai-introduces-latex-rendering-in-claude
+
+**Google (Gemini)**
+- [G1] Canvas (create from a document: Audio Overview, quiz, infographic, web page) — https://support.google.com/gemini/answer/16047321?hl=en
+- [G2] Deep Research (export to Docs, Create menu) — https://support.google.com/gemini/answer/15719111
+- [G3] Canvas and Audio Overview launch — https://blog.google/products/gemini/gemini-collaboration-features/
+- [G4] Generate and edit images — https://support.google.com/gemini/answer/14286560
+- [G5] Live (voice, camera, screen) — https://support.google.com/gemini/answer/15274899
+- [G6] Scheduled actions — https://support.google.com/gemini/answer/16316416?hl=en-GB · https://blog.google/products/gemini/scheduled-actions-gemini-app/
+- [G7] Study tools (quizzes, guided learning) — https://blog.google/products-and-platforms/products/gemini/new-gemini-tools-students-august-2025/ · [G7b] Flashcards — https://workspaceupdates.googleblog.com/2025/10/flashcards-in-gemini-are-now-available.html
+- [G8] Gems — https://blog.google/products/gemini/google-gems-tips/ · https://blog.google/products/gemini/sharing-gems/
+- [G9] Generative interfaces: dynamic view and visual layout — https://research.google/blog/generative-ui-a-rich-custom-visual-interactive-user-experience-for-any-prompt/
+
+**Perplexity**
+- [P1] Labs (reports, spreadsheets, dashboards, simple apps) — https://perplexity.ai/hub/blog/introducing-perplexity-labs · https://techcrunch.com/2025/05/29/perplexitys-new-tool-can-generate-spreadsheets-dashboards-and-more/
+- [P2] Features (voice mode, file uploads, Deep Research) — https://www.perplexity.ai/help-center/en/collections/18799290-features · [P2b] Files and images — https://intercom.help/perplexity-ai/en/articles/10354939-what-s-the-difference-between-typing-a-question-and-uploading-a-file-or-image · [P2c] Images — https://intercom.help/perplexity-ai/en/articles/10354944-can-perplexity-generate-images
+- [P3] Scheduled tasks — https://testingcatalog.com/perplexity-adds-scheduled-tasks-feature-for-pro-and-enterprise-users
+- [P4] Spaces — https://intercom.help/perplexity-ai/en/articles/10352961-what-are-spaces
+
+**Langdock**
+- [L1] Feature overview (agents, skills, integrations) — https://docs.langdock.com/en/using-langdock/resources/feature-overview
+- [L2] Chat capabilities (deep research, data analysis, images, file creation incl. Excel and PowerPoint) — https://docs.langdock.com/product/chat-tools
+- [L3] Document Editor (PDF / Word export) — https://docs.langdock.com/en/using-langdock/chat/document-editor
+- [L4] Data analysis — https://docs.langdock.com/en/using-langdock/guides/data-analysis.md

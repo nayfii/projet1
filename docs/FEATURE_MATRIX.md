@@ -170,6 +170,9 @@ labels) that go further than the implementation.
 
 ## 1. Chat (CHAT)
 
+Parity with ChatGPT, Claude, Gemini, Perplexity and Langdock, capability by capability, and the build order of
+Missions 14–17: **docs/CHAT_PARITY.md** (2026-11-29). The statuses below stay the source of truth.
+
 | ID | Requirement | Source | Status | Evidence | Gaps / problems | Dependencies | Proposed solution | Mission |
 |---|---|---|---|---|---|---|---|---|
 | CHAT-01 | Streaming answers that survive reload/close; Stop works on the server | §4.1; ST 4.1; c:c91a38f | Functional and tested | `src/app/api/chat`, `conversations/server/chat-service.ts`; e:chat (leave while writing, Stop, Stop before first word) | No word-by-word replay after reload (CHAT-12) | — | — | — |

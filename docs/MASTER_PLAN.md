@@ -113,6 +113,8 @@ natively · priority), then build by priority. Already there: right panel with d
 code and versions; charts; image generation; web search; attachments; PDF/DOCX/XLSX/CSV exports. Missing today:
 diagrams, math formulas, interactive components, selection edit, undo/diff, deep research, code execution, voice
 conversation, reading aloud, scheduled tasks.
+**Parity matrix and build order (2026-11-29): docs/CHAT_PARITY.md** — 48 capabilities compared with their sources,
+the native design of each, priorities P0–P3, steps 14.1–17.5 with tests, performance and security points.
 
 ### 15 — Interactive response engine
 - **Plan**: a registry of native components (quiz/QCM, flashcards, form, calculator/simulator, chart, timeline, comparison table) rendered from schema-validated structured output; sandboxed iframe for custom code only; loaded on demand.
