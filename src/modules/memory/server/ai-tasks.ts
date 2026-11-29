@@ -1,20 +1,24 @@
 import "server-only";
 import type { MemberContext } from "@/lib/auth/guards";
 import type { UserClient } from "@/lib/supabase/server";
-import { defaultChoice, getCompanyModels, resolveModelAvoiding } from "@/modules/providers/server/models";
-import { getProvider } from "@/modules/providers/server/registry";
-import type { ChatUsage } from "@/modules/providers/types";
+import { CALL_TIMEOUT_MS, callModel } from "@/modules/providers/server/call-model";
+import { getCompanyModels } from "@/modules/providers/server/models";
 import { asData, DATA_RULE, type DataSource } from "@/modules/providers/untrusted";
-import { computeCharge } from "@/modules/usage/credits";
 import { getMyQuota } from "@/modules/usage/server/quota";
-import { recordUsage } from "@/modules/usage/server/record";
 
 /** `provider_restricted`: the content belongs to memories kept away from every model the company could use. */
 export type MemoryTaskError = "quota_exceeded" | "no_model_available" | "provider_error" | "provider_restricted";
 
+type MemoryTaskFeature = "memory" | "handover" | "agent" | "client_summary" | "title" | "dictation" | "workflow";
+
+/** Titles and the dictation cleanup are waited for (the browser gives up on the cleanup after 3 s). */
+const QUICK: ReadonlySet<MemoryTaskFeature> = new Set(["title", "dictation"]);
+
 /**
  * One background AI request for memory features (suggestions, promotions). Same rules as chat:
  * company-allowed models, quota checked first, real token counts logged as usage ("memory").
+ * Since Mission 08 it is one call of the engine (`providers/server/call-model.ts`): the gate (credits
+ * first, then the model rules) and the call with a timeout that really aborts it.
  *
  * `blockedProviders`: the providers that must not receive this content — the union of
  * `blocked_providers` of every memory whose content is in `user` (docs/CONSCIOUSNESS.md §6). The model
@@ -31,61 +35,37 @@ export async function runMemoryTask(
     system: string;
     user: string;
     modelChoice?: string;
-    feature?: "memory" | "handover" | "agent" | "client_summary" | "title" | "dictation" | "workflow";
+    feature?: MemoryTaskFeature;
     blockedProviders?: readonly string[];
     data?: DataSource;
+    /** Gives up (and aborts the request) after this long; default by feature (`CALL_TIMEOUT_MS`). */
+    timeoutMs?: number;
   },
 ): Promise<{ ok: true; text: string } | { ok: false; error: MemoryTaskError }> {
-  const quota = await getMyQuota(ctx.active.companyId);
-  if (!quota || quota.state.state === "blocked") return { ok: false, error: "quota_exceeded" };
-
-  const models = await getCompanyModels(ctx.active.companyId);
-  const resolution = resolveModelAvoiding(
-    task.modelChoice ?? defaultChoice(models),
-    models,
-    { text: task.user.slice(0, 2000), imageCount: 0, attachmentChars: 0, historyTokens: Math.ceil(task.user.length / 3.5) },
-    task.blockedProviders,
-  );
-  if (!resolution.ok) return { ok: false, error: resolution.error === "provider_restricted" ? "provider_restricted" : "no_model_available" };
-  const model = resolution.model;
-
-  const started = Date.now();
-  let text = "";
-  let usage: ChatUsage | null = null;
-  let failed: string | null = null;
+  const feature = task.feature ?? "memory";
   const system = task.data ? `${task.system}\n${DATA_RULE}` : task.system;
   const user = task.data ? asData(task.user, { source: task.data }) : task.user;
-  for await (const event of getProvider(model.provider).stream(
-    { apiModelId: model.apiModelId, system, messages: [{ role: "user", content: [{ type: "text", text: user }] }], maxOutputTokens: 4000 },
-    new AbortController().signal,
-  )) {
-    if (event.type === "text") text += event.delta;
-    else if (event.type === "usage") usage = event.usage;
-    else if (event.type === "error") failed = event.error.code;
-  }
-  const counted = usage ?? { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 };
-  const charge = computeCharge(model.pricing, counted);
-  await recordUsage({
-    companyId: ctx.active.companyId,
-    userId: ctx.user.id,
-    feature: task.feature ?? "memory",
-    conversationId: null,
-    messageId: null,
-    provider: model.provider,
-    modelId: model.id,
-    apiModelId: model.apiModelId,
-    autoRouted: Boolean(resolution.routing),
-    inputTokens: counted.inputTokens,
-    outputTokens: counted.outputTokens,
-    cachedInputTokens: counted.cachedInputTokens,
-    tokensEstimated: false,
-    credits: charge.credits,
-    estimatedCostUsd: charge.estimatedCostUsd,
-    status: failed ? "error" : "ok",
-    errorCode: failed,
-    latencyMs: Date.now() - started,
+  const result = await callModel({
+    gate: {
+      models: getCompanyModels(ctx.active.companyId),
+      choice: task.modelChoice,
+      route: { text: task.user.slice(0, 2000), imageCount: 0, attachmentChars: 0, historyTokens: Math.ceil(task.user.length / 3.5) },
+      blockedProviders: task.blockedProviders,
+      quota: getMyQuota(ctx.active.companyId).then((q) => q?.state ?? null),
+      first: "quota",
+    },
+    system,
+    messages: [{ role: "user", content: [{ type: "text", text: user }] }],
+    maxOutputTokens: 4000,
+    charge: { companyId: ctx.active.companyId, userId: ctx.user.id, feature },
+    timeoutMs: task.timeoutMs ?? (QUICK.has(feature) ? CALL_TIMEOUT_MS.quick : CALL_TIMEOUT_MS.task),
   });
-  return failed ? { ok: false, error: "provider_error" } : { ok: true, text };
+  if (result.status === "refused") {
+    const error = result.refusal!.error;
+    if (error === "quota_blocked" || error === "quota_unavailable") return { ok: false, error: "quota_exceeded" };
+    return { ok: false, error: error === "provider_restricted" ? "provider_restricted" : "no_model_available" };
+  }
+  return result.status === "ok" ? { ok: true, text: result.text } : { ok: false, error: "provider_error" };
 }
 
 export const SUGGEST_ENTRIES_SYSTEM = [

@@ -1,23 +1,24 @@
 import "server-only";
 import { z } from "zod";
 import type { MemberContext } from "@/lib/auth/guards";
+import { startStageClock, type StageClock } from "@/lib/stage-clock";
 import { createClient, type UserClient } from "@/lib/supabase/server";
 import type { Json } from "@/lib/supabase/database.types";
 import { resolveLocale } from "@/i18n/request";
 import type { CatalogModel } from "@/modules/providers/catalog";
-import { getCompanyModels, resolveModel } from "@/modules/providers/server/models";
-import { getProvider } from "@/modules/providers/server/registry";
+import { CALL_TIMEOUT_MS, callModel, gateModelCall, type ModelCallResult } from "@/modules/providers/server/call-model";
+import { getCompanyModels, type CompanyModels } from "@/modules/providers/server/models";
+import type { RoutingDecision } from "@/modules/providers/router";
 import { estimateTokens } from "@/modules/providers/tokens";
-import type { ChatUsage, ProviderError } from "@/modules/providers/types";
-import { computeCharge } from "@/modules/usage/credits";
+import type { ProviderError } from "@/modules/providers/types";
 import { getMyQuota } from "@/modules/usage/server/quota";
-import { logBlockedRequest, recordUsage, webSearchRate } from "@/modules/usage/server/record";
+import { logBlockedRequest, recordUsage } from "@/modules/usage/server/record";
 import { buildChatContext, contextBudget, IMAGE_LOOKBACK_MESSAGES, type HistoryAttachment, type HistoryMessage } from "../context";
-import { HISTORY_MAX_CHARS, modelChars, readNewestFirst, type PageQuery } from "../history-window";
+import { HISTORY_MAX_CHARS, modelChars, readNewestFirst, type HistoryWindow, type PageQuery } from "../history-window";
 import { buildSystemPrompt } from "../system-prompt";
 import type { ChatRequestError, ChatStreamEvent, RoutingInfo } from "../stream-events";
 import { createAssistantMessage, finishAssistantMessage, isStopRequested, saveGeneratedImage, saveMessageSources, supersedeMessage } from "./assistant-writer";
-import { buildMemoryContext, type MemoryTrace } from "@/modules/memory/server/gateway";
+import { buildMemoryContext, type MemoryContext, type MemoryTrace } from "@/modules/memory/server/gateway";
 import { enqueueLearning, runPendingLearning } from "@/modules/memory/server/learning";
 import { citedPositions, toSourceProofs } from "@/modules/memory/citations";
 import type { KnowledgePassage } from "@/modules/memory/types";
@@ -28,11 +29,11 @@ import { createConversationMasker, getHideSettings, loadDetectionLists, type Mas
 import { logMaskingEvent, saveAttachmentMasks, saveMessageMask } from "@/modules/hide/server/store";
 import { maskPassages, maskTurn } from "@/modules/hide/server/turn";
 import { modelForProvider, parseMention, suggestedColleagues } from "@/modules/collaboration/mentions";
-import { conversationScope, myMemorySpaces } from "@/modules/memory/server/retrieval";
+import { conversationScope, myMemorySpaces, type MemorySpace } from "@/modules/memory/server/retrieval";
 import type { SuggestedColleague, WebSource } from "../stream-events";
-import { planConfrontation } from "@/modules/confronter/server/plan";
+import { planConfrontation, type ConfrontPlan } from "@/modules/confronter/server/plan";
 import { runConfrontation } from "@/modules/confronter/server/run";
-import { resolveRunAgent } from "@/modules/agents/server/queries";
+import { resolveRunAgent, type RunAgent } from "@/modules/agents/server/queries";
 import { outputFormatInstruction } from "@/modules/agents/definitions";
 import { imageIntent, type ImageIntent } from "@/modules/images/intent";
 import { generateChatImage } from "@/modules/images/server/generate";
@@ -74,10 +75,13 @@ export const chatRequestSchema = z
 
 export type ChatRequestInput = z.infer<typeof chatRequestSchema>;
 
+/** What the turn does once prepared (the turn's log line, docs/OBSERVABILITY.md). */
+export type TurnKind = "answer" | "confront" | "image" | "post";
+
 type Prepared =
   | { ok: false; error: ChatRequestError; status: number }
   /** `afterwards`: work that runs once the answer is streamed and saved (learning), never delaying it. */
-  | { ok: true; run: () => AsyncGenerator<ChatStreamEvent>; afterwards?: () => Promise<void> };
+  | { ok: true; kind: TurnKind; run: () => AsyncGenerator<ChatStreamEvent>; afterwards?: () => Promise<void> };
 
 type AttachmentRow = {
   id: string;
@@ -92,7 +96,8 @@ type AttachmentRow = {
   generated: boolean;
 };
 
-const fail = (error: ChatRequestError, status: number): Prepared => ({ ok: false, error, status });
+type Refusal = Extract<Prepared, { ok: false }>;
+const fail = (error: ChatRequestError, status: number): Refusal => ({ ok: false, error, status });
 
 /** A personal note, shaped like a memory passage so Hide masks it the same way (never shown as a source). */
 const PERSONAL_NOTE = {
@@ -109,19 +114,157 @@ const PERSONAL_NOTE = {
 };
 
 /**
+ * A read started before the stage that needs it (independent reads run side by side: R6). Its failure
+ * surfaces where it is awaited, never as an unhandled rejection when the turn is refused first.
+ */
+function ahead<T>(work: PromiseLike<T>): Promise<T> {
+  const promise = Promise.resolve(work);
+  promise.catch(() => undefined);
+  return promise;
+}
+
+/** The most recent window of a conversation's messages, with their files (R2), up to `uptoSeq` when given. */
+function readHistoryWindow(supabase: UserClient, conversationId: string, uptoSeq: number | null) {
+  return readNewestFirst(
+    ({ before, limit }: PageQuery) => {
+      let query = supabase
+        .from("messages")
+        .select(
+          "id, seq, author_type, author_id, content, masked_content, hide_modes, status, superseded_at, attachments:conversation_attachments!conversation_attachments_message_id_conversation_id_fkey(id, filename, kind, mime_type, storage_path, extracted_text, text_truncated, masked_text, media, generated)",
+        )
+        .eq("conversation_id", conversationId)
+        .is("superseded_at", null);
+      if (uptoSeq !== null) query = query.lte("seq", uptoSeq);
+      if (before !== null) query = query.lt("seq", before);
+      return query.order("seq", { ascending: false }).limit(limit);
+    },
+    { maxChars: HISTORY_MAX_CHARS, charsOf: modelChars, mustReach: (r) => r.author_type === "user" },
+  );
+}
+type HistoryRow = Awaited<ReturnType<typeof readHistoryWindow>>["rows"][number];
+
+const PENDING_ATTACHMENT_FIELDS = "id, filename, kind, mime_type, storage_path, extracted_text, text_truncated, masked_text, media, generated";
+
+/**
  * Everything that can be refused is checked here, before anything is saved or sent to a provider:
  * conversation access (RLS), model rules, quotas. Then `run` streams the answer and records usage.
+ *
+ * The turn runs as named stages (Cendr Intelligence Engine, Mission 08; docs/ARCHITECTURE.md §A2.1), each
+ * timed on `clock` (docs/OBSERVABILITY.md "Stage timings"): scope → intent → model → context → tools here,
+ * then execution, usage, verification and memory in `runTurn`. Deterministic rules first: images, apps and
+ * "@Albert", Confronter and the web-search switch are decided by rules, never by a model.
  */
-export async function prepareChatTurn(ctx: MemberContext, input: ChatRequestInput): Promise<Prepared> {
+export async function prepareChatTurn(ctx: MemberContext, input: ChatRequestInput, options: { clock?: StageClock } = {}): Promise<Prepared> {
+  const clock = options.clock ?? startStageClock();
+
+  const scope = await turnScope(ctx, input);
+  clock.end("scope");
+  if (!scope.ok) return scope;
+
+  const intent = await turnIntent(input, scope);
+  clock.end("intent");
+  if (!intent.ok) return intent;
+
+  const model = await turnModel(ctx, input, scope, intent);
+  clock.end("model");
+  if (!model.ok) return model;
+
+  const context = await turnContext(ctx, input, scope, intent, model, clock);
+  if ("ok" in context) {
+    // Refused, or done here (an image, a message posted without an answer): no tools, no model context.
+    clock.end("context");
+    return context;
+  }
+  clock.end("context");
+
+  const prepared = await turnTools(ctx, scope, intent, model, context, clock);
+  clock.end("tools");
+  return prepared;
+}
+
+// ─── Stage 1 · scope: who asks, in which conversation, with whom ─────────────
+
+type TurnScope = {
+  ok: true;
+  supabase: UserClient;
+  companyId: string;
+  conversation: { id: string; company_id: string; client_id: string | null; model_choice: string; agent_id: string | null };
+  /** The app (tool or agent) this turn runs with, or the one "@Albert" brings. */
+  agent: RunAgent | null;
+  named: ReturnType<typeof assistantMention>;
+  participants: { user_id: string; visible_from_seq: number }[];
+  group: boolean;
+  /** The most recent window of the conversation (R2). */
+  latest: HistoryWindow<HistoryRow>;
+  /** How many older messages were not read (the model is told): counted while the turn is prepared. */
+  unreadCount: Promise<number>;
+  // Reads started here for the stages that need them (side by side, R6).
+  models: Promise<CompanyModels>;
+  aiSwitches: Promise<{ image_generation_enabled: boolean; web_search_enabled: boolean } | null>;
+  pendingAttachments: Promise<AttachmentRow[] | null>;
+  /** Hide's lists (clients, terms, people), read ahead when the new message will be masked. */
+  detectionLists: Promise<Awaited<ReturnType<typeof loadDetectionLists>>> | null;
+  facts: Promise<
+    [
+      Awaited<ReturnType<typeof readCompany>>,
+      { data: { name: string; sector: string | null; description: string | null } | null },
+      Awaited<ReturnType<typeof resolveLocale>>,
+      Awaited<ReturnType<typeof getHideSettings>>,
+    ]
+  >;
+};
+
+function readCompany(supabase: UserClient, companyId: string) {
+  return supabase.from("companies").select("name, industry, description").eq("id", companyId).single();
+}
+
+/** Scope: the conversation (RLS: participant and client access), its app, its participants and their group rules, its recent history. */
+async function turnScope(ctx: MemberContext, input: ChatRequestInput): Promise<TurnScope | Refusal> {
   const supabase = await createClient();
   const companyId = ctx.active.companyId;
+  // Independent reads, side by side: each one is used only if the conversation is this person's.
+  const conversationRead = supabase.from("conversations").select("id, company_id, client_id, model_choice, agent_id").eq("id", input.conversationId).maybeSingle();
+  const participantsRead = ahead(supabase.from("conversation_participants").select("user_id, visible_from_seq").eq("conversation_id", input.conversationId));
+  const windowRead = ahead(readHistoryWindow(supabase, input.conversationId, null));
+  const models = ahead(getCompanyModels(companyId));
+  const aiSwitches = ahead(
+    supabase
+      .from("company_ai_settings")
+      .select("image_generation_enabled, web_search_enabled")
+      .eq("company_id", companyId)
+      .maybeSingle()
+      .then((r) => r.data ?? null),
+  );
+  const ids = input.message?.attachmentIds ?? [];
+  const pendingAttachments = ahead(
+    ids.length > 0
+      ? supabase
+          .from("conversation_attachments")
+          .select(PENDING_ATTACHMENT_FIELDS)
+          .eq("conversation_id", input.conversationId)
+          .eq("uploaded_by", ctx.user.id)
+          .is("message_id", null)
+          .in("id", ids)
+          .then((r) => (r.data ?? []) as AttachmentRow[])
+      : Promise.resolve(null),
+  );
 
-  const { data: conversation } = await supabase
-    .from("conversations")
-    .select("id, company_id, client_id, model_choice, agent_id")
-    .eq("id", input.conversationId)
-    .maybeSingle();
+  // A new message is masked with the company's lists unless its Hide modes are all off (R6: read ahead).
+  const detectionLists = input.message && (input.hide ? input.hide.modes.length > 0 : true) ? ahead(loadDetectionLists(supabase, ctx)) : null;
+
+  const { data: conversation } = await conversationRead;
   if (!conversation || conversation.company_id !== companyId) return fail("not_found", 404);
+  // Facts for the model's instructions, read while the rest of the turn is checked.
+  const facts: TurnScope["facts"] = ahead(
+    Promise.all([
+      readCompany(supabase, companyId),
+      conversation.client_id
+        ? supabase.from("clients").select("name, sector, description").eq("id", conversation.client_id).maybeSingle()
+        : Promise.resolve({ data: null }),
+      resolveLocale(),
+      getHideSettings(supabase, companyId),
+    ]),
+  );
   // A conversation started from a tool or agent runs with its instructions, models and memory scope,
   // only while this person may still use it (CLAUDE.md §4.6, §4.7).
   let agent = conversation.agent_id ? await resolveRunAgent(supabase, ctx, conversation.agent_id) : null;
@@ -136,32 +279,13 @@ export async function prepareChatTurn(ctx: MemberContext, input: ChatRequestInpu
   }
 
   // Group conversation: several participants (CLAUDE.md §4.4).
-  const { data: participantRows } = await supabase
-    .from("conversation_participants")
-    .select("user_id, visible_from_seq")
-    .eq("conversation_id", conversation.id);
+  const { data: participantRows } = await participantsRead;
   const participants = participantRows ?? [];
   const group = participants.length > 1;
 
   // The most recent history only, bounded in messages and characters (R2: an unranged read returned
   // the 1,000 oldest rows). Confronter on an older question reads the window that ends with it.
-  const readWindow = (uptoSeq: number | null) =>
-    readNewestFirst(
-      ({ before, limit }: PageQuery) => {
-        let query = supabase
-          .from("messages")
-          .select(
-            "id, seq, author_type, author_id, content, masked_content, hide_modes, status, superseded_at, attachments:conversation_attachments!conversation_attachments_message_id_conversation_id_fkey(id, filename, kind, mime_type, storage_path, extracted_text, text_truncated, masked_text, media, generated)",
-          )
-          .eq("conversation_id", conversation.id)
-          .is("superseded_at", null);
-        if (uptoSeq !== null) query = query.lte("seq", uptoSeq);
-        if (before !== null) query = query.lt("seq", before);
-        return query.order("seq", { ascending: false }).limit(limit);
-      },
-      { maxChars: HISTORY_MAX_CHARS, charsOf: modelChars, mustReach: (r) => r.author_type === "user" },
-    );
-  let latest = await readWindow(null);
+  let latest = await windowRead;
   if (input.confront && !latest.rows.some((r) => r.id === input.confront!.messageId)) {
     const { data: asked } = await supabase
       .from("messages")
@@ -170,18 +294,43 @@ export async function prepareChatTurn(ctx: MemberContext, input: ChatRequestInpu
       .eq("conversation_id", conversation.id)
       .is("superseded_at", null)
       .maybeSingle();
-    if (asked) latest = await readWindow(asked.seq);
+    if (asked) latest = await readHistoryWindow(supabase, conversation.id, asked.seq);
   }
   const visible = latest.rows;
-  // How many older messages were not read (the model is told): counted while the turn is prepared.
   const unreadCount =
     latest.complete || visible.length === 0
       ? Promise.resolve(0)
       : countOlder(supabase, conversation.id, visible[0].seq, group ? Math.max(...participants.map((p) => p.visible_from_seq)) : 1).catch(() => 0);
 
+  return { ok: true, supabase, companyId, conversation, agent, named, participants, group, latest, unreadCount, models, aiSwitches, pendingAttachments, detectionLists, facts };
+}
+
+// ─── Stage 2 · intent: what is asked, decided by rules ───────────────────────
+
+type TurnIntent = {
+  ok: true;
+  /** The history the answer builds on (grows with the person's message once it is saved). */
+  base: HistoryRow[];
+  /** Regenerate: the answer being replaced. */
+  target: HistoryRow | null;
+  pending: AttachmentRow[];
+  /** The person's message, with placeholder-shaped text made inert (only our masker writes placeholders). */
+  newText: string;
+  mention: ReturnType<typeof parseMention> | null;
+  /** In a group, the AI answers only when mentioned. */
+  aiRequested: boolean;
+  imageTurn: { intent: ImageIntent; sources: { bucket: string; path: string }[] } | null;
+  /** The person's readable memories, read ahead when an answer will use them (group rule, an app's scope, the gateway). */
+  memorySpaces: Promise<MemorySpace[]> | null;
+};
+
+/** Intent: a new message, Regenerate or Confronter; a mention; an image request. */
+async function turnIntent(input: ChatRequestInput, scope: TurnScope): Promise<TurnIntent | Refusal> {
+  const { agent, group, named } = scope;
+  const visible = scope.latest.rows;
   // What is being answered: a new message, or the same question again (Regenerate).
   let base = visible;
-  let target: (typeof visible)[number] | null = null;
+  let target: HistoryRow | null = null;
   let pending: AttachmentRow[] = [];
   // Placeholder-shaped text typed by a person is made inert: only our masker writes placeholders.
   const newText = neutralizePlaceholders(input.message?.content.trim() ?? "");
@@ -199,14 +348,7 @@ export async function prepareChatTurn(ctx: MemberContext, input: ChatRequestInpu
   } else {
     const ids = input.message!.attachmentIds;
     if (ids.length > 0) {
-      const { data } = await supabase
-        .from("conversation_attachments")
-        .select("id, filename, kind, mime_type, storage_path, extracted_text, text_truncated, masked_text, media, generated")
-        .eq("conversation_id", conversation.id)
-        .eq("uploaded_by", ctx.user.id)
-        .is("message_id", null)
-        .in("id", ids);
-      pending = data ?? [];
+      pending = (await scope.pendingAttachments) ?? [];
       if (pending.length !== ids.length) return fail("attachment_invalid", 400);
       if (agent && !agent.tools.includes("attachments")) return fail("attachment_invalid", 400);
     }
@@ -221,7 +363,7 @@ export async function prepareChatTurn(ctx: MemberContext, input: ChatRequestInpu
 
   // Images: a request for an image (or the "Image" button) goes to ChatGPT's image model. A change
   // ("ajoute un chapeau") applies to the photo attached, else to the conversation's last image.
-  let imageTurn: { intent: ImageIntent; sources: { bucket: string; path: string }[] } | null = null;
+  let imageTurn: TurnIntent["imageTurn"] = null;
   if (input.message && aiRequested && !agent) {
     const attached = pending.filter((a) => a.kind === "image");
     const lastImage = attached.length
@@ -230,7 +372,7 @@ export async function prepareChatTurn(ctx: MemberContext, input: ChatRequestInpu
     const lastImageFile = lastImage ? ((lastImage.attachments ?? []) as AttachmentRow[]).find((a) => a.kind === "image" && a.generated) : undefined;
     const intent = imageIntent(newText, { hasImage: attached.length > 0 || Boolean(lastImageFile), forced: input.image });
     if (intent) {
-      const { data: features } = await supabase.from("company_ai_settings").select("image_generation_enabled").eq("company_id", companyId).maybeSingle();
+      const features = await scope.aiSwitches;
       if (features?.image_generation_enabled === false) {
         if (input.image) return fail("images_disabled", 403);
       } else {
@@ -239,9 +381,34 @@ export async function prepareChatTurn(ctx: MemberContext, input: ChatRequestInpu
       }
     }
   }
+  // Read now, used in the context stage (R6): only when an answer (not an image) will look at memory.
+  const memorySpaces = aiRequested && !imageTurn && (agent?.memoryScope !== "none" || group) ? ahead(myMemorySpaces(scope.supabase, scope.companyId)) : null;
+  return { ok: true, base, target, pending, newText, mention, aiRequested, imageTurn, memorySpaces };
+}
 
-  // Model: the mentioned provider, else the explicit choice, else the conversation's. Auto routes with simple rules.
-  const models = await getCompanyModels(companyId);
+// ─── Stage 3 · model: which model answers, and may it be paid for ────────────
+
+type TurnModel = {
+  ok: true;
+  models: CompanyModels;
+  /** The person's last message in the history the answer builds on. */
+  lastUser: HistoryRow | undefined;
+  routedText: string;
+  /** The engine's gate passed: model and routing (null for an image, Confronter, or a message posted without an answer). */
+  resolution: { model: CatalogModel; routing: RoutingDecision | null } | null;
+  /** Confronter: one model per allowed provider; the cost is estimated and checked before any call. */
+  confrontation: Extract<ConfrontPlan, { ok: true }> | null;
+  /** The conversation's model choice saved (started here, awaited before the turn runs). */
+  choiceSaved: Promise<unknown>;
+};
+
+/** Model: the mentioned provider, else the explicit choice, else the conversation's; Auto routes with simple rules. Quotas before any call. */
+async function turnModel(ctx: MemberContext, input: ChatRequestInput, scope: TurnScope, intent: TurnIntent): Promise<TurnModel | Refusal> {
+  const { companyId, agent, conversation, supabase } = scope;
+  const { base, mention, pending, newText, aiRequested, imageTurn } = intent;
+  // The credits are read while the model rules are (the engine's gate reads both side by side).
+  const quota = !input.confront && (imageTurn || aiRequested) ? ahead(getMyQuota(companyId)) : null;
+  const models = await scope.models;
   let choice = input.modelChoice ?? conversation.model_choice;
   if (agent?.allowedModels.length && !agent.allowedModels.includes(choice)) {
     choice = agent.defaultModel && agent.allowedModels.includes(agent.defaultModel) ? agent.defaultModel : agent.allowedModels[0];
@@ -254,15 +421,14 @@ export async function prepareChatTurn(ctx: MemberContext, input: ChatRequestInpu
   const lastUser = [...base].reverse().find((r) => r.author_type === "user");
   const routedText = input.message ? newText : (lastUser?.content ?? "");
   const routedAttachments = (input.message ? pending : (lastUser?.attachments ?? [])) as AttachmentRow[];
-  let resolution: Extract<ReturnType<typeof resolveModel>, { ok: true }> | null = null;
-  // Confronter: one model per allowed provider; the cost is estimated and checked before any call.
-  let confrontation: Extract<Awaited<ReturnType<typeof planConfrontation>>, { ok: true }> | null = null;
+  let resolution: TurnModel["resolution"] = null;
+  let confrontation: TurnModel["confrontation"] = null;
   if (input.confront) {
     const historyChars = base.reduce(
       (n, r) => n + r.content.length + ((r.attachments ?? []) as AttachmentRow[]).reduce((m, a) => m + (a.extracted_text?.length ?? 0), 0),
       0,
     );
-    const plan = await planConfrontation(companyId, historyChars);
+    const plan = await planConfrontation(companyId, historyChars, models);
     if (!plan.ok) {
       if (plan.reason === "not_enough_models") return fail("confront_unavailable", 409);
       await logBlockedRequest(companyId, ctx.user.id, plan.reason);
@@ -272,53 +438,95 @@ export async function prepareChatTurn(ctx: MemberContext, input: ChatRequestInpu
     confrontation = plan;
   } else if (imageTurn) {
     // No chat model for an image: only the quota is checked before the image model is called.
-    const quota = await getMyQuota(companyId);
-    if (!quota) return fail("server_error", 500);
-    if (quota.state.state === "blocked") {
-      const reason = quota.state.scope === "user" ? "quota_user" : "quota_company";
+    const read = await quota!;
+    if (!read) return fail("server_error", 500);
+    if (read.state.state === "blocked") {
+      const reason = read.state.scope === "user" ? "quota_user" : "quota_company";
       await logBlockedRequest(companyId, ctx.user.id, reason);
       return fail(reason === "quota_user" ? "quota_exceeded_user" : "quota_exceeded_company", 402);
     }
   } else if (aiRequested) {
-    const resolved = resolveModel(choice, models, {
-      text: routedText,
-      imageCount: routedAttachments.filter((a) => a.kind === "image").length,
-      attachmentChars: routedAttachments.reduce((n, a) => n + (a.extracted_text?.length ?? 0), 0),
-      historyTokens: base.reduce((n, r) => n + estimateTokens(r.content), 0),
+    // The engine's gate: the model rules first (as always for the chat), then the credits — hard stop at 100 %.
+    const gate = await gateModelCall({
+      models,
+      choice,
+      route: {
+        text: routedText,
+        imageCount: routedAttachments.filter((a) => a.kind === "image").length,
+        attachmentChars: routedAttachments.reduce((n, a) => n + (a.extracted_text?.length ?? 0), 0),
+        historyTokens: base.reduce((n, r) => n + estimateTokens(r.content), 0),
+      },
+      quota: quota!.then((q) => q?.state ?? null),
+      first: "model",
     });
-    if (!resolved.ok) {
-      if (resolved.error === "model_not_allowed" || resolved.error === "auto_disabled") {
-        await logBlockedRequest(companyId, ctx.user.id, resolved.error);
+    if (!gate.ok) {
+      if (gate.error === "quota_unavailable") return fail("server_error", 500);
+      if (gate.error === "quota_blocked") {
+        const reason = gate.scope === "user" ? "quota_user" : "quota_company";
+        await logBlockedRequest(companyId, ctx.user.id, reason);
+        return fail(reason === "quota_user" ? "quota_exceeded_user" : "quota_exceeded_company", 402);
       }
-      return fail(resolved.error, resolved.error === "missing_key" || resolved.error === "no_model_available" ? 503 : 409);
+      if (gate.error === "model_not_allowed" || gate.error === "auto_disabled") await logBlockedRequest(companyId, ctx.user.id, gate.error);
+      // No memory policy is passed to the chat's gate (its Context Gateway leaves such memories out): never "provider_restricted".
+      const error = gate.error === "provider_restricted" ? "no_model_available" : gate.error;
+      return fail(error, error === "missing_key" || error === "no_model_available" ? 503 : 409);
     }
-    resolution = resolved;
-
-    // Quotas are checked before any provider call: hard stop at 100 %.
-    const quota = await getMyQuota(companyId);
-    if (!quota) return fail("server_error", 500);
-    if (quota.state.state === "blocked") {
-      const reason = quota.state.scope === "user" ? "quota_user" : "quota_company";
-      await logBlockedRequest(companyId, ctx.user.id, reason);
-      return fail(reason === "quota_user" ? "quota_exceeded_user" : "quota_exceeded_company", 402);
-    }
+    resolution = { model: gate.model, routing: gate.routing };
   }
 
-  if (input.modelChoice && input.modelChoice !== conversation.model_choice) {
-    await supabase.from("conversations").update({ model_choice: input.modelChoice }).eq("id", conversation.id);
-  }
+  const choiceSaved =
+    input.modelChoice && input.modelChoice !== conversation.model_choice
+      ? ahead(supabase.from("conversations").update({ model_choice: input.modelChoice }).eq("id", conversation.id))
+      : Promise.resolve(null);
+  return { ok: true, models, lastUser, routedText, resolution, confrontation, choiceSaved };
+}
 
-  const [companyRes, clientRes, locale, hideSettings, aiSettingsRes] = await Promise.all([
-    supabase.from("companies").select("name, industry, description").eq("id", companyId).single(),
-    conversation.client_id
-      ? supabase.from("clients").select("name, sector, description").eq("id", conversation.client_id).maybeSingle()
-      : Promise.resolve({ data: null }),
-    resolveLocale(),
-    getHideSettings(supabase, companyId),
-    supabase.from("company_ai_settings").select("web_search_enabled").eq("company_id", companyId).maybeSingle(),
-  ]);
-  // Web search (news, prices, recent facts): on unless the company switched it off.
-  const webSearch = aiSettingsRes.data?.web_search_enabled ?? true;
+// ─── Stage 4 · context: Hide, the person's message, history, memory ──────────
+
+type TurnContext = {
+  base: HistoryRow[];
+  masker: Masker | null;
+  hideModes: HideMode[];
+  userMessage: Extract<ChatStreamEvent, { type: "meta" }>["userMessage"];
+  company: { name: string; industry: string | null | undefined; description: string | null | undefined };
+  client: { name: string; sector: string | null; description: string | null } | null;
+  userName: string | null;
+  toolInstructions: string | null | undefined;
+  locale: "fr" | "en";
+  colleagues: { userId: string; name: string; expertise: string[]; wrote: string[] }[];
+  colleaguesForPrompt: { name: string; expertise: string[]; wrote: string[] }[];
+  contextFrom: number;
+  historyLimited: boolean;
+  memoryLimited: boolean;
+  history: HistoryMessage[];
+  memory: MemoryContext | null;
+  knowledge: KnowledgePassage[];
+  promptKnowledge: KnowledgePassage[];
+  promptPersonal: string[];
+  promptRecent: string[];
+};
+
+/**
+ * Context: Hide masks on our server before anything is saved or sent; the person's message is saved
+ * (their session: RLS proves they may write); then the group rules, the history, the memory through the
+ * Context Gateway (permission-filtered first), personal notes. An image or a message posted without an
+ * answer ends here.
+ */
+async function turnContext(
+  ctx: MemberContext,
+  input: ChatRequestInput,
+  scope: TurnScope,
+  intent: TurnIntent,
+  model: TurnModel,
+  clock: StageClock,
+): Promise<TurnContext | Prepared> {
+  const { supabase, companyId, conversation, participants, group, agent, latest } = scope;
+  const visible = latest.rows;
+  const { pending, newText, aiRequested, imageTurn } = intent;
+  const { lastUser, routedText, resolution, confrontation } = model;
+  let base = intent.base;
+
+  const [companyRes, clientRes, locale, hideSettings] = await scope.facts;
 
   // Hide: masking happens here, on our server, before anything is saved or sent. A new message uses
   // the modes chosen above the input (company defaults otherwise); Regenerate reuses the question's.
@@ -326,41 +534,44 @@ export async function prepareChatTurn(ctx: MemberContext, input: ChatRequestInpu
     ? [...new Set(input.hide?.modes ?? hideSettings.defaultModes)]
     : (lastUser?.hide_modes ?? []).filter(isHideMode);
   const autoCategories = new Set(hideSettings.autoCategories);
-  let masker: Masker | null = null;
   // Whatever Hide protected in this conversation stays protected, also when it was said before the window read.
-  if (
-    hideModes.length > 0 ||
-    base.some((r) => r.masked_content !== null) ||
-    (!latest.complete && visible.length > 0 && (await hasMaskedBefore(supabase, conversation.id, visible[0].seq)))
-  ) {
-    if (!hideConfigured()) return fail("hide_unavailable", 503);
-    masker = await createConversationMasker(conversation.id, await loadDetectionLists(supabase, ctx));
-  }
+  const surelyMasked = hideModes.length > 0 || base.some((r) => r.masked_content !== null);
   // Who Can Help: colleagues with declared expertise who did not opt out (never from private
   // conversations), and the company memory entries they wrote that the person may read (solo
   // conversations only: a group would need every participant's access). In a group, message authors
   // are named too. Names are masked like other names; entry titles like memory passages.
-  const [{ data: memberRows }, { data: authorRows }, { data: memoryAuthorship }] = await Promise.all([
-    aiRequested
-      ? supabase
-          .from("company_members")
-          .select("user_id, expertise, status, who_can_help_opt_out, profile:profiles!company_members_user_id_fkey(full_name)")
-          .eq("company_id", companyId)
-      : Promise.resolve({ data: [] }),
-    group
-      ? supabase.from("profiles").select("id, full_name").in("id", [...new Set(base.map((r) => r.author_id).filter((id): id is string => Boolean(id)).concat(ctx.user.id))])
-      : Promise.resolve({ data: [] }),
-    aiRequested && !group
-      ? supabase
-          .from("memory_entries")
-          .select("author_id, title, space:memory_spaces!inner(kind)")
-          .eq("company_id", companyId)
-          .eq("space.kind", "company")
-          .not("author_id", "is", null)
-          .order("updated_at", { ascending: false })
-          .limit(200)
-      : Promise.resolve({ data: [] }),
+  // Read while the conversation's masker is prepared.
+  const [masking, [{ data: memberRows }, { data: authorRows }, { data: memoryAuthorship }]] = await Promise.all([
+    (async (): Promise<{ masker: Masker | null } | Refusal> => {
+      const needed = surelyMasked || (!latest.complete && visible.length > 0 && (await hasMaskedBefore(supabase, conversation.id, visible[0].seq)));
+      if (!needed) return { masker: null };
+      if (!hideConfigured()) return fail("hide_unavailable", 503);
+      return { masker: await createConversationMasker(conversation.id, await (scope.detectionLists ?? loadDetectionLists(supabase, ctx))) };
+    })(),
+    Promise.all([
+      aiRequested
+        ? supabase
+            .from("company_members")
+            .select("user_id, expertise, status, who_can_help_opt_out, profile:profiles!company_members_user_id_fkey(full_name)")
+            .eq("company_id", companyId)
+        : Promise.resolve({ data: [] }),
+      group
+        ? supabase.from("profiles").select("id, full_name").in("id", [...new Set(base.map((r) => r.author_id).filter((id): id is string => Boolean(id)).concat(ctx.user.id))])
+        : Promise.resolve({ data: [] }),
+      aiRequested && !group
+        ? supabase
+            .from("memory_entries")
+            .select("author_id, title, space:memory_spaces!inner(kind)")
+            .eq("company_id", companyId)
+            .eq("space.kind", "company")
+            .not("author_id", "is", null)
+            .order("updated_at", { ascending: false })
+            .limit(200)
+        : Promise.resolve({ data: [] }),
+    ]),
   ]);
+  if ("ok" in masking) return masking;
+  const masker = masking.masker;
   const wroteBy = new Map<string, string[]>();
   for (const e of memoryAuthorship ?? []) {
     const list = wroteBy.get(e.author_id!) ?? [];
@@ -415,7 +626,7 @@ export async function prepareChatTurn(ctx: MemberContext, input: ChatRequestInpu
     : maskedFacts;
 
   // Save the user's message with their own session (RLS proves they may write here).
-  let userMessage: Extract<ChatStreamEvent, { type: "meta" }>["userMessage"] = null;
+  let userMessage: TurnContext["userMessage"] = null;
   if (input.message) {
     const { data, error } = await supabase
       .from("messages")
@@ -435,10 +646,12 @@ export async function prepareChatTurn(ctx: MemberContext, input: ChatRequestInpu
     }
     const counts = turn && totalCount(turn.counts) > 0 ? turn.counts : null;
     if (hideModes.length > 0) {
-      // What the model receives is stored by the server only, never by the browser.
-      await saveMessageMask(data.id, { maskedContent: turn?.message ?? null, modes: hideModes, counts, spans: turn?.messageSpans.length ? turn.messageSpans : null });
-      if (turn?.attachments.length) await saveAttachmentMasks(turn.attachments);
-      if (counts) await logMaskingEvent({ companyId, userId: ctx.user.id, conversationId: conversation.id, counts, modes: hideModes });
+      // What the model receives is stored by the server only, never by the browser. Three independent writes, side by side.
+      await Promise.all([
+        saveMessageMask(data.id, { maskedContent: turn?.message ?? null, modes: hideModes, counts, spans: turn?.messageSpans.length ? turn.messageSpans : null }),
+        turn?.attachments.length ? saveAttachmentMasks(turn.attachments) : Promise.resolve(),
+        counts ? logMaskingEvent({ companyId, userId: ctx.user.id, conversationId: conversation.id, counts, modes: hideModes }) : Promise.resolve(),
+      ]);
     }
     const maskedAttachments = new Map((turn?.attachments ?? []).map((a) => [a.id, a.maskedText]));
     userMessage = { id: data.id, seq: data.seq, masked: counts ? { content: turn?.message ?? null, counts, spans: turn?.messageSpans ?? [] } : null };
@@ -460,20 +673,24 @@ export async function prepareChatTurn(ctx: MemberContext, input: ChatRequestInpu
   }
 
   if (imageTurn) {
+    await model.choiceSaved;
     const posted = userMessage!;
     // What the image model reads: the message as Hide masked it (placeholders, never real values).
     const prompt = turn?.message ?? newText;
     const job = imageTurn;
     return {
       ok: true,
-      run: () => runImageTurn({ supabase, ctx, conversationId: conversation.id, prompt, sources: job.sources, userMessage: posted, locale }),
+      kind: "image",
+      run: () => runImageTurn({ supabase, ctx, conversationId: conversation.id, prompt, sources: job.sources, userMessage: posted, locale, clock }),
     };
   }
 
   if (!aiRequested || (!resolution && !confrontation)) {
+    await model.choiceSaved;
     const posted = userMessage!;
     return {
       ok: true,
+      kind: "post",
       run: async function* () {
         yield { type: "posted", userMessage: posted };
       },
@@ -488,49 +705,72 @@ export async function prepareChatTurn(ctx: MemberContext, input: ChatRequestInpu
   // Titles of the company memory entries colleagues wrote: masked like memory passages.
   const wroteTitles = colleagues.flatMap((c) => c.wrote);
   const maskWrote = masker !== null && (hideModes.includes("automatic") || hideModes.includes("documents")) && wroteTitles.length > 0;
-  const maskedWrote = maskWrote
-    ? (await masker!.mask(wroteTitles.map((text) => ({ text, spans: autoSpans(masker!.detect(text), autoCategories) })))).map((r) => r.masked)
-    : wroteTitles.map((t) => neutralizePlaceholders(t));
-  let wroteCursor = 0;
-  const colleaguesForPrompt = colleagues.map((c, i) => {
-    const wrote = maskedWrote.slice(wroteCursor, wroteCursor + c.wrote.length);
-    wroteCursor += c.wrote.length;
-    return { name: people[i] ?? c.name, expertise: c.expertise, wrote };
-  });
-  const authorLabel = new Map(authors.map((a, i) => [a.id, people[colleagues.length + i] ?? a.name]));
-  const history = await toHistory(supabase, sharedBase, group ? authorLabel : null);
-  // …and only the memories every participant may read (intersection of their permissions).
-  let restrictTo: Set<string> | undefined;
-  let memoryLimited = false;
-  if (group) {
-    const { data: shared } = await supabase.rpc("conversation_shared_spaces", { p_conversation: conversation.id });
-    restrictTo = new Set((shared ?? []) as string[]);
-    const mine = conversationScope(await myMemorySpaces(supabase, companyId), conversation.client_id);
-    memoryLimited = mine.some((space) => !restrictTo!.has(space.spaceId));
-  }
-  // A tool may use only the company memory, or no memory at all.
-  if (agent?.memoryScope === "company") {
-    const companySpaces = (await myMemorySpaces(supabase, companyId)).filter((space) => space.kind === "company").map((space) => space.spaceId);
-    restrictTo = new Set(companySpaces.filter((id) => !restrictTo || restrictTo.has(id)));
-  }
+  // The person's readable memories, read once (started in the intent stage) for the group rule, a tool's scope and the gateway.
+  const spaces: Promise<MemorySpace[]> | null = intent.memorySpaces;
   // Context Gateway: memory filtered by permissions (and provider rules) before any model sees it.
   // The search by meaning uses the masked question: the embeddings provider gets no more than the chat model.
   const embeddingQuery = input.message ? (turn?.message ?? newText) : (lastUser?.masked_content ?? routedText);
   const providers = confrontation
     ? [...new Set([...confrontation.models.map((m) => m.provider), confrontation.judge.provider])]
     : [resolution!.model.provider];
-  const memory =
-    agent?.memoryScope === "none"
-      ? null
-      : await buildMemoryContext(supabase, ctx, {
-          conversationId: conversation.id,
-          clientId: conversation.client_id,
-          query: routedText,
-          embeddingQuery,
-          restrictTo,
-          providers,
-          ownRecent: !group && agent?.memoryScope !== "company",
-        });
+  const authorLabel = new Map(authors.map((a, i) => [a.id, people[colleagues.length + i] ?? a.name]));
+
+  // Side by side (R6): the masked titles, the history (with recent images), the memory, the personal notes.
+  // Masking calls keep their order (titles, then passages, then notes): placeholders are numbered in it.
+  const [maskedWrote, history, gathered, personalRows] = await Promise.all([
+    maskWrote
+      ? masker!.mask(wroteTitles.map((text) => ({ text, spans: autoSpans(masker!.detect(text), autoCategories) }))).then((rows) => rows.map((r) => r.masked))
+      : Promise.resolve(wroteTitles.map((t) => neutralizePlaceholders(t))),
+    toHistory(supabase, sharedBase, group ? authorLabel : null),
+    (async () => {
+      // …and only the memories every participant may read (intersection of their permissions).
+      let restrictTo: Set<string> | undefined;
+      let memoryLimited = false;
+      if (group) {
+        const [{ data: shared }, mineAll] = await Promise.all([supabase.rpc("conversation_shared_spaces", { p_conversation: conversation.id }), spaces!]);
+        restrictTo = new Set((shared ?? []) as string[]);
+        const mine = conversationScope(mineAll, conversation.client_id);
+        memoryLimited = mine.some((space) => !restrictTo!.has(space.spaceId));
+      }
+      // A tool may use only the company memory, or no memory at all.
+      if (agent?.memoryScope === "company") {
+        const companySpaces = (await spaces!).filter((space) => space.kind === "company").map((space) => space.spaceId);
+        restrictTo = new Set(companySpaces.filter((id) => !restrictTo || restrictTo.has(id)));
+      }
+      const memory =
+        agent?.memoryScope === "none"
+          ? null
+          : await buildMemoryContext(supabase, ctx, {
+              conversationId: conversation.id,
+              clientId: conversation.client_id,
+              query: routedText,
+              embeddingQuery,
+              restrictTo,
+              providers,
+              ownRecent: !group && agent?.memoryScope !== "company",
+              spaces: spaces ?? undefined,
+            });
+      return { memory, memoryLimited };
+    })(),
+    // Personal memory: this person's own notes, only when they are alone with the AI.
+    group
+      ? Promise.resolve([] as string[])
+      : supabase
+          .from("personal_memory")
+          .select("content")
+          .eq("company_id", companyId)
+          .eq("user_id", ctx.user.id)
+          .order("created_at")
+          .limit(50)
+          .then((r) => (r.data ?? []).map((n) => neutralizePlaceholders(n.content))),
+  ]);
+  let wroteCursor = 0;
+  const colleaguesForPrompt = colleagues.map((c, i) => {
+    const wrote = maskedWrote.slice(wroteCursor, wroteCursor + c.wrote.length);
+    wroteCursor += c.wrote.length;
+    return { name: people[i] ?? c.name, expertise: c.expertise, wrote };
+  });
+  const { memory, memoryLimited } = gathered;
   const knowledge = memory?.passages ?? [];
   // Documents and notes are written by people too: placeholder-shaped text in them is made inert.
   const inertKnowledge = knowledge.map((p) => ({
@@ -548,12 +788,8 @@ export async function prepareChatTurn(ctx: MemberContext, input: ChatRequestInpu
         ...(p.replaced ? { replaced: { ...p.replaced, content: masker!.protect(p.replaced.content) } } : {}),
       }))
     : inertKnowledge;
-  // Personal memory: this person's own notes, only when they are alone with the AI; masked like memory.
-  const personalNotes = group
-    ? []
-    : ((await supabase.from("personal_memory").select("content").eq("company_id", companyId).eq("user_id", ctx.user.id).order("created_at").limit(50)).data ?? []).map((n) =>
-        neutralizePlaceholders(n.content),
-      );
+  // Personal notes are masked like memory.
+  const personalNotes = personalRows;
   const promptPersonal =
     masker && personalNotes.length
       ? (
@@ -578,26 +814,65 @@ export async function prepareChatTurn(ctx: MemberContext, input: ChatRequestInpu
           )
         ).map((p) => masker!.protect(p.content))
       : recentNotes;
-  const system = buildSystemPrompt({
-    personal: promptPersonal,
-    recent: promptRecent,
+  return {
+    base,
+    masker,
+    hideModes,
+    userMessage,
     company: { name: companyRes.data?.name ?? ctx.active.companyName, industry: companyRes.data?.industry, description: promptFacts.companyDescription },
     client: promptFacts.client,
-    user: { name: promptFacts.userName },
+    userName: promptFacts.userName,
+    toolInstructions: promptFacts.toolInstructions,
     locale,
+    colleagues,
+    colleaguesForPrompt,
+    contextFrom,
+    historyLimited,
+    memoryLimited,
+    history,
+    memory,
+    knowledge,
+    promptKnowledge,
+    promptPersonal,
+    promptRecent,
+  };
+}
+
+// ─── Stage 5 · tools: what the model may use, and the prompt built with it ───
+
+/**
+ * Tools: the provider's own web search (on unless the company switched it off) and an app's instructions
+ * and output format. Then the system prompt and the history within the smallest allowed context window.
+ */
+async function turnTools(ctx: MemberContext, scope: TurnScope, intent: TurnIntent, model: TurnModel, context: TurnContext, clock: StageClock): Promise<Prepared> {
+  const { supabase, conversation, agent, group } = scope;
+  const { target } = intent;
+  const { models, lastUser, resolution, confrontation } = model;
+  const { masker, memory, knowledge, userMessage, colleagues, contextFrom, historyLimited, memoryLimited } = context;
+  // Web search (news, prices, recent facts): on unless the company switched it off.
+  const webSearch = (await scope.aiSwitches)?.web_search_enabled ?? true;
+  const tool = agent ? { name: agent.name, instructions: context.toolInstructions ?? agent.instructions, format: outputFormatInstruction(agent.outputFormat) } : null;
+  const system = buildSystemPrompt({
+    personal: context.promptPersonal,
+    recent: context.promptRecent,
+    company: context.company,
+    client: context.client,
+    user: { name: context.userName },
+    locale: context.locale,
     today: new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(new Date()),
-    knowledge: promptKnowledge,
+    knowledge: context.promptKnowledge,
     protectedValues: masker !== null,
-    colleagues: colleaguesForPrompt,
+    colleagues: context.colleaguesForPrompt,
     group,
     webSearch,
-    tool: agent ? { name: agent.name, instructions: promptFacts.toolInstructions ?? agent.instructions, format: outputFormatInstruction(agent.outputFormat) } : null,
+    tool,
   });
   // Older messages than the window read are left out like those the budget drops, and counted the same way.
-  const context = buildChatContext({ system, history, budgetTokens: contextBudget(models.allowed), omittedBefore: await unreadCount });
+  const [omittedBefore] = await Promise.all([scope.unreadCount, model.choiceSaved]);
+  const built = buildChatContext({ system, history: context.history, budgetTokens: contextBudget(models.allowed), omittedBefore });
   // In a group, only values the model was shown are put back: a placeholder it invents can never
   // reveal a value from history that some participants cannot see.
-  const shownPlaceholders = group ? contextPlaceholders(context) : undefined;
+  const shownPlaceholders = group ? contextPlaceholders(built) : undefined;
 
   if (confrontation) {
     const question = lastUser!;
@@ -605,6 +880,7 @@ export async function prepareChatTurn(ctx: MemberContext, input: ChatRequestInpu
     if (question.seq < contextFrom) return fail("confront_unavailable", 409);
     return {
       ok: true,
+      kind: "confront",
       run: () =>
         runConfrontation({
           ctx,
@@ -612,7 +888,7 @@ export async function prepareChatTurn(ctx: MemberContext, input: ChatRequestInpu
           question: { id: question.id, text: question.masked_content ?? question.content, excerpt: question.content.slice(0, 200) },
           models: confrontation.models,
           judge: confrontation.judge,
-          context,
+          context: built,
           knowledge,
           restore: (text) => {
             if (!masker) return text;
@@ -625,13 +901,14 @@ export async function prepareChatTurn(ctx: MemberContext, input: ChatRequestInpu
     };
   }
 
-  const { model, routing } = resolution!;
+  const { model: chosen, routing } = resolution!;
   const routingInfo: RoutingInfo | null = routing ? { mode: "auto", task: routing.task, basis: routing.basis } : null;
   // Learning queued at the end of the answer, run once it is streamed (same session, same rights).
   let learningJob: string | null = null;
 
   return {
     ok: true,
+    kind: "answer",
     afterwards: async () => {
       try {
         await runPendingLearning(supabase, ctx, learningJob);
@@ -648,9 +925,9 @@ export async function prepareChatTurn(ctx: MemberContext, input: ChatRequestInpu
         supabase,
         ctx,
         conversationId: conversation.id,
-        model,
+        model: chosen,
         routing: routingInfo,
-        context,
+        context: built,
         knowledge,
         userMessage,
         target: target ? { id: target.id, complete: target.status === "complete" } : null,
@@ -659,9 +936,12 @@ export async function prepareChatTurn(ctx: MemberContext, input: ChatRequestInpu
         contextLimited: group && (historyLimited || memoryLimited),
         colleagues: colleagues.map((c) => ({ userId: c.userId, name: c.name })),
         webSearch,
+        clock,
       }),
   };
 }
+
+// ─── Stages 6–9 · execution, usage, verification, memory ─────────────────────
 
 async function* runTurn(p: {
   /** Context Gateway trace: exactly what memory the model received (ids only). */
@@ -685,8 +965,11 @@ async function* runTurn(p: {
   colleagues: SuggestedColleague[];
   /** The model may search the web with its provider's tool (each search costs credits). */
   webSearch: boolean;
+  /** The turn's stage clock (started when the request arrived). */
+  clock: StageClock;
 }): AsyncGenerator<ChatStreamEvent> {
   const started = Date.now();
+  // Execution: the answer row, then the model's stream through the engine.
   // A failed or stopped answer is replaced right away; a good one only once the new one succeeds.
   if (p.target && !p.target.complete) await supersedeMessage(p.target.id, p.conversationId);
 
@@ -716,10 +999,7 @@ async function* runTurn(p: {
   };
 
   // `text` is what the model wrote (with placeholders); `shown` has the real values restored.
-  let text = "";
   let shown = "";
-  let usage: ChatUsage | null = null;
-  let providerError: ProviderError | null = null;
   let searches = 0;
   const webSources: WebSource[] = [];
   // The answer is written to the end even if the browser goes away (reload, closed tab):
@@ -732,41 +1012,56 @@ async function* runTurn(p: {
       // A failed check is retried a second later; it must never crash the server.
       .catch(() => {});
   }, 1000);
-  const provider = getProvider(p.model.provider);
+  // The engine charges the answer when its stream ends (real counts; else estimated, so stopping an answer
+  // is never a way around the quota), with the turn's stage timings so far.
+  const call = callModel({
+    stream: true,
+    model: p.model,
+    autoRouted: Boolean(p.routing),
+    system: p.context.system,
+    messages: p.context.messages,
+    maxOutputTokens: Math.min(p.model.maxOutputTokens, 16_000),
+    webSearch: p.webSearch,
+    charge: { companyId: p.ctx.active.companyId, userId: p.ctx.user.id, feature: "chat", conversationId: p.conversationId, messageId: assistant.id },
+    signal: stop.signal,
+    timeoutMs: CALL_TIMEOUT_MS.answer,
+    estimate: { inputTokens: p.context.estimatedTokens, when: "partial" },
+    startedAt: started,
+    stages: () => {
+      p.clock.end("execution");
+      return p.clock.snapshot();
+    },
+  });
+  let result: ModelCallResult;
   try {
-    for await (const event of provider.stream(
-      {
-        apiModelId: p.model.apiModelId,
-        system: p.context.system,
-        messages: p.context.messages,
-        maxOutputTokens: Math.min(p.model.maxOutputTokens, 16_000),
-        webSearch: p.webSearch,
-      },
-      stop.signal,
-    )) {
+    for (;;) {
+      const next = await call.next();
+      if (next.done) {
+        result = next.value;
+        break;
+      }
+      const event = next.value;
       if (event.type === "text") {
-        text += event.delta;
+        p.clock.point("first_token");
         const out = p.restorer ? p.restorer.push(event.delta) : event.delta;
         if (out) {
           shown += out;
           yield { type: "delta", text: out };
         }
-      } else if (event.type === "usage") {
-        usage = event.usage;
       } else if (event.type === "web_search") {
         searches += 1;
         if (searches === 1) yield { type: "searching" };
-      } else if (event.type === "web_source") {
-        if (/^https?:\/\//i.test(event.url) && webSources.length < 8 && !webSources.some((w) => w.url === event.url)) {
-          webSources.push({ url: event.url.slice(0, 2000), title: event.title?.slice(0, 300) ?? null });
-        }
-      } else if (event.type === "error") {
-        providerError = event.error;
+      } else if (/^https?:\/\//i.test(event.url) && webSources.length < 8 && !webSources.some((w) => w.url === event.url)) {
+        webSources.push({ url: event.url.slice(0, 2000), title: event.title?.slice(0, 300) ?? null });
       }
     }
   } finally {
     clearInterval(watcher);
   }
+  p.clock.end("usage");
+  const text = result.text;
+  const providerError: ProviderError | null = result.error;
+  const usage = result.providerUsage;
   const rest = p.restorer?.flush();
   if (rest) {
     shown += rest;
@@ -777,24 +1072,11 @@ async function* runTurn(p: {
   const masked = p.restorer && shown !== modelText ? modelText : null;
   const suggested = suggestedColleagues(shown, p.colleagues).map((c) => ({ userId: c.userId, name: c.name }));
 
-  const aborted = stop.signal.aborted && !providerError;
+  const aborted = result.status === "aborted";
   const status = providerError ? "error" : aborted ? "stopped" : "complete";
-  // Real provider counts whenever they exist. Otherwise (stopped, or failed mid-answer) estimate
-  // from the text, so stopping an answer is never a way around the quota.
-  const tokensEstimated = !usage && (aborted || text.length > 0);
-  const counted: ChatUsage = usage ?? (tokensEstimated
-    ? { inputTokens: p.context.estimatedTokens, outputTokens: estimateTokens(text), cachedInputTokens: 0 }
-    : { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 });
-  const tokenCharge = computeCharge(p.model.pricing, counted);
-  // Each web search the provider ran is charged at our team's rate, on top of the tokens.
-  const searchRate = searches > 0 ? await webSearchRate() : { credits: 0, costUsd: 0 };
-  const charge = {
-    credits: tokenCharge.credits + searches * searchRate.credits,
-    estimatedCostUsd: tokenCharge.estimatedCostUsd + searches * searchRate.costUsd,
-  };
 
-  // Source Proof: the passages the answer actually cited. Saved first: other participants reload the
-  // answer when it is marked finished (real time), and must find its sources by then.
+  // Verification: Source Proof — the passages the answer actually cited. Saved first: other participants
+  // reload the answer when it is marked finished (real time), and must find its sources by then.
   const sources = toSourceProofs(p.knowledge, citedPositions(text, p.knowledge.length));
   if (sources.length > 0) await saveMessageSources(assistant.id, p.conversationId, sources);
   await finishAssistantMessage(assistant.id, {
@@ -806,41 +1088,23 @@ async function* runTurn(p: {
     inputTokens: usage?.inputTokens ?? null,
     outputTokens: usage?.outputTokens ?? null,
   });
-  await recordUsage({
-    companyId: p.ctx.active.companyId,
-    userId: p.ctx.user.id,
-    feature: "chat",
-    conversationId: p.conversationId,
-    messageId: assistant.id,
-    provider: p.model.provider,
-    modelId: p.model.id,
-    apiModelId: p.model.apiModelId,
-    autoRouted: Boolean(p.routing),
-    inputTokens: counted.inputTokens,
-    outputTokens: counted.outputTokens,
-    cachedInputTokens: counted.cachedInputTokens,
-    tokensEstimated,
-    credits: charge.credits,
-    estimatedCostUsd: charge.estimatedCostUsd,
-    status: providerError ? "error" : aborted ? "aborted" : "ok",
-    errorCode: providerError?.code ?? null,
-    latencyMs: Date.now() - started,
-    webSearches: searches,
-  });
   if (status === "complete" && p.target?.complete) await supersedeMessage(p.target.id, p.conversationId);
+  p.clock.end("verification");
 
   if (providerError) {
     yield { type: "error", code: providerError.code, retryable: providerError.retryable };
     return;
   }
   if (aborted) return;
-  // Learning: queued now (the next model, in any conversation, waits for it), run after the stream.
+  // Memory update: learning queued now (the next model, in any conversation, waits for it), run after the stream.
   const learningJob = status === "complete" ? await enqueueLearning(p.supabase, assistant.id) : null;
   if (learningJob) p.onLearningQueued(learningJob);
+  p.clock.end("memory");
   const quota = await getMyQuota(p.ctx.active.companyId);
+  p.clock.end("usage");
   yield {
     type: "done",
-    credits: charge.credits,
+    credits: result.credits,
     quota: quota?.state ?? null,
     sources,
     masked,
@@ -863,6 +1127,8 @@ async function* runImageTurn(p: {
   sources: { bucket: string; path: string }[];
   userMessage: NonNullable<Extract<ChatStreamEvent, { type: "meta" }>["userMessage"]>;
   locale: "fr" | "en";
+  /** The turn's stage clock: execution (the image model), verification (the file stored), usage. */
+  clock: StageClock;
 }): AsyncGenerator<ChatStreamEvent> {
   const started = Date.now();
   const apiModelId = chatImageModel();
@@ -897,6 +1163,7 @@ async function* runImageTurn(p: {
   ).flat();
   // Any failure ends the answer as failed (never left "in progress").
   const result = await generateChatImage({ prompt: p.prompt, images: inputs }).catch(() => ({ ok: false as const, error: { code: "unknown" as const, retryable: true } }));
+  p.clock.end("execution");
   const usageBase = {
     companyId: p.ctx.active.companyId,
     userId: p.ctx.user.id,
@@ -915,7 +1182,8 @@ async function* runImageTurn(p: {
   };
   if (!result.ok) {
     await finishAssistantMessage(assistant.id, { content: "", status: "error", errorCode: result.error.code, inputTokens: null, outputTokens: null });
-    await recordUsage({ ...usageBase, credits: 0, estimatedCostUsd: 0, status: "error", errorCode: result.error.code, latencyMs: Date.now() - started });
+    await recordUsage({ ...usageBase, credits: 0, estimatedCostUsd: 0, status: "error", errorCode: result.error.code, latencyMs: Date.now() - started, stages: p.clock.snapshot() });
+    p.clock.end("usage");
     yield { type: "error", code: result.error.code, retryable: result.error.retryable };
     return;
   }
@@ -936,10 +1204,12 @@ async function* runImageTurn(p: {
     ? p.locale === "fr" ? "[TEST] Image simulée (mode test)." : "[TEST] Simulated image (test mode)."
     : p.locale === "fr" ? "Voici l'image." : "Here is the image.";
   await finishAssistantMessage(assistant.id, { content: caption, status: "complete", errorCode: null, inputTokens: null, outputTokens: null });
+  p.clock.end("verification");
   const rate = await imageRate();
-  await recordUsage({ ...usageBase, credits: rate.credits, estimatedCostUsd: rate.costUsd, status: "ok", errorCode: null, latencyMs: Date.now() - started });
+  await recordUsage({ ...usageBase, credits: rate.credits, estimatedCostUsd: rate.costUsd, status: "ok", errorCode: null, latencyMs: Date.now() - started, stages: p.clock.snapshot() });
   yield { type: "delta", text: caption };
   const quota = await getMyQuota(p.ctx.active.companyId);
+  p.clock.end("usage");
   yield {
     type: "done",
     credits: rate.credits,

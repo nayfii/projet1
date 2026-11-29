@@ -2,11 +2,9 @@ import "server-only";
 import type { MemberContext } from "@/lib/auth/guards";
 import type { Json } from "@/lib/supabase/database.types";
 import type { CatalogModel } from "@/modules/providers/catalog";
-import { getProvider } from "@/modules/providers/server/registry";
+import { CALL_TIMEOUT_MS, callModel } from "@/modules/providers/server/call-model";
 import type { ChatMessage, ChatUsage } from "@/modules/providers/types";
-import { computeCharge } from "@/modules/usage/credits";
 import { getMyQuota } from "@/modules/usage/server/quota";
-import { recordUsage } from "@/modules/usage/server/record";
 import { citedPositions, toSourceProofs } from "@/modules/memory/citations";
 import type { KnowledgePassage, MemoryTrace } from "@/modules/memory/types";
 import type { BuiltContext } from "@/modules/conversations/context";
@@ -22,6 +20,8 @@ type CallResult = { model: CatalogModel; text: string; ok: boolean; usage: ChatU
  * (conversation access, Hide, permission-filtered memory, group rules, quota): the models answer in
  * parallel with the same context, each critiques the others, the judge writes the synthesis. Every
  * call is charged as "confronter". It keeps running if the browser goes away; Stop ends it between stages.
+ * Each call goes through the engine (`providers/server/call-model.ts`); the whole run has one deadline
+ * (`CALL_TIMEOUT_MS.answer`, within the route's 300 s): a call still running then is aborted and fails.
  */
 export async function* runConfrontation(p: {
   ctx: MemberContext;
@@ -85,51 +85,25 @@ export async function* runConfrontation(p: {
   let inputTokens = 0;
   let outputTokens = 0;
 
+  const deadline = Date.now() + CALL_TIMEOUT_MS.answer;
+
   const call = async (model: CatalogModel, system: string, messages: ChatMessage[], maxOutputTokens: number): Promise<CallResult> => {
-    const started = Date.now();
-    let text = "";
-    let usage: ChatUsage | null = null;
-    let failed: string | null = null;
-    try {
-      for await (const event of getProvider(model.provider).stream(
-        { apiModelId: model.apiModelId, system, messages, maxOutputTokens: Math.min(model.maxOutputTokens, maxOutputTokens) },
-        stop.signal,
-      )) {
-        if (event.type === "text") text += event.delta;
-        else if (event.type === "usage") usage = event.usage;
-        else if (event.type === "error") failed = event.error.code;
-      }
-    } catch {
-      failed = "unknown";
-    }
-    const aborted = stop.signal.aborted && !failed;
-    // Without provider counts (stopped, failed mid-way), tokens are estimated so stopping is never free.
-    const counted: ChatUsage = usage ?? { inputTokens: Math.ceil(JSON.stringify(messages).length / 3.5), outputTokens: Math.ceil(text.length / 3.5), cachedInputTokens: 0 };
-    const charge = computeCharge(model.pricing, counted);
-    credits += charge.credits;
-    inputTokens += counted.inputTokens;
-    outputTokens += counted.outputTokens;
-    await recordUsage({
-      companyId: p.ctx.active.companyId,
-      userId: p.ctx.user.id,
-      feature: "confronter",
-      conversationId: p.conversationId,
-      messageId: message.id,
-      provider: model.provider,
-      modelId: model.id,
-      apiModelId: model.apiModelId,
-      autoRouted: false,
-      inputTokens: counted.inputTokens,
-      outputTokens: counted.outputTokens,
-      cachedInputTokens: counted.cachedInputTokens,
-      tokensEstimated: !usage,
-      credits: charge.credits,
-      estimatedCostUsd: charge.estimatedCostUsd,
-      status: failed ? "error" : aborted ? "aborted" : "ok",
-      errorCode: failed,
-      latencyMs: Date.now() - started,
+    const r = await callModel({
+      model,
+      system,
+      messages,
+      maxOutputTokens: Math.min(model.maxOutputTokens, maxOutputTokens),
+      charge: { companyId: p.ctx.active.companyId, userId: p.ctx.user.id, feature: "confronter", conversationId: p.conversationId, messageId: message.id },
+      signal: stop.signal,
+      timeoutMs: Math.max(1, deadline - Date.now()),
+      // Without provider counts (stopped, failed mid-way), tokens are estimated so stopping is never free.
+      estimate: { inputTokens: () => Math.ceil(JSON.stringify(messages).length / 3.5), when: "always" },
     });
-    return { model, text: text.trim(), ok: !failed && !aborted && text.trim().length > 0, usage: counted };
+    credits += r.credits;
+    inputTokens += r.counted.inputTokens;
+    outputTokens += r.counted.outputTokens;
+    const text = r.text.trim();
+    return { model, text, ok: r.status === "ok" && text.length > 0, usage: r.counted };
   };
 
   const part = (r: CallResult): ConfrontationPart => ({ modelId: r.model.id, content: r.ok ? p.restore(r.text) : "", status: r.ok ? "complete" : "error" });

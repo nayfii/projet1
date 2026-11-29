@@ -2177,7 +2177,23 @@
       "errors": "Errors",
       "p50": "Median",
       "p95": "95%",
-      "latencyNote": "Measured by our server for each request to the models (durations only, never the content)."
+      "latencyNote": "Measured by our server for each request to the models (durations only, never the content).",
+      "firstToken": "First character",
+      "milliseconds": "{ms} ms",
+      "stagesTitle": "Chat answers: time by stage",
+      "noStages": "No measured answer in this period.",
+      "stage": "Stage",
+      "stages": {
+        "scope": "Access, conversation, participants",
+        "intent": "Request (rules)",
+        "model": "Model and credits",
+        "context": "Context: Hide, history, memory",
+        "tools": "Tools and instructions",
+        "first_token": "First character sent",
+        "execution": "Model's answer",
+        "total": "Total until the answer is written"
+      },
+      "stagesNote": "Measured by our server from the moment the request arrives, for each chat answer (durations only). The stages after the answer (Source Proof, credits, learning) are in the server logs (chat.turn)."
     }
   },
   "avatar": {

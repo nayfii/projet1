@@ -1,0 +1,442 @@
+import "server-only";
+import { logEvent } from "@/lib/log";
+import type { StageTimings } from "@/lib/stage-clock";
+import { computeCharge } from "@/modules/usage/credits";
+import type { QuotaState } from "@/modules/usage/quota";
+import { recordUsage, webSearchRate, type UsageEvent } from "@/modules/usage/server/record";
+import type { CatalogModel } from "../catalog";
+import { normalizeProviderError } from "../errors";
+import type { RouterInput, RoutingDecision } from "../router";
+import { estimateTokens } from "../tokens";
+import type { ChatMessage, ChatUsage, ProviderError, ProviderId } from "../types";
+import { defaultChoice, resolveModelAvoiding, type CompanyModels } from "./models";
+import { getProvider } from "./registry";
+
+/**
+ * Cendr Intelligence Engine — the one door to a model (docs/ARCHITECTURE.md §A3, Mission 08). Every path
+ * that asks a model something goes through here: the chat's answers, Confronter, the one-shot tasks
+ * (`runMemoryTask`: titles, learning, summaries, handovers, suggestions, promotion, import, dictation
+ * cleanup, tool drafts, workflow copilot) and the workflows' AI steps (`runAI`). Two halves:
+ *
+ * 1. `gateModelCall` — the rules before anything is sent: the company's allowed models and Auto
+ *    (`resolveModelAvoiding`, the memory provider policy included), and the credits left. The chat runs
+ *    it in its "model" stage, before the person's message is saved; the others let `callModel` run it.
+ * 2. `callModel` — the call: the provider from the registry, streamed or not, with a timeout that really
+ *    aborts the request (the signal reaches the provider SDK: it stops writing and charging), the caller's
+ *    own Stop, provider errors mapped to our codes, the usage row written exactly once (real counts, else
+ *    the caller's estimate), and one log line of codes and numbers (never content).
+ *
+ * Hide stays with the caller: it decides what is masked, saved and restored; the engine only carries what
+ * it is given. Media models (speech, images) go through `callMedia`: same registry door, timeout, errors
+ * and log line; their usage keeps its own rates (per minute, per image).
+ */
+
+/** How long one call may take before it is aborted. The chat's answer stays under the route's 300 s. */
+export const CALL_TIMEOUT_MS = {
+  /** A chat answer or a Confronter run (its route allows 300 s). */
+  answer: 270_000,
+  /** One background task (learning, summaries, import, handovers…). */
+  task: 120_000,
+  /** Short tasks someone waits for: titles, dictation cleanup. */
+  quick: 30_000,
+} as const;
+
+// ─── 1. The gate: rules and credits, before anything is sent ─────────────────
+
+export type GateRefusal = "model_not_allowed" | "auto_disabled" | "no_model_available" | "missing_key" | "provider_restricted" | "quota_blocked" | "quota_unavailable";
+
+export type ModelGate =
+  | { ok: true; model: CatalogModel; routing: RoutingDecision | null; quota: QuotaState }
+  | { ok: false; error: GateRefusal; /** Which limit stopped it (quota_blocked). */ scope?: "company" | "user"; model?: CatalogModel };
+
+export type GateInput = {
+  /** The company's model rules (read with the person's session, or the rows a workflow run read). */
+  models: CompanyModels | Promise<CompanyModels>;
+  /** "auto", a model id, or nothing: the company's default (`defaultChoice`). */
+  choice?: string | null;
+  route: RouterInput;
+  /** Providers that must not receive this content (memory provider policy, docs/CONSCIOUSNESS.md §6). */
+  blockedProviders?: Iterable<string>;
+  /** The credits left, read with the caller's rights; null when they could not be read. */
+  quota: Promise<QuotaState | null>;
+  /**
+   * The refusal given when both apply: the chat names the model first (as it always did), background
+   * tasks the credits. Both are read side by side either way.
+   */
+  first: "model" | "quota";
+};
+
+export async function gateModelCall(input: GateInput): Promise<ModelGate> {
+  // Read side by side. A failed read of the rules is an error, unless the credits already refuse first.
+  const [read, quota] = await Promise.all([
+    Promise.resolve(input.models).then(
+      (models) => ({ ok: true as const, models }),
+      (error: unknown) => ({ ok: false as const, error }),
+    ),
+    input.quota.catch(() => null),
+  ]);
+  const quotaRefusal: ModelGate | null = !quota
+    ? { ok: false, error: "quota_unavailable" }
+    : quota.state === "blocked"
+      ? { ok: false, error: "quota_blocked", scope: quota.scope === "user" ? "user" : "company" }
+      : null;
+  if (input.first === "quota" && quotaRefusal) return quotaRefusal;
+  if (!read.ok) throw read.error;
+  const models = read.models;
+  const resolution = resolveModelAvoiding(input.choice ?? defaultChoice(models), models, input.route, input.blockedProviders);
+  const modelRefusal: ModelGate | null = resolution.ok ? null : { ok: false, error: resolution.error, ...("model" in resolution && resolution.model ? { model: resolution.model } : {}) };
+  const refusal = input.first === "model" ? (modelRefusal ?? quotaRefusal) : (quotaRefusal ?? modelRefusal);
+  if (refusal) return refusal;
+  if (!resolution.ok || !quota) throw new Error("unreachable");
+  return { ok: true, model: resolution.model, routing: resolution.routing, quota };
+}
+
+// ─── 2. The call ──────────────────────────────────────────────────────────────
+
+export type ModelCallCharge = {
+  companyId: string;
+  userId: string;
+  feature: UsageEvent["feature"];
+  conversationId?: string | null;
+  messageId?: string | null;
+};
+
+type CallBase = {
+  system: string;
+  messages: ChatMessage[];
+  maxOutputTokens: number;
+  /** The provider's own web search tool (each search is charged at our team's rate). */
+  webSearch?: boolean;
+  /** Who is charged, for what (one usage row). */
+  charge: ModelCallCharge;
+  /** The caller's own stop (the Stop button): the call ends as "aborted". */
+  signal?: AbortSignal;
+  /** Gives up after this long: the request is aborted (provider SDK signal) and ends as an error. */
+  timeoutMs: number;
+  /**
+   * Tokens charged when the provider sent no counts. "partial": only when something was written or the
+   * call was stopped (the chat); "always": whenever counts are missing (Confronter). Absent: nothing.
+   */
+  estimate?: { inputTokens: number | (() => number); when: "partial" | "always" };
+  /** Start of the latency recorded (Date.now() clock); default: when the call starts. */
+  startedAt?: number;
+  /** Stage timings stored with the usage row (the chat turn's, docs/OBSERVABILITY.md); read at record time. */
+  stages?: () => StageTimings;
+};
+
+/** An already gated model (the chat, Confronter, a workflow step that masked between gate and call). */
+type WithModel = CallBase & { model: CatalogModel; /** Auto chose it (from the gate's `routing`): said in the usage row. */ autoRouted?: boolean; gate?: never };
+/** The gate runs first; refused → nothing is sent, nothing is charged. */
+type WithGate = CallBase & { gate: GateInput; model?: never; autoRouted?: never };
+
+export type ModelCallSpec = WithModel | WithGate;
+
+export type ModelCallEvent = { type: "text"; delta: string } | { type: "web_search" } | { type: "web_source"; url: string; title: string | null };
+
+export type ModelCallResult = {
+  status: "ok" | "error" | "aborted" | "refused";
+  /** Refused by the gate (nothing sent, nothing charged). */
+  refusal: Extract<ModelGate, { ok: false }> | null;
+  model: CatalogModel | null;
+  /** The gate's routing decision (Auto), when the call ran the gate. */
+  routing: RoutingDecision | null;
+  /** Everything the model wrote (with placeholders when the caller masked). */
+  text: string;
+  /** The provider's error, or ours: a timeout is `unavailable` (retryable), with `timedOut`. */
+  error: ProviderError | null;
+  timedOut: boolean;
+  /** What the provider reported (null: nothing). */
+  providerUsage: ChatUsage | null;
+  /** What was charged: the provider's counts, else the estimate, else zero. */
+  counted: ChatUsage;
+  tokensEstimated: boolean;
+  webSearches: number;
+  credits: number;
+  estimatedCostUsd: number;
+  /** From the start of the call to its first character (null: none). */
+  firstTokenMs: number | null;
+  /** From the start of the call to the end of the provider's stream. */
+  ms: number;
+};
+
+const ZERO: ChatUsage = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 };
+
+/**
+ * One model call. `stream: true` yields the text as it comes (and the web searches) and returns the
+ * result; otherwise the promise gives the result once the answer is complete. Never throws for provider
+ * failures: they are in `status` / `error`. Usage is recorded once, before the result is returned, also
+ * when the caller stops reading early.
+ */
+export function callModel(spec: ModelCallSpec & { stream: true }): AsyncGenerator<ModelCallEvent, ModelCallResult>;
+export function callModel(spec: ModelCallSpec & { stream?: false }): Promise<ModelCallResult>;
+export function callModel(spec: ModelCallSpec & { stream?: boolean }): AsyncGenerator<ModelCallEvent, ModelCallResult> | Promise<ModelCallResult> {
+  const events = run(spec);
+  if (spec.stream) return events;
+  return (async () => {
+    for (;;) {
+      const next = await events.next();
+      if (next.done) return next.value;
+    }
+  })();
+}
+
+async function* run(spec: ModelCallSpec): AsyncGenerator<ModelCallEvent, ModelCallResult> {
+  const startedAt = spec.startedAt ?? Date.now();
+  let model: CatalogModel;
+  let routing: RoutingDecision | null = null;
+  let autoRouted: boolean;
+  if (spec.gate) {
+    const gate = await gateModelCall(spec.gate);
+    if (!gate.ok) return refused(gate);
+    model = gate.model;
+    routing = gate.routing;
+    autoRouted = Boolean(gate.routing);
+  } else {
+    model = spec.model;
+    autoRouted = Boolean(spec.autoRouted);
+  }
+
+  const t0 = performance.now();
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  if (spec.signal?.aborted) controller.abort();
+  else spec.signal?.addEventListener("abort", stop, { once: true });
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, Math.max(1, spec.timeoutMs));
+
+  let text = "";
+  let usage: ChatUsage | null = null;
+  let error: ProviderError | null = null;
+  let searches = 0;
+  let firstTokenMs: number | null = null;
+  let streamMs = 0;
+  let finished = false;
+  let result: ModelCallResult | null = null;
+  try {
+    const stream = getProvider(model.provider).stream(
+      { apiModelId: model.apiModelId, system: spec.system, messages: spec.messages, maxOutputTokens: spec.maxOutputTokens, webSearch: spec.webSearch },
+      controller.signal,
+    );
+    try {
+      for await (const event of untilAborted(stream, controller.signal)) {
+        if (event.type === "text") {
+          if (!event.delta) continue;
+          if (firstTokenMs === null) firstTokenMs = performance.now() - t0;
+          text += event.delta;
+          yield { type: "text", delta: event.delta };
+        } else if (event.type === "usage") usage = event.usage;
+        else if (event.type === "web_search") {
+          searches += 1;
+          yield { type: "web_search" };
+        } else if (event.type === "web_source") yield { type: "web_source", url: event.url, title: event.title };
+        else if (event.type === "error") error = event.error;
+      }
+    } catch (thrown) {
+      // Adapters never throw (their contract); an unexpected failure is still an error, never a crash.
+      if (!controller.signal.aborted) error = normalizeProviderError(thrown);
+    }
+    finished = true;
+  } finally {
+    clearTimeout(timer);
+    spec.signal?.removeEventListener("abort", stop);
+    streamMs = performance.now() - t0;
+    // The caller stopped reading (it left early): the request is aborted, and still charged.
+    if (!finished) controller.abort();
+    if (timedOut && !error) error = { code: "unavailable", retryable: true };
+    result = await settle({ spec, model, routing, autoRouted, text, usage, error, timedOut, searches, firstTokenMs, streamMs, startedAt, aborted: controller.signal.aborted && !error });
+  }
+  return result;
+}
+
+/** Charges the call (once) and logs it. */
+async function settle(c: {
+  spec: ModelCallSpec;
+  model: CatalogModel;
+  routing: RoutingDecision | null;
+  autoRouted: boolean;
+  text: string;
+  usage: ChatUsage | null;
+  error: ProviderError | null;
+  timedOut: boolean;
+  aborted: boolean;
+  searches: number;
+  firstTokenMs: number | null;
+  streamMs: number;
+  startedAt: number;
+}): Promise<ModelCallResult> {
+  const { spec, model, error, aborted } = c;
+  const status = error ? "error" : aborted ? "aborted" : "ok";
+  const estimated = !c.usage && Boolean(spec.estimate) && (spec.estimate!.when === "always" || aborted || c.text.length > 0);
+  const counted: ChatUsage =
+    c.usage ??
+    (estimated
+      ? {
+          inputTokens: typeof spec.estimate!.inputTokens === "function" ? spec.estimate!.inputTokens() : spec.estimate!.inputTokens,
+          outputTokens: estimateTokens(c.text),
+          cachedInputTokens: 0,
+        }
+      : ZERO);
+  const tokenCharge = computeCharge(model.pricing, counted);
+  // Each web search the provider ran is charged at our team's rate, on top of the tokens.
+  const searchRate = c.searches > 0 ? await webSearchRate() : { credits: 0, costUsd: 0 };
+  const credits = tokenCharge.credits + c.searches * searchRate.credits;
+  const estimatedCostUsd = tokenCharge.estimatedCostUsd + c.searches * searchRate.costUsd;
+  const errorCode = error ? (c.timedOut ? "timeout" : error.code) : null;
+  let stages: StageTimings | null = null;
+  try {
+    stages = spec.stages?.() ?? null;
+  } catch {
+    stages = null;
+  }
+  const firstTokenMs = c.firstTokenMs === null ? null : Math.round(c.firstTokenMs);
+  await recordUsage({
+    companyId: spec.charge.companyId,
+    userId: spec.charge.userId,
+    feature: spec.charge.feature,
+    conversationId: spec.charge.conversationId ?? null,
+    messageId: spec.charge.messageId ?? null,
+    provider: model.provider,
+    modelId: model.id,
+    apiModelId: model.apiModelId,
+    autoRouted: c.autoRouted,
+    inputTokens: counted.inputTokens,
+    outputTokens: counted.outputTokens,
+    cachedInputTokens: counted.cachedInputTokens,
+    tokensEstimated: estimated,
+    credits,
+    estimatedCostUsd,
+    status,
+    errorCode,
+    latencyMs: Date.now() - c.startedAt,
+    webSearches: c.searches,
+    firstTokenMs,
+    stages,
+  });
+  logEvent(status === "error" ? "warn" : "info", "ai.call", {
+    feature: spec.charge.feature,
+    provider: model.provider,
+    model: model.id,
+    status,
+    code: errorCode,
+    stream_ms: Math.round(c.streamMs),
+    first_token_ms: firstTokenMs,
+    in_tokens: counted.inputTokens,
+    out_tokens: counted.outputTokens,
+    estimated,
+    searches: c.searches,
+  });
+  return {
+    status,
+    refusal: null,
+    model,
+    routing: c.routing,
+    text: c.text,
+    error,
+    timedOut: c.timedOut,
+    providerUsage: c.usage,
+    counted,
+    tokensEstimated: estimated,
+    webSearches: c.searches,
+    credits,
+    estimatedCostUsd,
+    firstTokenMs,
+    ms: Math.round(c.streamMs),
+  };
+}
+
+function refused(refusal: Extract<ModelGate, { ok: false }>): ModelCallResult {
+  return {
+    status: "refused",
+    refusal,
+    model: null,
+    routing: null,
+    text: "",
+    error: null,
+    timedOut: false,
+    providerUsage: null,
+    counted: ZERO,
+    tokensEstimated: false,
+    webSearches: 0,
+    credits: 0,
+    estimatedCostUsd: 0,
+    firstTokenMs: null,
+    ms: 0,
+  };
+}
+
+/**
+ * Reads `source` until it ends or `signal` aborts — whichever comes first. A provider that ignored the
+ * signal can no longer hold the caller: the iteration ends at the abort, and the source is asked to end
+ * without being waited for.
+ */
+async function* untilAborted<T>(source: AsyncIterable<T>, signal: AbortSignal): AsyncGenerator<T> {
+  const iterator = source[Symbol.asyncIterator]();
+  const aborted = new Promise<"aborted">((resolve) => {
+    if (signal.aborted) resolve("aborted");
+    else signal.addEventListener("abort", () => resolve("aborted"), { once: true });
+  });
+  let done = false;
+  try {
+    for (;;) {
+      const next = await Promise.race([iterator.next(), aborted]);
+      if (next === "aborted" || next.done) {
+        done = next !== "aborted";
+        return;
+      }
+      yield next.value;
+    }
+  } finally {
+    if (!done) void Promise.resolve(iterator.return?.()).catch(() => undefined);
+  }
+}
+
+// ─── Media models (speech, images) ───────────────────────────────────────────
+
+export type MediaCallResult<T> = { ok: true; value: T; ms: number } | { ok: false; error: ProviderError; timedOut: boolean; ms: number };
+
+/**
+ * One call to a media model (speech → text, an image), through the registry's door (`registry.ts`
+ * `transcriptionModel` / `imageModel`): a timeout that aborts the request, errors mapped to our codes,
+ * one log line. Usage stays with the caller (its rate is per minute or per image, set by our team).
+ */
+export async function callMedia<T>(
+  spec: { kind: "transcription" | "image"; feature: UsageEvent["feature"]; provider: ProviderId; model: string; timeoutMs: number; signal?: AbortSignal },
+  run: (signal: AbortSignal) => Promise<T>,
+): Promise<MediaCallResult<T>> {
+  const t0 = performance.now();
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  if (spec.signal?.aborted) controller.abort();
+  else spec.signal?.addEventListener("abort", stop, { once: true });
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, Math.max(1, spec.timeoutMs));
+  const aborted = new Promise<never>((_, reject) => controller.signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")), { once: true }));
+  aborted.catch(() => undefined);
+  let outcome: MediaCallResult<T>;
+  try {
+    const value = await Promise.race([run(controller.signal), aborted]);
+    outcome = { ok: true, value, ms: Math.round(performance.now() - t0) };
+  } catch (thrown) {
+    const error: ProviderError = timedOut ? { code: "unavailable", retryable: true } : normalizeProviderError(thrown);
+    outcome = { ok: false, error, timedOut, ms: Math.round(performance.now() - t0) };
+  } finally {
+    clearTimeout(timer);
+    spec.signal?.removeEventListener("abort", stop);
+  }
+  logEvent(outcome.ok ? "info" : "warn", "ai.call", {
+    feature: spec.feature,
+    kind: spec.kind,
+    provider: spec.provider,
+    model: spec.model,
+    status: outcome.ok ? "ok" : "error",
+    code: outcome.ok ? null : outcome.timedOut ? "timeout" : outcome.error.code,
+    stream_ms: outcome.ms,
+  });
+  return outcome;
+}

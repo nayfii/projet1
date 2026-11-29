@@ -49,6 +49,10 @@ export async function POST(request: Request) {
     return fail("failed", 502);
   }
   if (result === "not_configured") return fail("not_configured", 503);
+  if ("failed" in result) {
+    await recordUsage({ ...usage, modelId: "avatar", apiModelId: "avatar", credits: 0, estimatedCostUsd: 0, status: "error", errorCode: result.failed.code, latencyMs: Date.now() - started });
+    return fail("failed", 502);
+  }
 
   const fileId = await savePendingAvatar(userId, result.bytes, result.mediaType);
   await recordUsage({

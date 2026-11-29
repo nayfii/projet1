@@ -1,6 +1,6 @@
 import "server-only";
 import type { CatalogModel } from "@/modules/providers/catalog";
-import { getCompanyModels } from "@/modules/providers/server/models";
+import { getCompanyModels, type CompanyModels } from "@/modules/providers/server/models";
 import { getMyQuota } from "@/modules/usage/server/quota";
 import { CONFRONT_MIN_MODELS } from "../types";
 import { confrontModels, estimateConfrontation, estimateSingleAnswer, pickJudge } from "../prompts";
@@ -22,9 +22,10 @@ export type ConfrontPlan =
 /**
  * Which models confront, who writes the synthesis and what it should cost, for a question whose
  * history totals `historyChars` characters. Shown before running and checked again when it runs.
+ * `known`: the company's model rules when the caller already read them (the chat turn).
  */
-export async function planConfrontation(companyId: string, historyChars: number): Promise<ConfrontPlan> {
-  const catalog = await getCompanyModels(companyId);
+export async function planConfrontation(companyId: string, historyChars: number, known?: CompanyModels | Promise<CompanyModels>): Promise<ConfrontPlan> {
+  const catalog = await (known ?? getCompanyModels(companyId));
   const models = confrontModels(catalog.allowed, catalog.configured);
   if (models.length < CONFRONT_MIN_MODELS) return { ok: false, reason: "not_enough_models", models };
   const quota = await getMyQuota(companyId);

@@ -49,11 +49,23 @@ async function chargeEmbedding(ctx: ChargedTo, tokens: number, status: "ok" | "e
 
 /** Embeds the query of a chat turn. Null when embeddings are unavailable (word search still works). */
 export async function embedQuery(supabase: UserClient, ctx: MemberContext, text: string): Promise<string | null> {
-  if (!embeddingsAvailable() || !text.trim()) return null;
+  const { vector, charged } = await embedQueryCharging(supabase, ctx, text);
+  await charged;
+  return vector;
+}
+
+/**
+ * `embedQuery` whose usage row is written while the caller goes on (Mission 08, R6: the search does not
+ * wait for the bookkeeping). The caller awaits `charged` before it finishes: the call is always charged.
+ */
+export async function embedQueryCharging(_supabase: UserClient, ctx: MemberContext, text: string): Promise<{ vector: string | null; charged: Promise<void> }> {
+  if (!embeddingsAvailable() || !text.trim()) return { vector: null, charged: Promise.resolve() };
   const started = Date.now();
   const result = await embedTexts([text.slice(0, 8000)]);
-  await chargeEmbedding(ctx, result.ok ? result.tokens : 0, result.ok ? "ok" : "error", result.ok ? null : result.error.code, started);
-  return result.ok ? toVectorLiteral(result.vectors[0]) : null;
+  const charged = chargeEmbedding(ctx, result.ok ? result.tokens : 0, result.ok ? "ok" : "error", result.ok ? null : result.error.code, started);
+  // Surfaces where it is awaited, never as an unhandled rejection meanwhile.
+  charged.catch(() => undefined);
+  return { vector: result.ok ? toVectorLiteral(result.vectors[0]) : null, charged };
 }
 
 /** (Re)indexes one entry after it was created or edited. Returns false if the index could not be built. */

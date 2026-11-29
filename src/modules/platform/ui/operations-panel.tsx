@@ -1,11 +1,13 @@
 import { getFormatter, getTranslations } from "next-intl/server";
-import { ActivityIcon, ClockIcon, DownloadIcon, PlugIcon, WorkflowIcon } from "lucide-react";
+import { ActivityIcon, ClockIcon, DownloadIcon, GaugeIcon, PlugIcon, WorkflowIcon } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { isProviderId, PROVIDERS } from "@/modules/integrations/providers";
 import { classifyClock, classifyWorkflowQueue, type ClockStatus, type OperationsHealth, type QueueStatus } from "../health";
 
 const FEATURES = ["agent", "avatar", "chat", "client_summary", "confronter", "dictation", "embedding", "handover", "image", "memory", "render", "router", "title", "workflow"] as const;
+/** Chat turn stages, in the order the turn runs them (docs/OBSERVABILITY.md "Stage timings"). */
+const STAGES = ["scope", "intent", "model", "context", "tools", "first_token", "execution", "total"] as const;
 const RUN_ERRORS = ["owner_inactive", "quota_exceeded", "no_model_available", "provider_error", "rate_limited", "timeout", "interrupted", "limit", "invalid", "not_found", "forbidden", "expired", "not_granted", "connection_unavailable", "validation", "cancelled", "paused", "unsupported_file", "invalid_answer", "inactive"] as const;
 const known = <T extends string>(list: readonly T[], value: string | null): value is T => list.includes(value as T);
 
@@ -20,7 +22,8 @@ const BADGE: Record<ClockStatus | QueueStatus, "success" | "warning" | "destruct
 
 /**
  * Our operations at a glance (V1.1 phase 10): the workflows' clock, their queue, knowledge imports,
- * connected apps needing a reconnection, and how long requests take. Counts, codes and times only.
+ * connected apps needing a reconnection, how long requests take (and their first character), and the
+ * chat turns' latency by stage (Mission 08). Counts, codes and times only.
  */
 export async function OperationsPanel({ ops }: { ops: OperationsHealth | null }) {
   const t = await getTranslations("platformHealth.ops");
@@ -42,6 +45,9 @@ export async function OperationsPanel({ ops }: { ops: OperationsHealth | null })
   const n = (v: number) => format.number(v, { maximumFractionDigits: 0 });
   const ago = (iso: string | null | undefined) => (iso ? format.relativeTime(new Date(iso), now) : t("never"));
   const seconds = (ms: number | null) => (ms === null ? "—" : t("seconds", { s: format.number(ms / 1000, { maximumFractionDigits: ms < 10_000 ? 2 : 0 }) }));
+  // Stages are short: milliseconds below a second.
+  const duration = (ms: number | null) => (ms === null ? "—" : ms < 1000 ? t("milliseconds", { ms: format.number(ms, { maximumFractionDigits: 0 }) }) : seconds(ms));
+  const stages = ops.stages.filter((s) => known(STAGES, s.stage));
   const clock = classifyClock(ops.clock?.at, now.getTime());
   const queue = classifyWorkflowQueue(ops.workflows, now.getTime());
   const stat = (label: string, value: string, warn = false) => (
@@ -158,6 +164,7 @@ export async function OperationsPanel({ ops }: { ops: OperationsHealth | null })
                     <th className="py-1 text-right font-normal">{t("errors")}</th>
                     <th className="py-1 text-right font-normal">{t("p50")}</th>
                     <th className="py-1 text-right font-normal">{t("p95")}</th>
+                    <th className="py-1 text-right font-normal">{t("firstToken")}</th>
                   </tr>
                 </thead>
                 <tbody className="tabular-nums">
@@ -168,6 +175,7 @@ export async function OperationsPanel({ ops }: { ops: OperationsHealth | null })
                       <td className={l.errors > 0 ? "py-1 text-right text-warning" : "py-1 text-right"}>{n(l.errors)}</td>
                       <td className="py-1 text-right">{seconds(l.p50_ms)}</td>
                       <td className="py-1 text-right">{seconds(l.p95_ms)}</td>
+                      <td className="py-1 text-right">{seconds(l.first_token_p50_ms)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -175,6 +183,40 @@ export async function OperationsPanel({ ops }: { ops: OperationsHealth | null })
             </div>
           )}
           <p className="mt-3 text-[13px] text-muted-foreground">{t("latencyNote")}</p>
+        </Card>
+
+        <Card className="p-5 md:col-span-2" data-testid="ops-stages">
+          <h3 className="flex items-center gap-2 font-medium">
+            <GaugeIcon className="size-4 text-muted-foreground" />
+            {t("stagesTitle")}
+          </h3>
+          {stages.length === 0 ? (
+            <p className="mt-4 text-[13px] text-muted-foreground">{t("noStages")}</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="mt-3 w-full min-w-[420px] text-sm">
+                <thead>
+                  <tr className="text-left text-[12px] text-muted-foreground">
+                    <th className="py-1 font-normal">{t("stage")}</th>
+                    <th className="py-1 text-right font-normal">{t("requests")}</th>
+                    <th className="py-1 text-right font-normal">{t("p50")}</th>
+                    <th className="py-1 text-right font-normal">{t("p95")}</th>
+                  </tr>
+                </thead>
+                <tbody className="tabular-nums">
+                  {stages.map((s) => (
+                    <tr key={s.stage} className={s.stage === "first_token" || s.stage === "total" ? "font-medium" : undefined}>
+                      <td className="py-1">{t(`stages.${s.stage as (typeof STAGES)[number]}`)}</td>
+                      <td className="py-1 text-right">{n(s.requests)}</td>
+                      <td className="py-1 text-right">{duration(s.p50_ms)}</td>
+                      <td className="py-1 text-right">{duration(s.p95_ms)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <p className="mt-3 text-[13px] text-muted-foreground">{t("stagesNote")}</p>
         </Card>
       </div>
     </section>

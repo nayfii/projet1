@@ -72,7 +72,9 @@ export type OperationsHealth = {
   workflows: { active: number; queued: number; waiting: number; running: number; stuck: number; oldest_queued_at: string | null; succeeded: number; failed: number; top_error: string | null };
   imports: { analyzing: number; started: number; done: number; stalled: number };
   integrations: { provider: string; active: number; needs_reconnect: number; revoked: number }[];
-  latency: { feature: string; requests: number; errors: number; p50_ms: number | null; p95_ms: number | null }[];
+  latency: { feature: string; requests: number; errors: number; p50_ms: number | null; p95_ms: number | null; first_token_p50_ms: number | null; first_token_p95_ms: number | null }[];
+  /** Chat turns, latency by stage (Mission 08): scope → intent → model → context → tools, first character, execution, total. */
+  stages: { stage: string; requests: number; p50_ms: number | null; p95_ms: number | null }[];
 };
 
 export type ClockStatus = "on_time" | "late" | "never";

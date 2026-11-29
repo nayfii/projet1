@@ -7,12 +7,12 @@ import { blockedProvidersOf } from "@/modules/memory/server/retrieval";
 import { toCatalogModel } from "@/modules/providers/catalog";
 import { readCatalog } from "@/modules/providers/server/catalog-store";
 import { embeddingModelName, embeddingsAvailable, embedTexts, toVectorLiteral } from "@/modules/providers/server/embeddings";
-import { defaultChoice, getCompanyModels, resolveModelAvoiding } from "@/modules/providers/server/models";
-import { getProvider } from "@/modules/providers/server/registry";
-import type { ChatUsage } from "@/modules/providers/types";
+import { callModel, gateModelCall } from "@/modules/providers/server/call-model";
+import { getCompanyModels } from "@/modules/providers/server/models";
 import { computeCharge } from "@/modules/usage/credits";
 import { evaluateQuota } from "@/modules/usage/quota";
 import { recordUsage } from "@/modules/usage/server/record";
+import { WORKFLOW_LIMITS } from "../nodes";
 import { openRunData, type RunData } from "./run-data";
 
 /**
@@ -43,69 +43,50 @@ export async function actorFor(companyId: string, userId: string): Promise<Actor
   return { ctx, data: opened.data };
 }
 
+/** An AI step gives up (and aborts its request) a little before the step's own limit: the call is charged and stopped, never left running. */
+const AI_STEP_TIMEOUT_MS = WORKFLOW_LIMITS.stepTimeoutMs - 5_000;
+
 /**
  * One AI step: the author's credits first, the company's allowed models, the text masked by Hide (the
  * model gets placeholders; the answer gets the real values back), usage recorded as "workflow".
  * `blockedProviders`: providers kept away from memories this run has read ("Recherche dans
  * Consciousness"): the model is chosen among the others (`resolveModelAvoiding`), or the step stops
- * with "provider_restricted" and nothing is sent.
+ * with "provider_restricted" and nothing is sent. Since Mission 08: the engine's gate, then its call
+ * (`providers/server/call-model.ts`), with a timeout that aborts the request ("timeout").
  */
 export async function runAI(actor: Actor, task: { system: string; user: string; model?: string | null; blockedProviders?: readonly string[] }): Promise<string> {
   const { ctx, data } = actor;
-  const row = await data.quota();
-  if (!row) throw new RunStop("quota_exceeded");
-  const state = evaluateQuota({ periodStart: row.period_start, companyLimit: Number(row.company_limit), companyUsed: Number(row.company_used), userLimit: row.user_limit === null ? null : Number(row.user_limit), userUsed: Number(row.user_used) });
-  if (state.state === "blocked") throw new RunStop("quota_exceeded");
-
-  const models = await getCompanyModels(ctx.active.companyId, await data.modelRows());
-  const resolution = resolveModelAvoiding(
-    task.model || defaultChoice(models),
-    models,
-    { text: task.user.slice(0, 2000), imageCount: 0, attachmentChars: 0, historyTokens: Math.ceil(task.user.length / 3.5) },
-    task.blockedProviders,
-  );
-  if (!resolution.ok) throw new RunStop(resolution.error === "provider_restricted" ? "provider_restricted" : "no_model_available");
-  const model = resolution.model;
+  const gate = await gateModelCall({
+    models: data.modelRows().then((rows) => getCompanyModels(ctx.active.companyId, rows)),
+    choice: task.model || null,
+    route: { text: task.user.slice(0, 2000), imageCount: 0, attachmentChars: 0, historyTokens: Math.ceil(task.user.length / 3.5) },
+    blockedProviders: task.blockedProviders,
+    quota: data.quota().then((row) =>
+      row
+        ? evaluateQuota({ periodStart: row.period_start, companyLimit: Number(row.company_limit), companyUsed: Number(row.company_used), userLimit: row.user_limit === null ? null : Number(row.user_limit), userUsed: Number(row.user_used) })
+        : null,
+    ),
+    first: "quota",
+  });
+  if (!gate.ok) {
+    if (gate.error === "quota_blocked" || gate.error === "quota_unavailable") throw new RunStop("quota_exceeded");
+    throw new RunStop(gate.error === "provider_restricted" ? "provider_restricted" : "no_model_available");
+  }
 
   const masker = createEphemeralMasker(await loadCompanyLists(ctx.active.companyId, new Set()));
   const [masked] = await masker.mask([{ text: task.user, spans: masker.detect(task.user).filter((s) => s.category !== "amount") }]);
 
-  const started = Date.now();
-  let text = "";
-  let usage: ChatUsage | null = null;
-  let failed: string | null = null;
-  for await (const event of getProvider(model.provider).stream(
-    { apiModelId: model.apiModelId, system: task.system, messages: [{ role: "user", content: [{ type: "text", text: masked.masked }] }], maxOutputTokens: 3000 },
-    new AbortController().signal,
-  )) {
-    if (event.type === "text") text += event.delta;
-    else if (event.type === "usage") usage = event.usage;
-    else if (event.type === "error") failed = event.error.code;
-  }
-  const counted = usage ?? { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 };
-  const charge = computeCharge(model.pricing, counted);
-  await recordUsage({
-    companyId: ctx.active.companyId,
-    userId: ctx.user.id,
-    feature: "workflow",
-    conversationId: null,
-    messageId: null,
-    provider: model.provider,
-    modelId: model.id,
-    apiModelId: model.apiModelId,
-    autoRouted: Boolean(resolution.routing),
-    inputTokens: counted.inputTokens,
-    outputTokens: counted.outputTokens,
-    cachedInputTokens: counted.cachedInputTokens,
-    tokensEstimated: false,
-    credits: charge.credits,
-    estimatedCostUsd: charge.estimatedCostUsd,
-    status: failed ? "error" : "ok",
-    errorCode: failed,
-    latencyMs: Date.now() - started,
+  const result = await callModel({
+    model: gate.model,
+    autoRouted: Boolean(gate.routing),
+    system: task.system,
+    messages: [{ role: "user", content: [{ type: "text", text: masked.masked }] }],
+    maxOutputTokens: 3000,
+    charge: { companyId: ctx.active.companyId, userId: ctx.user.id, feature: "workflow" },
+    timeoutMs: AI_STEP_TIMEOUT_MS,
   });
-  if (failed) throw new RunStop("provider_error");
-  return masker.restore(text);
+  if (result.status !== "ok") throw new RunStop(result.timedOut ? "timeout" : "provider_error");
+  return masker.restore(result.text);
 }
 
 /**

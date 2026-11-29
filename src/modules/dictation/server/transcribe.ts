@@ -1,10 +1,14 @@
 import "server-only";
 import { transcribe } from "ai";
-import { createOpenAI } from "@ai-sdk/openai";
-import { aiProviderKey, dictationModel, fakeDictationLatencyMs, fakeProviderEnabled } from "@/lib/env";
+import { dictationModel, fakeDictationLatencyMs, fakeProviderEnabled } from "@/lib/env";
+import { callMedia } from "@/modules/providers/server/call-model";
+import { transcriptionModel } from "@/modules/providers/server/registry";
+import type { ProviderError } from "@/modules/providers/types";
 import { stripPromptEcho } from "../cleanup";
 
 export type Transcript = { text: string; seconds: number | null; model: string; test: boolean };
+/** The model failed (or did not answer within 90 s): the code says why, never the audio or the text. */
+export type TranscriptFailure = { failed: ProviderError };
 
 /**
  * Speech → text with OpenAI's transcription model (CLAUDE.md §11: "the same model as OpenAI").
@@ -14,8 +18,10 @@ export type Transcript = { text: string; seconds: number | null; model: string; 
  * the model detects it (people may dictate in French with an English interface); once the dictation's
  * first words say clearly which language it is, the next parts name it (`language`, ISO 639-1), so a
  * short or quiet part is not heard as another language (2026-11-28: "…ça va ? Hallo.").
+ * The model is reached through the registry and called through the engine (`callMedia`: timeout that
+ * aborts the request, errors mapped to our codes, one log line).
  */
-export async function transcribeSpeech(audio: Uint8Array, locale: "fr" | "en", language: string | null = null): Promise<Transcript | "not_configured"> {
+export async function transcribeSpeech(audio: Uint8Array, locale: "fr" | "en", language: string | null = null): Promise<Transcript | "not_configured" | TranscriptFailure> {
   if (fakeProviderEnabled()) {
     const wait = fakeDictationLatencyMs();
     if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
@@ -23,15 +29,18 @@ export async function transcribeSpeech(audio: Uint8Array, locale: "fr" | "en", l
     const text = locale === "fr" ? "Euh, ceci est une dictée de démonstration (mode test)." : "Um, this is a demo dictation (test mode).";
     return { text, seconds: null, model: "test", test: true };
   }
-  const apiKey = aiProviderKey("openai");
-  if (!apiKey) return "not_configured";
   const model = dictationModel();
-  const result = await transcribe({
-    model: createOpenAI({ apiKey, baseURL: "https://api.openai.com/v1" }).transcription(model),
-    audio,
-    providerOptions: { openai: language ? { temperature: 0, language } : { temperature: 0 } },
-    maxRetries: 1,
-    abortSignal: AbortSignal.timeout(90_000),
-  });
-  return { text: stripPromptEcho(result.text), seconds: result.durationInSeconds ?? null, model, test: false };
+  const transcriber = transcriptionModel(model);
+  if (!transcriber) return "not_configured";
+  const call = await callMedia({ kind: "transcription", feature: "dictation", provider: "openai", model, timeoutMs: 90_000 }, (signal) =>
+    transcribe({
+      model: transcriber,
+      audio,
+      providerOptions: { openai: language ? { temperature: 0, language } : { temperature: 0 } },
+      maxRetries: 1,
+      abortSignal: signal,
+    }),
+  );
+  if (!call.ok) return { failed: call.error };
+  return { text: stripPromptEcho(call.value.text), seconds: call.value.durationInSeconds ?? null, model, test: false };
 }

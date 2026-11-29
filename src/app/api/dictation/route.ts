@@ -69,6 +69,11 @@ export async function POST(request: Request) {
     return fail("failed", 502);
   }
   if (result === "not_configured") return fail("not_configured", 503);
+  if ("failed" in result) {
+    const code = result.failed.code;
+    after(() => recordUsage({ ...usage, modelId: "dictation", apiModelId: "dictation", credits: 0, estimatedCostUsd: 0, status: "error", errorCode: code, latencyMs: Date.now() - started }));
+    return fail("failed", 502);
+  }
   const transcribed = performance.now();
 
   const seconds = Math.min(result.seconds ?? clientSeconds, DICTATION_MAX_SECONDS);

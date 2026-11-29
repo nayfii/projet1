@@ -29,10 +29,18 @@ export type UsageEvent = {
   latencyMs: number;
   /** Web searches the model ran for this answer (charged at our team's rate, included in `credits`). */
   webSearches?: number;
+  /** Milliseconds from the start of the call to its first character (Mission 08; null: none). */
+  firstTokenMs?: number | null;
+  /** A chat turn's stage timings in milliseconds (docs/OBSERVABILITY.md "Stage timings"): numbers only. */
+  stages?: Record<string, number> | null;
 };
 
 export async function recordUsage(event: UsageEvent): Promise<void> {
-  const { error } = await createAdminClient().from("usage_events").insert({
+  const timings = {
+    ...(event.firstTokenMs !== undefined && event.firstTokenMs !== null ? { first_token_ms: Math.max(0, Math.round(event.firstTokenMs)) } : {}),
+    ...(event.stages ? { stages: event.stages } : {}),
+  };
+  const row = {
     company_id: event.companyId,
     user_id: event.userId,
     feature: event.feature,
@@ -52,7 +60,11 @@ export async function recordUsage(event: UsageEvent): Promise<void> {
     error_code: event.errorCode,
     latency_ms: event.latencyMs,
     web_searches: event.webSearches ?? 0,
-  });
+  };
+  const admin = createAdminClient();
+  let { error } = await admin.from("usage_events").insert({ ...row, ...timings });
+  // A database without the timing columns yet (code deployed before its migration): the row is kept without them.
+  if (error && error.code === "PGRST204" && Object.keys(timings).length > 0) ({ error } = await admin.from("usage_events").insert(row));
   // Never silently lose usage: it is what quotas and billing rely on. Log metadata only.
   if (error) console.error("usage_events insert failed", { code: error.code, companyId: event.companyId });
 }

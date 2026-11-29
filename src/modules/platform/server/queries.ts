@@ -115,11 +115,22 @@ export async function getOperationsHealth(): Promise<OperationsHealth | null> {
   if (error || !data) return null;
   const raw = data as unknown as OperationsHealth;
   const count = (v: unknown) => Number(v ?? 0);
+  const ms = (v: unknown) => (v === null || v === undefined ? null : Number(v));
   return {
     clock: raw.clock ?? null,
     workflows: { ...raw.workflows, active: count(raw.workflows.active), queued: count(raw.workflows.queued), waiting: count(raw.workflows.waiting), running: count(raw.workflows.running), stuck: count(raw.workflows.stuck), succeeded: count(raw.workflows.succeeded), failed: count(raw.workflows.failed) },
     imports: { analyzing: count(raw.imports.analyzing), started: count(raw.imports.started), done: count(raw.imports.done), stalled: count(raw.imports.stalled) },
     integrations: (raw.integrations ?? []).map((i) => ({ provider: i.provider, active: count(i.active), needs_reconnect: count(i.needs_reconnect), revoked: count(i.revoked) })),
-    latency: (raw.latency ?? []).map((l) => ({ feature: l.feature, requests: count(l.requests), errors: count(l.errors), p50_ms: l.p50_ms === null ? null : count(l.p50_ms), p95_ms: l.p95_ms === null ? null : count(l.p95_ms) })),
+    latency: (raw.latency ?? []).map((l) => ({
+      feature: l.feature,
+      requests: count(l.requests),
+      errors: count(l.errors),
+      p50_ms: ms(l.p50_ms),
+      p95_ms: ms(l.p95_ms),
+      first_token_p50_ms: ms(l.first_token_p50_ms),
+      first_token_p95_ms: ms(l.first_token_p95_ms),
+    })),
+    // Absent before the Mission 08 migration: an empty list.
+    stages: (raw.stages ?? []).map((s) => ({ stage: s.stage, requests: count(s.requests), p50_ms: ms(s.p50_ms), p95_ms: ms(s.p95_ms) })),
   };
 }

@@ -35,7 +35,7 @@ describe("our team's operations indicators", () => {
     const { data, error } = await pat.client.rpc("platform_operations_health", { p_hours: 24 });
     expect(error).toBeNull();
     const ops = data as Record<string, Record<string, unknown> | unknown[]>;
-    expect(Object.keys(ops).sort()).toEqual(["clock", "imports", "integrations", "latency", "workflows"]);
+    expect(Object.keys(ops).sort()).toEqual(["clock", "imports", "integrations", "latency", "stages", "workflows"]);
     expect(Number((ops.workflows as Record<string, unknown>).failed)).toBeGreaterThanOrEqual(1);
     expect((ops.workflows as Record<string, unknown>).top_error).toBeTruthy();
     expect((ops.latency as { feature: string }[]).some((l) => l.feature === "dictation")).toBe(true);

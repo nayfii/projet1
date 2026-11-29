@@ -1,0 +1,330 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { CatalogModel } from "@/modules/providers/catalog";
+import type { CompanyModels } from "@/modules/providers/server/models";
+import type { ChatEvent, ChatProvider, ChatRequest } from "@/modules/providers/types";
+import type { UsageEvent } from "@/modules/usage/server/record";
+import { startStageClock, stageFields } from "@/lib/stage-clock";
+
+/**
+ * Cendr Intelligence Engine (Mission 08): the one door to a model (`providers/server/call-model.ts`).
+ * The provider is a stand-in here; the usage writer and the log are recorded, so each test sees what the
+ * engine charged and what it wrote in the logs. The real flows (chat, Confronter, tasks, workflows) are
+ * covered by the integration and end-to-end tests that already existed before the engine.
+ */
+
+const state = vi.hoisted(() => ({
+  provider: null as null | ((request: ChatRequest, signal: AbortSignal) => AsyncIterable<ChatEvent>),
+  signals: [] as AbortSignal[],
+  calls: 0,
+  usage: [] as UsageEvent[],
+  logs: [] as { event: string; fields: Record<string, unknown> }[],
+}));
+vi.mock("@/modules/providers/server/registry", () => ({
+  getProvider: (id: string): ChatProvider => ({
+    id: id as ChatProvider["id"],
+    isConfigured: () => true,
+    stream: (request, signal) => {
+      state.calls += 1;
+      state.signals.push(signal);
+      return state.provider!(request, signal);
+    },
+  }),
+  configuredProviders: () => new Set(["openai", "anthropic", "google"]),
+}));
+vi.mock("@/modules/usage/server/record", () => ({
+  recordUsage: async (event: UsageEvent) => {
+    state.usage.push(event);
+  },
+  webSearchRate: async () => ({ credits: 2, costUsd: 0.01 }),
+}));
+vi.mock("@/lib/log", () => ({
+  logEvent: (_level: string, event: string, fields: Record<string, unknown>) => {
+    state.logs.push({ event, fields });
+  },
+}));
+
+const { callModel, callMedia, gateModelCall } = await import("@/modules/providers/server/call-model");
+
+const pricing = { inputUsdPerMtok: 1, outputUsdPerMtok: 4, cachedInputUsdPerMtok: 0.1, inputCreditsPerMtok: 1000, outputCreditsPerMtok: 4000, cachedInputCreditsPerMtok: 100 };
+const model = (id: string, provider: CatalogModel["provider"], tier: CatalogModel["tier"] = "balanced"): CatalogModel => ({
+  id,
+  provider,
+  apiModelId: `${id}-api`,
+  label: id,
+  tier,
+  contextWindow: 200_000,
+  maxOutputTokens: 8000,
+  supportsImages: false,
+  strengths: [],
+  sortOrder: 0,
+  pricing,
+});
+const claude = model("claude", "anthropic");
+const charge = { companyId: "c1", userId: "u1", feature: "memory" as const };
+const base = { model: claude, system: "Task: test.", messages: [{ role: "user" as const, content: [{ type: "text" as const, text: "Bonjour, budget Atlas 18 000 €" }] }], maxOutputTokens: 100, charge, timeoutMs: 5_000 };
+
+/** A provider that writes `words`, then its counts (unless `counts` is false). */
+function writes(words: string[], counts = true) {
+  return async function* (_request: ChatRequest, signal: AbortSignal): AsyncIterable<ChatEvent> {
+    for (const word of words) {
+      if (signal.aborted) return;
+      await new Promise((r) => setTimeout(r, 1));
+      yield { type: "text", delta: word };
+    }
+    if (counts) yield { type: "usage", usage: { inputTokens: 100, outputTokens: 20, cachedInputTokens: 0 } };
+    yield { type: "done", finishReason: "stop" };
+  };
+}
+
+beforeEach(() => {
+  state.provider = null;
+  state.signals = [];
+  state.calls = 0;
+  state.usage = [];
+  state.logs = [];
+});
+
+describe("callModel: one call, charged once", () => {
+  it("returns the text, charges the provider's counts once, and logs codes and numbers only", async () => {
+    state.provider = writes(["Le ", "budget ", "est ", "validé."]);
+    const result = await callModel(base);
+    expect(result).toMatchObject({ status: "ok", text: "Le budget est validé.", error: null, tokensEstimated: false, counted: { inputTokens: 100, outputTokens: 20 } });
+    expect(result.credits).toBeCloseTo(0.18, 6);
+    expect(result.firstTokenMs).not.toBeNull();
+    expect(state.usage).toHaveLength(1);
+    expect(state.usage[0]).toMatchObject({ companyId: "c1", userId: "u1", feature: "memory", provider: "anthropic", modelId: "claude", apiModelId: "claude-api", status: "ok", errorCode: null, inputTokens: 100, outputTokens: 20, tokensEstimated: false, autoRouted: false, webSearches: 0 });
+    expect(state.usage[0].firstTokenMs).toEqual(result.firstTokenMs);
+    // One log line, without the prompt or the answer.
+    expect(state.logs.map((l) => l.event)).toEqual(["ai.call"]);
+    const line = JSON.stringify(state.logs[0].fields);
+    expect(line).not.toContain("budget");
+    expect(line).not.toContain("Bonjour");
+    expect(state.logs[0].fields).toMatchObject({ feature: "memory", provider: "anthropic", model: "claude", status: "ok", in_tokens: 100, out_tokens: 20 });
+  });
+
+  it("streams: yields the text as it comes and returns the same result; still charged once", async () => {
+    state.provider = writes(["a", "b", "c"]);
+    const call = callModel({ ...base, stream: true });
+    const seen: string[] = [];
+    let next = await call.next();
+    while (!next.done) {
+      if (next.value.type === "text") seen.push(next.value.delta);
+      next = await call.next();
+    }
+    expect(seen).toEqual(["a", "b", "c"]);
+    expect(next.value).toMatchObject({ status: "ok", text: "abc" });
+    expect(state.usage).toHaveLength(1);
+  });
+
+  it("a reader that stops early aborts the request, and the call is still charged once (as aborted)", async () => {
+    state.provider = writes(["un ", "deux ", "trois ", "quatre "]);
+    const call = callModel({ ...base, stream: true, estimate: { inputTokens: 50, when: "partial" } });
+    await call.next();
+    await call.return(undefined as never);
+    expect(state.signals[0].aborted).toBe(true);
+    expect(state.usage).toHaveLength(1);
+    expect(state.usage[0]).toMatchObject({ status: "aborted", tokensEstimated: true, inputTokens: 50 });
+  });
+
+  it("the caller's Stop ends it as aborted; the words written are estimated so stopping is never free", async () => {
+    const stop = new AbortController();
+    state.provider = async function* (_request, signal) {
+      yield { type: "text", delta: "Une réponse " };
+      stop.abort();
+      await new Promise((r) => setTimeout(r, 5));
+      if (signal.aborted) return;
+      yield { type: "text", delta: "jamais lue" };
+    };
+    const result = await callModel({ ...base, signal: stop.signal, estimate: { inputTokens: 42, when: "partial" } });
+    expect(result).toMatchObject({ status: "aborted", text: "Une réponse ", tokensEstimated: true, counted: { inputTokens: 42, outputTokens: 4 } });
+    expect(state.usage).toHaveLength(1);
+    expect(state.usage[0]).toMatchObject({ status: "aborted", errorCode: null });
+  });
+
+  it("charges web searches at our team's rate, on top of the tokens", async () => {
+    state.provider = async function* () {
+      yield { type: "web_search" };
+      yield { type: "web_source", url: "https://example.com/a", title: "A" };
+      yield { type: "text", delta: "D'après example.com…" };
+      yield { type: "usage", usage: { inputTokens: 100, outputTokens: 20, cachedInputTokens: 0 } };
+      yield { type: "done", finishReason: "stop" };
+    };
+    const events: string[] = [];
+    const call = callModel({ ...base, webSearch: true, stream: true });
+    let next = await call.next();
+    while (!next.done) {
+      events.push(next.value.type);
+      next = await call.next();
+    }
+    expect(events).toEqual(["web_search", "web_source", "text"]);
+    expect(next.value.webSearches).toBe(1);
+    expect(next.value.credits).toBeCloseTo(2.18, 6);
+    expect(state.usage[0]).toMatchObject({ webSearches: 1 });
+  });
+});
+
+describe("callModel: a timeout really aborts", () => {
+  it("the provider receives the abort: it stops writing, the call ends as a retryable error, charged once as a timeout", async () => {
+    let wrote = 0;
+    state.provider = async function* (_request, signal) {
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 5));
+        if (signal.aborted) return;
+        wrote += 1;
+        yield { type: "text", delta: "x" };
+      }
+    };
+    const started = Date.now();
+    const result = await callModel({ ...base, timeoutMs: 60, estimate: { inputTokens: 10, when: "partial" } });
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(state.signals[0].aborted).toBe(true);
+    expect(result).toMatchObject({ status: "error", timedOut: true, error: { code: "unavailable", retryable: true }, tokensEstimated: true });
+    // Nothing more is written once aborted.
+    const after = wrote;
+    await new Promise((r) => setTimeout(r, 40));
+    expect(wrote).toBe(after);
+    expect(state.usage).toHaveLength(1);
+    expect(state.usage[0]).toMatchObject({ status: "error", errorCode: "timeout" });
+    expect(state.logs[0].fields).toMatchObject({ status: "error", code: "timeout" });
+  });
+
+  it("a provider that ignores the signal cannot hold the caller past the timeout", async () => {
+    state.provider = async function* () {
+      await new Promise(() => undefined); // never answers
+      yield { type: "text", delta: "never" } as ChatEvent;
+    };
+    const started = Date.now();
+    const result = await callModel({ ...base, timeoutMs: 50 });
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(result).toMatchObject({ status: "error", timedOut: true, text: "" });
+    // Nothing written, nothing estimated (background tasks): a zero row, still recorded once.
+    expect(state.usage).toHaveLength(1);
+    expect(state.usage[0]).toMatchObject({ inputTokens: 0, outputTokens: 0, credits: 0, errorCode: "timeout" });
+  });
+});
+
+describe("callModel: errors mapped to our codes", () => {
+  it("a provider error event keeps its code and retryability", async () => {
+    state.provider = async function* () {
+      yield { type: "error", error: { code: "rate_limited", retryable: true, status: 429 } };
+    };
+    const result = await callModel(base);
+    expect(result).toMatchObject({ status: "error", timedOut: false, error: { code: "rate_limited", retryable: true } });
+    expect(state.usage[0]).toMatchObject({ status: "error", errorCode: "rate_limited", tokensEstimated: false, credits: 0 });
+  });
+
+  it("an unexpected throw is mapped (never a crash, never the provider's message)", async () => {
+    state.provider = async function* () {
+      yield { type: "text", delta: "début" };
+      throw Object.assign(new Error("secret prompt echoed by the SDK"), { statusCode: 503 });
+    };
+    const result = await callModel(base);
+    expect(result).toMatchObject({ status: "error", error: { code: "unavailable", retryable: true, status: 503 } });
+    expect(JSON.stringify(state.logs)).not.toContain("secret prompt");
+  });
+
+  it("estimates when counts are missing: 'always' (Confronter) even with nothing written; 'partial' (chat) only when something was", async () => {
+    state.provider = async function* () {
+      yield { type: "error", error: { code: "unavailable", retryable: true } };
+    };
+    const always = await callModel({ ...base, estimate: { inputTokens: () => 70, when: "always" } });
+    expect(always).toMatchObject({ tokensEstimated: true, counted: { inputTokens: 70, outputTokens: 0 } });
+    const partial = await callModel({ ...base, estimate: { inputTokens: 70, when: "partial" } });
+    expect(partial).toMatchObject({ tokensEstimated: false, counted: { inputTokens: 0, outputTokens: 0 } });
+    expect(state.usage.map((u) => u.tokensEstimated)).toEqual([true, false]);
+  });
+
+  it("stores the caller's stage timings with the usage row (numbers only)", async () => {
+    state.provider = writes(["ok"]);
+    await callModel({ ...base, stages: () => ({ scope: 12, intent: 1, execution: 30, total: 43 }) });
+    expect(state.usage[0].stages).toEqual({ scope: 12, intent: 1, execution: 30, total: 43 });
+  });
+});
+
+describe("gate: rules and credits before anything is sent", () => {
+  const gpt = model("gpt", "openai");
+  const models: CompanyModels = { catalog: [claude, gpt], allowed: [claude, gpt], autoEnabled: true, defaultModelId: "claude", configured: new Set(["anthropic", "openai"]) };
+  const route = { text: "Bonjour", imageCount: 0, attachmentChars: 0, historyTokens: 0 };
+  const ok = { state: "ok" as const, scope: null, ratio: 0.1 };
+  const blocked = { state: "blocked" as const, scope: "user" as const, ratio: 1.2 };
+
+  it("passes with the company's default, or the model asked for", async () => {
+    expect(await gateModelCall({ models, route, quota: Promise.resolve(ok), first: "quota" })).toMatchObject({ ok: true, model: { id: "claude" }, routing: null });
+    expect(await gateModelCall({ models, choice: "gpt", route, quota: Promise.resolve(ok), first: "quota" })).toMatchObject({ ok: true, model: { id: "gpt" } });
+  });
+
+  it("the chat names the model first, background tasks the credits (both read side by side)", async () => {
+    const both = { models, choice: "mistral", route, quota: Promise.resolve(blocked) };
+    expect(await gateModelCall({ ...both, first: "model" })).toEqual({ ok: false, error: "model_not_allowed" });
+    expect(await gateModelCall({ ...both, first: "quota" })).toEqual({ ok: false, error: "quota_blocked", scope: "user" });
+    expect(await gateModelCall({ models, route, quota: Promise.resolve(null), first: "model" })).toEqual({ ok: false, error: "quota_unavailable" });
+  });
+
+  it("keeps content away from a blocked provider, or refuses", async () => {
+    expect(await gateModelCall({ models, route, blockedProviders: ["anthropic"], quota: Promise.resolve(ok), first: "quota" })).toMatchObject({ ok: true, model: { provider: "openai" } });
+    expect(await gateModelCall({ models, route, blockedProviders: ["anthropic", "openai"], quota: Promise.resolve(ok), first: "quota" })).toEqual({ ok: false, error: "provider_restricted" });
+  });
+
+  it("a refused call sends nothing and charges nothing", async () => {
+    state.provider = writes(["never"]);
+    const { model: _m, ...rest } = base;
+    void _m;
+    const result = await callModel({ ...rest, gate: { models, route, quota: Promise.resolve(blocked), first: "quota" } });
+    expect(result).toMatchObject({ status: "refused", refusal: { error: "quota_blocked" }, model: null });
+    expect(state.calls).toBe(0);
+    expect(state.usage).toHaveLength(0);
+  });
+
+  it("a call through the gate is charged as routed by Auto when Auto chose", async () => {
+    state.provider = writes(["ok"]);
+    const { model: _m, ...rest } = base;
+    void _m;
+    const result = await callModel({ ...rest, gate: { models, choice: "auto", route, quota: Promise.resolve(ok), first: "quota" } });
+    expect(result.status).toBe("ok");
+    expect(result.routing).not.toBeNull();
+    expect(state.usage[0].autoRouted).toBe(true);
+  });
+});
+
+describe("callMedia: speech and images through the same door", () => {
+  it("returns the value, or a mapped error; a timeout aborts the request", async () => {
+    expect(await callMedia({ kind: "image", feature: "image", provider: "openai", model: "img", timeoutMs: 1_000 }, async () => "png")).toMatchObject({ ok: true, value: "png" });
+    const failed = await callMedia({ kind: "transcription", feature: "dictation", provider: "openai", model: "stt", timeoutMs: 1_000 }, async () => {
+      throw Object.assign(new Error("x"), { statusCode: 401 });
+    });
+    expect(failed).toMatchObject({ ok: false, timedOut: false, error: { code: "auth_failed" } });
+    let seen: AbortSignal | null = null;
+    const slow = await callMedia({ kind: "image", feature: "avatar", provider: "openai", model: "img", timeoutMs: 30 }, (signal) => {
+      seen = signal;
+      return new Promise(() => undefined);
+    });
+    expect(slow).toMatchObject({ ok: false, timedOut: true, error: { code: "unavailable", retryable: true } });
+    expect(seen!.aborted).toBe(true);
+    expect(state.logs.map((l) => l.fields.code)).toEqual([null, "auth_failed", "timeout"]);
+  });
+});
+
+describe("stage clock: consecutive stages that add up", () => {
+  it("closes each stage at the next, adds a stage closed twice, keeps the first point", () => {
+    let t = 1000;
+    const clock = startStageClock(() => t);
+    t += 12;
+    clock.end("scope");
+    t += 3;
+    clock.end("intent");
+    t += 5;
+    clock.point("first_token");
+    t += 20;
+    clock.end("execution");
+    t += 4;
+    clock.end("usage");
+    t += 2;
+    clock.point("first_token");
+    clock.end("memory");
+    t += 1;
+    clock.end("usage");
+    expect(clock.snapshot()).toEqual({ scope: 12, intent: 3, execution: 25, usage: 5, memory: 2, first_token: 20, total: 47 });
+    expect(clock.elapsed()).toBe(47);
+    expect(stageFields({ scope: 12, total: 47 })).toEqual({ scope_ms: 12, total_ms: 47 });
+  });
+});

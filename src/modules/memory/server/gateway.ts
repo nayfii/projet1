@@ -4,7 +4,7 @@ import type { UserClient } from "@/lib/supabase/server";
 import type { KnowledgePassage, MemoryTrace } from "../types";
 
 export type { MemoryTrace };
-import { embedQuery } from "./indexer";
+import { embedQueryCharging } from "./indexer";
 import { conversationScope, MAX_PASSAGES, myMemorySpaces, ownerNamesOf, searchSpaces, type MemorySpace } from "./retrieval";
 
 /**
@@ -14,7 +14,7 @@ import { conversationScope, MAX_PASSAGES, myMemorySpaces, ownerNamesOf, searchSp
  * 1. the authorised search space first: memories the person (in a group: every participant) may
  *    read, minus those the company keeps away from this provider;
  * 2. a learning still running in this client's memory (a fact told to another model seconds ago)
- *    is waited for, briefly;
+ *    is waited for, briefly — only when the question needs the memory (not for "merci", "ok"…);
  * 3. the client's key facts (decisions, commitments, budgets, dates, contacts), always given;
  * 4. passages found for the question (meaning + exact words), current facts only;
  * 5. the person's own recent messages about this client that learning has not processed yet;
@@ -64,15 +64,30 @@ export async function buildMemoryContext(
     providers: string[];
     /** The person's own recent messages may be given (never in a group). */
     ownRecent: boolean;
+    /** The person's readable memories (`myMemorySpaces`), when the caller already read them in this request. */
+    spaces?: MemorySpace[] | Promise<MemorySpace[]>;
   },
 ): Promise<MemoryContext> {
   const started = Date.now();
-  const all = conversationScope(await myMemorySpaces(supabase, ctx.active.companyId), options.clientId).filter(
+  const all = conversationScope(await (options.spaces ?? myMemorySpaces(supabase, ctx.active.companyId)), options.clientId).filter(
     (s) => !options.restrictTo || options.restrictTo.has(s.spaceId),
   );
   const blockedSpaces = all.filter((s) => s.blockedProviders.some((p) => options.providers.includes(p)));
   const scope = all.filter((s) => !blockedSpaces.includes(s));
-  const names = await ownerNamesOf(supabase, all);
+  const clientSpace = options.clientId ? scope.find((s) => s.clientId === options.clientId) : undefined;
+  const search = needsSearch(options.query);
+
+  // Side by side: the owners' names, the question's vector, and — when the question needs the memory —
+  // a learning in progress in this client's memory, waited for briefly (Mission 08, R6: a greeting no
+  // longer waits up to 2.5 s for facts it will not use).
+  // The question's vector is used as soon as it exists; its usage row is written meanwhile and awaited below.
+  const [names, { vector: embedding, charged }, pending] = await Promise.all([
+    ownerNamesOf(supabase, all),
+    search && scope.some((s) => s.entryCount > 0 || s.documentCount > 0)
+      ? embedQueryCharging(supabase, ctx, options.embeddingQuery?.trim() || options.query)
+      : Promise.resolve({ vector: null, charged: Promise.resolve() }),
+    clientSpace && search ? waitForLearning(supabase, clientSpace.spaceId, options.conversationId) : Promise.resolve({ waitedMs: 0, pending: 0 }),
+  ]);
   const trace: MemoryTrace = {
     used: [],
     recent: 0,
@@ -81,32 +96,28 @@ export async function buildMemoryContext(
     blocked: blockedSpaces.map((s) => ({ spaceId: s.spaceId, kind: s.kind, clientName: names.get(s.spaceId) ?? null })),
     ms: 0,
   };
-  const clientSpace = options.clientId ? scope.find((s) => s.clientId === options.clientId) : undefined;
-  const search = needsSearch(options.query);
-
-  // The question's vector is computed while we wait for a learning in progress.
-  const [embedding, pending] = await Promise.all([
-    search && scope.some((s) => s.entryCount > 0 || s.documentCount > 0)
-      ? embedQuery(supabase, ctx, options.embeddingQuery?.trim() || options.query)
-      : Promise.resolve(null),
-    clientSpace ? waitForLearning(supabase, clientSpace.spaceId, options.conversationId) : Promise.resolve({ waitedMs: 0, pending: 0 }),
-  ]);
   trace.waitedMs = pending.waitedMs;
   trace.pending = pending.pending;
 
-  const brief = clientSpace ? await clientBrief(supabase, clientSpace, names) : [];
-  const found = search
-    ? await searchSpaces(supabase, ctx, scope, {
-        query: options.query,
-        embedding,
-        excludeIds: new Set(brief.map((b) => b.id)),
-        limit: MAX_PASSAGES,
-      })
-    : [];
-  const passages = [...brief, ...found].map((p, i) => ({ ...p, position: i + 1 }));
-  await flagConflicts(supabase, passages);
-
-  const recent = clientSpace && options.ownRecent ? await ownRecentMessages(supabase, ctx, clientSpace.spaceId, options.conversationId) : [];
+  // The person's own recent words are read while the brief, the search and the conflicts are.
+  const [passages, recent] = await Promise.all([
+    (async () => {
+      const brief = clientSpace ? await clientBrief(supabase, clientSpace, names) : [];
+      const found = search
+        ? await searchSpaces(supabase, ctx, scope, {
+            query: options.query,
+            embedding,
+            excludeIds: new Set(brief.map((b) => b.id)),
+            limit: MAX_PASSAGES,
+          })
+        : [];
+      const numbered = [...brief, ...found].map((p, i) => ({ ...p, position: i + 1 }));
+      await flagConflicts(supabase, numbered);
+      return numbered;
+    })(),
+    clientSpace && options.ownRecent ? ownRecentMessages(supabase, ctx, clientSpace.spaceId, options.conversationId) : Promise.resolve([]),
+    charged,
+  ]);
   trace.recent = recent.length;
   trace.used = passages.map((p) => ({ t: p.sourceType === "document_chunk" ? "d" : "e", id: p.id, s: p.spaceId, r: p.reason ?? "search" }));
   trace.ms = Date.now() - started;
@@ -228,20 +239,26 @@ async function ownRecentMessages(supabase: UserClient, ctx: MemberContext, space
     .gte("created_at", since)
     .order("created_at", { ascending: false })
     .limit(3);
+  // Up to three jobs, read side by side; their order (newest first) is kept.
+  const questions = await Promise.all(
+    (jobs ?? []).map(async (job) => {
+      const { data: answer } = await supabase.from("messages").select("seq").eq("id", job.message_id).maybeSingle();
+      if (!answer) return null;
+      const { data: question } = await supabase
+        .from("messages")
+        .select("content, masked_content, no_memory, author_id")
+        .eq("conversation_id", job.conversation_id)
+        .eq("author_type", "user")
+        .lt("seq", answer.seq)
+        .is("superseded_at", null)
+        .order("seq", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      return question;
+    }),
+  );
   const out: string[] = [];
-  for (const job of jobs ?? []) {
-    const { data: answer } = await supabase.from("messages").select("seq").eq("id", job.message_id).maybeSingle();
-    if (!answer) continue;
-    const { data: question } = await supabase
-      .from("messages")
-      .select("content, masked_content, no_memory, author_id")
-      .eq("conversation_id", job.conversation_id)
-      .eq("author_type", "user")
-      .lt("seq", answer.seq)
-      .is("superseded_at", null)
-      .order("seq", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+  for (const question of questions) {
     if (!question || question.no_memory || question.author_id !== ctx.user.id) continue;
     if (question.masked_content !== null && question.masked_content !== question.content) continue;
     if (question.content.trim()) out.push(question.content.trim().slice(0, 1500));

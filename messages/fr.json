@@ -2177,7 +2177,23 @@
       "errors": "Erreurs",
       "p50": "Médiane",
       "p95": "95 %",
-      "latencyNote": "Mesuré par notre serveur pour chaque requête aux modèles (durées seulement, jamais le contenu)."
+      "latencyNote": "Mesuré par notre serveur pour chaque requête aux modèles (durées seulement, jamais le contenu).",
+      "firstToken": "1er caractère",
+      "milliseconds": "{ms} ms",
+      "stagesTitle": "Réponses du chat : temps par étape",
+      "noStages": "Aucune réponse mesurée sur la période.",
+      "stage": "Étape",
+      "stages": {
+        "scope": "Accès, conversation, participants",
+        "intent": "Demande (règles)",
+        "model": "Modèle et crédits",
+        "context": "Contexte : Hide, historique, mémoire",
+        "tools": "Outils et instructions",
+        "first_token": "Premier caractère envoyé",
+        "execution": "Réponse du modèle",
+        "total": "Total jusqu'à la réponse écrite"
+      },
+      "stagesNote": "Mesuré par notre serveur depuis l'arrivée de la demande, pour chaque réponse du chat (durées seulement). Les étapes après la réponse (Source Proof, crédits, apprentissage) figurent dans les journaux du serveur (chat.turn)."
     }
   },
   "avatar": {
