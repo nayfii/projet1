@@ -7,6 +7,7 @@ import type { AttachmentKind, TimelineMessage } from "../types";
 import { isHideMode, type HideCounts, type Span } from "@/modules/hide/categories";
 import { isMemoryTrace, toLearningState, type LearningState, type SourceProof } from "@/modules/memory/types";
 import { isConfrontation } from "@/modules/confronter/types";
+import { PROVIDER_IDS, type ProviderId } from "@/modules/providers/types";
 
 const STALE_STREAM_MS = 5 * 60 * 1000;
 
@@ -204,7 +205,7 @@ async function loadTimeline(supabase: UserClientLike, conversationId: string, id
     errorCode: m.error_code,
     createdAt: m.created_at,
     author: m.author ? { id: m.author.id, name: m.author.full_name } : null,
-    model: m.provider && m.model_id ? { id: m.model_id, provider: m.provider, label: m.model_label ?? m.model_id } : null,
+    model: m.provider && m.model_id ? { id: m.model_id, provider: m.provider, label: m.model_label ?? m.model_id, ...fallbackFrom(m.context_meta) } : null,
     routing: (m.routing as RoutingInfo | null) ?? null,
     omittedMessages: Number((m.context_meta as { omitted_messages?: number } | null)?.omitted_messages ?? 0),
     attachments: (m.attachments ?? []).map((a) => ({
@@ -236,4 +237,10 @@ async function loadTimeline(supabase: UserClientLike, conversationId: string, id
 /** Some messages of a conversation, for real-time updates (a colleague's message, an answer they asked for). */
 export async function getTimelineMessages(conversationId: string, ids: string[]): Promise<TimelineMessage[]> {
   return (await loadTimeline(await createClient(), conversationId, ids)).messages;
+}
+
+/** The model an answer was meant for, when another stood in (failover, `context_meta.fallback_from`). */
+function fallbackFrom(meta: unknown): { fallbackFrom?: { provider: ProviderId; label: string } } {
+  const from = (meta as { fallback_from?: { provider?: unknown; label?: unknown } } | null)?.fallback_from;
+  return from && typeof from.label === "string" && (PROVIDER_IDS as readonly unknown[]).includes(from.provider) ? { fallbackFrom: { provider: from.provider as ProviderId, label: from.label } } : {};
 }

@@ -63,6 +63,7 @@ import { setLocale } from "@/modules/identity/server/actions";
 import { cn } from "@/lib/utils";
 import { HoverPill } from "./hover-pill";
 import { useSidebarFold } from "./use-sidebar-fold";
+import { NavigationPending } from "./navigation-pending";
 import { APPEARANCE_COOKIE_MAX_AGE, SIDEBAR_WIDTH, SIDEBAR_WIDTH_COOKIE } from "@/lib/theme";
 import { useActionTransition } from "@/lib/action-client";
 
@@ -187,7 +188,9 @@ export function AppShell(props: ShellProps) {
           </Sheet>
           <Logo />
         </LiquidGlass>
-        <main className={cn("flex-1", props.spaceSwitch && "animate-space-in")}>{props.children}</main>
+        <main className={cn("flex-1", props.spaceSwitch && "animate-space-in")}>
+          <NavigationPending>{props.children}</NavigationPending>
+        </main>
       </div>
     </div>
   );

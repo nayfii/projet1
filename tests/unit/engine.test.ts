@@ -44,6 +44,9 @@ vi.mock("@/lib/log", () => ({
 }));
 
 const { callModel, callMedia, gateModelCall } = await import("@/modules/providers/server/call-model");
+const { resetModelHealth } = await import("@/modules/providers/server/health");
+const { resolveFallback } = await import("@/modules/providers/server/models");
+const { CreditBudget } = await import("@/modules/usage/budget");
 
 const pricing = { inputUsdPerMtok: 1, outputUsdPerMtok: 4, cachedInputUsdPerMtok: 0.1, inputCreditsPerMtok: 1000, outputCreditsPerMtok: 4000, cachedInputCreditsPerMtok: 100 };
 const model = (id: string, provider: CatalogModel["provider"], tier: CatalogModel["tier"] = "balanced"): CatalogModel => ({
@@ -77,6 +80,7 @@ function writes(words: string[], counts = true) {
 }
 
 beforeEach(() => {
+  resetModelHealth();
   state.provider = null;
   state.signals = [];
   state.calls = 0;
@@ -243,7 +247,7 @@ describe("callModel: errors mapped to our codes", () => {
 
 describe("gate: rules and credits before anything is sent", () => {
   const gpt = model("gpt", "openai");
-  const models: CompanyModels = { catalog: [claude, gpt], allowed: [claude, gpt], autoEnabled: true, defaultModelId: "claude", configured: new Set(["anthropic", "openai"]) };
+  const models: CompanyModels = { catalog: [claude, gpt], allowed: [claude, gpt], autoEnabled: true, defaultModelId: "claude", configured: new Set(["anthropic", "openai"]), fallbackEnabled: false, health: new Map() };
   const route = { text: "Bonjour", imageCount: 0, attachmentChars: 0, historyTokens: 0 };
   const ok = { state: "ok" as const, scope: null, ratio: 0.1 };
   const blocked = { state: "blocked" as const, scope: "user" as const, ratio: 1.2 };
@@ -326,5 +330,162 @@ describe("stage clock: consecutive stages that add up", () => {
     expect(clock.snapshot()).toEqual({ scope: 12, intent: 3, execution: 25, usage: 5, memory: 2, first_token: 20, total: 47 });
     expect(clock.elapsed()).toBe(47);
     expect(stageFields({ scope: 12, total: 47 })).toEqual({ scope_ms: 12, total_ms: 47 });
+  });
+});
+
+// ─── Mission 09: failover ─────────────────────────────────────────────────────
+
+/** A provider per id: `failing` ones answer with that error before writing anything. */
+function byProvider(failing: Record<string, string>, words = ["Réponse ", "de ", "secours."]) {
+  return async function* (request: ChatRequest, signal: AbortSignal): AsyncIterable<ChatEvent> {
+    const provider = request.apiModelId.split("-")[0];
+    if (failing[provider]) {
+      yield { type: "error", error: { code: failing[provider] as never, retryable: true } };
+      return;
+    }
+    yield* writes(words)(request, signal);
+  };
+}
+
+describe("callModel: failover when a model has an outage before writing anything (Mission 09)", () => {
+  const gpt = model("gpt", "openai");
+  const gemini = model("gemini", "google");
+  const fast = model("haiku", "anthropic", "fast");
+  const company = (extra: Partial<CompanyModels> = {}): CompanyModels => ({
+    catalog: [claude, gpt, gemini, fast],
+    allowed: [claude, gpt, gemini, fast],
+    autoEnabled: true,
+    defaultModelId: null,
+    configured: new Set(["anthropic", "openai", "google"]),
+    fallbackEnabled: false,
+    health: new Map(),
+    ...extra,
+  });
+  const route = { text: "Rédige un e-mail de relance", imageCount: 0, attachmentChars: 0, historyTokens: 0 };
+  const next = (models: CompanyModels, choice = "auto", blocked: string[] = []) => ({ next: (failed: Parameters<typeof resolveFallback>[3]) => resolveFallback(choice, models, route, failed, blocked) });
+
+  it("Auto: another provider answers; each attempt has its own usage row; the switch is announced", async () => {
+    state.provider = byProvider({ claude: "unavailable" });
+    const call = callModel({ ...base, stream: true, fallback: next(company()) });
+    const events: unknown[] = [];
+    let step = await call.next();
+    while (!step.done) {
+      events.push(step.value);
+      step = await call.next();
+    }
+    const result = step.value;
+    expect(result).toMatchObject({ status: "ok", text: "Réponse de secours.", attempts: 2, fallbackFrom: { model: { id: "claude" }, code: "unavailable" } });
+    expect(result.model!.provider).not.toBe("anthropic");
+    expect(events[0]).toMatchObject({ type: "fallback", from: { id: "claude" }, code: "unavailable" });
+    expect(state.usage.map((u) => [u.modelId, u.status, u.errorCode])).toEqual([
+      ["claude", "error", "unavailable"],
+      [result.model!.id, "ok", null],
+    ]);
+    // The failed attempt is free (nothing was written, the provider sent no counts).
+    expect(state.usage[0].credits).toBe(0);
+  });
+
+  it("never fails over once something was written, nor for a refusal that is not an outage", async () => {
+    state.provider = async function* () {
+      yield { type: "text", delta: "Début" } as ChatEvent;
+      yield { type: "error", error: { code: "unavailable", retryable: true } } as ChatEvent;
+    };
+    expect(await callModel({ ...base, fallback: next(company()) })).toMatchObject({ status: "error", attempts: 1, fallbackFrom: null, text: "Début" });
+    state.provider = byProvider({ claude: "content_filtered" });
+    expect(await callModel({ ...base, fallback: next(company()) })).toMatchObject({ status: "error", error: { code: "content_filtered" }, attempts: 1 });
+    state.provider = byProvider({ claude: "context_too_long" });
+    expect(await callModel({ ...base, fallback: next(company()) })).toMatchObject({ status: "error", attempts: 1 });
+  });
+
+  it("an explicit choice falls back only if the company allows it; never to a provider a memory is kept away from", async () => {
+    expect(resolveFallback("claude", company(), route, [{ model: claude, code: "unavailable" }])).toBeNull();
+    const allowed = resolveFallback("claude", company({ fallbackEnabled: true }), route, [{ model: claude, code: "unavailable" }]);
+    expect(allowed?.model.provider).not.toBe("anthropic");
+    // No Auto reason for an explicit choice: the note under the answer says who answered.
+    expect(allowed?.routing).toBeNull();
+    const avoiding = resolveFallback("auto", company(), route, [{ model: claude, code: "unavailable" }], ["openai"]);
+    expect(avoiding?.model.id).toBe("gemini");
+    expect(resolveFallback("auto", company(), route, [{ model: claude, code: "unavailable" }], ["openai", "google"])).toBeNull();
+  });
+
+  it("a missing model (not the whole provider) may be replaced by another model of the same provider", () => {
+    const only = company({ allowed: [claude, fast], configured: new Set(["anthropic"]) });
+    expect(resolveFallback("auto", only, route, [{ model: claude, code: "unavailable" }])).toBeNull();
+    expect(resolveFallback("auto", only, route, [{ model: claude, code: "model_not_found" }])?.model.id).toBe("haiku");
+  });
+
+  it("a light model that failed escalates: the stand-in is one tier up, and says so", () => {
+    const light = model("gpt-mini", "openai", "fast");
+    const models = company({ allowed: [light, claude, fast, gemini] });
+    const quick = { text: "Quelle heure est-il à Lisbonne ?", imageCount: 0, attachmentChars: 0, historyTokens: 0 };
+    const stand = resolveFallback("auto", models, quick, [{ model: light, code: "unavailable" }]);
+    expect(stand?.model.tier).toBe("balanced");
+    expect(stand?.routing).toMatchObject({ basis: "retry", tier: "medium" });
+  });
+
+  it("at most three models are tried, within the caller's one deadline", async () => {
+    state.provider = byProvider({ claude: "unavailable", gpt: "unavailable", gemini: "unavailable" });
+    const result = await callModel({ ...base, fallback: next(company({ allowed: [claude, gpt, gemini] })) });
+    expect(result).toMatchObject({ status: "error", attempts: 3, error: { code: "unavailable" } });
+    expect(state.usage).toHaveLength(3);
+  });
+
+  it("a circuit opened by repeated outages skips the model at once when another may answer", async () => {
+    state.provider = byProvider({ claude: "unavailable" });
+    for (let i = 0; i < 3; i++) await callModel(base);
+    state.usage = [];
+    const result = await callModel({ ...base, fallback: next(company()) });
+    // Claude was not even called: one usage row, the stand-in's.
+    expect(result).toMatchObject({ status: "ok", fallbackFrom: { model: { id: "claude" } } });
+    expect(state.usage.map((u) => u.modelId)).toEqual([result.model!.id]);
+  });
+
+  it("a gated call fails over by the same rules, unless its caller says `fallback: null`", async () => {
+    state.provider = byProvider({ claude: "unavailable" });
+    const { model: _m, ...rest } = base;
+    void _m;
+    // The company lets an explicit choice be replaced: Claude is down, GPT answers.
+    const gate = { models: company({ allowed: [claude, gpt], fallbackEnabled: true }), choice: "claude", route, quota: Promise.resolve({ state: "ok" as const, scope: null, ratio: 0 }), first: "quota" as const };
+    expect(await callModel({ ...rest, gate })).toMatchObject({ status: "ok", model: { id: "gpt" }, fallbackFrom: { model: { id: "claude" } }, routing: null });
+    resetModelHealth();
+    expect(await callModel({ ...rest, gate, fallback: null })).toMatchObject({ status: "error", attempts: 1, model: { id: "claude" } });
+  });
+});
+
+// ─── Mission 10: credit budget ────────────────────────────────────────────────
+
+describe("callModel: a credit budget (Mission 10)", () => {
+  it("refuses before sending when the input and a minimal answer cannot be paid for", async () => {
+    state.provider = writes(["non"]);
+    // Input ~10 tokens × 1,000 credits/Mtok + 256 output × 4,000 credits/Mtok ≈ 1.03 credits.
+    const result = await callModel({ ...base, budget: new CreditBudget(0.5) });
+    expect(result).toMatchObject({ status: "refused", refusal: { error: "budget_exceeded" } });
+    expect(state.calls).toBe(0);
+    expect(state.usage).toHaveLength(0);
+  });
+
+  it("caps the answer to what is left, charges the real usage, and says when it ran out", async () => {
+    let asked = 0;
+    state.provider = async function* (request: ChatRequest) {
+      asked = request.maxOutputTokens;
+      yield { type: "text", delta: "Réponse coupée" } as ChatEvent;
+      yield { type: "usage", usage: { inputTokens: 100, outputTokens: asked, cachedInputTokens: 0 } } as ChatEvent;
+      yield { type: "done", finishReason: "length" } as ChatEvent;
+    };
+    const budget = new CreditBudget(2);
+    const result = await callModel({ ...base, maxOutputTokens: 8000, budget });
+    // Planned on the input's estimate (13 tokens): (2 − 13 × 0.001) / 0.004 = 496 output tokens.
+    expect(asked).toBe(496);
+    expect(result).toMatchObject({ status: "ok", budgetCapped: true, finishReason: "length" });
+    // Charged with the provider's real counts (100 input tokens, more than estimated): just past the limit.
+    expect(budget.used).toBeCloseTo(result.credits, 6);
+    expect(budget.exceeded).toBe(true);
+    expect(budget.left).toBe(0);
+  });
+
+  it("leaves the answer alone when the budget is larger than it needs", async () => {
+    state.provider = writes(["ok"]);
+    const result = await callModel({ ...base, budget: new CreditBudget(1000) });
+    expect(result).toMatchObject({ status: "ok", budgetCapped: false });
   });
 });

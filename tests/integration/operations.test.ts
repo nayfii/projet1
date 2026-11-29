@@ -71,7 +71,8 @@ describe("the clock and the health check", () => {
     expect(response.status).toBe(200);
     const [beat] = await sql<{ at: string; detail: Record<string, number> }>("select at, detail from public.platform_heartbeats where name = 'workflows.tick'");
     expect(Date.now() - Date.parse(beat.at)).toBeLessThan(60_000);
-    expect(Object.keys(beat.detail).sort()).toEqual(["emails", "executed", "ms", "scheduled"]);
+    // Counts and durations only (Mission 21 added how late the due items were, and what was left for the next call).
+    expect(Object.keys(beat.detail).sort()).toEqual(["deferred", "due", "emails", "executed", "lag_avg_ms", "lag_ms", "ms", "scheduled"]);
     const { data } = await pat.client.rpc("platform_operations_health", { p_hours: 24 });
     expect((data as { clock: { at: string } | null }).clock?.at).toBeTruthy();
   });

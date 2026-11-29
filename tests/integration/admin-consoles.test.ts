@@ -88,7 +88,8 @@ describe("company usage dashboard", () => {
 
 describe("platform margin view", () => {
   it("returns usage, estimated cost and plan price per company, to our team only", async () => {
-    const { data, error } = await platform.client.rpc("platform_usage_overview", range);
+    // Our company may be past the first 1,000 rows of a busy database: the function filters by it.
+    const { data, error } = await platform.client.rpc("platform_usage_overview", range).eq("company_id", company);
     expect(error).toBeNull();
     const row = data?.find((r) => r.company_id === company);
     expect(row).toMatchObject({ name: "Consoles Co", requests: 3, errors: 1, seats_active: 4 });

@@ -6,18 +6,31 @@ import { createClient, type UserClient } from "@/lib/supabase/server";
 import type { Json } from "@/lib/supabase/database.types";
 import { resolveLocale } from "@/i18n/request";
 import type { CatalogModel } from "@/modules/providers/catalog";
-import { CALL_TIMEOUT_MS, callModel, gateModelCall, type ModelCallResult } from "@/modules/providers/server/call-model";
-import { getCompanyModels, type CompanyModels } from "@/modules/providers/server/models";
-import type { RoutingDecision } from "@/modules/providers/router";
+import { CALL_TIMEOUT_MS, callModel, gateModelCall, type ModelCallResult, type ModelFallback } from "@/modules/providers/server/call-model";
+import { getCompanyModels, resolveFallback, type CompanyModels, type FailedAttempt } from "@/modules/providers/server/models";
+import { nextTier, tierOf, type RouterInput, type RoutingDecision } from "@/modules/providers/router";
+import { MODEL_CHOICE_AUTO } from "@/modules/providers/catalog";
+import { CreditBudget } from "@/modules/usage/budget";
 import { estimateTokens } from "@/modules/providers/tokens";
 import type { ProviderError } from "@/modules/providers/types";
 import { getMyQuota } from "@/modules/usage/server/quota";
 import { logBlockedRequest, recordUsage } from "@/modules/usage/server/record";
 import { buildChatContext, contextBudget, IMAGE_LOOKBACK_MESSAGES, type HistoryAttachment, type HistoryMessage } from "../context";
 import { HISTORY_MAX_CHARS, modelChars, readNewestFirst, type HistoryWindow, type PageQuery } from "../history-window";
-import { buildSystemPrompt } from "../system-prompt";
-import type { ChatRequestError, ChatStreamEvent, RoutingInfo } from "../stream-events";
-import { createAssistantMessage, finishAssistantMessage, isStopRequested, saveGeneratedImage, saveMessageSources, supersedeMessage } from "./assistant-writer";
+import { buildSystemPrompt, buildTurnContext } from "../system-prompt";
+import type { ChatRequestError, ChatStreamEvent, RoutingInfo, StreamModel } from "../stream-events";
+import { usableSummary, type ConversationSummary } from "../summary";
+import {
+  createAssistantMessage,
+  finishAssistantMessage,
+  isStopRequested,
+  readConversationSummary,
+  saveGeneratedImage,
+  saveMessageSources,
+  supersedeMessage,
+  switchAssistantModel,
+} from "./assistant-writer";
+import { refreshConversationSummary } from "./summary";
 import { buildMemoryContext, type MemoryContext, type MemoryTrace } from "@/modules/memory/server/gateway";
 import { enqueueLearning, runPendingLearning } from "@/modules/memory/server/learning";
 import { citedPositions, toSourceProofs } from "@/modules/memory/citations";
@@ -130,7 +143,7 @@ function readHistoryWindow(supabase: UserClient, conversationId: string, uptoSeq
       let query = supabase
         .from("messages")
         .select(
-          "id, seq, author_type, author_id, content, masked_content, hide_modes, status, superseded_at, attachments:conversation_attachments!conversation_attachments_message_id_conversation_id_fkey(id, filename, kind, mime_type, storage_path, extracted_text, text_truncated, masked_text, media, generated)",
+          "id, seq, author_type, author_id, content, masked_content, hide_modes, status, superseded_at, model_id, routing, attachments:conversation_attachments!conversation_attachments_message_id_conversation_id_fkey(id, filename, kind, mime_type, storage_path, extracted_text, text_truncated, masked_text, media, generated)",
         )
         .eq("conversation_id", conversationId)
         .is("superseded_at", null);
@@ -196,8 +209,14 @@ type TurnScope = {
   group: boolean;
   /** The most recent window of the conversation (R2). */
   latest: HistoryWindow<HistoryRow>;
-  /** How many older messages were not read (the model is told): counted while the turn is prepared. */
+  /** How many older messages were neither read nor summarised (the model is told): counted while the turn is prepared. */
   unreadCount: Promise<number>;
+  /** The conversation's summary this turn may use (Mission 10): made for the same shared history. */
+  summary: Promise<ConversationSummary | null>;
+  /** The stored summary as it is (refreshed after the answer when it is missing or late). */
+  storedSummary: Promise<ConversationSummary | null>;
+  /** First message the history may start with: the shared history (a group's), after the summary. */
+  contextFrom: number;
   // Reads started here for the stages that need them (side by side, R6).
   models: Promise<CompanyModels>;
   aiSwitches: Promise<{ image_generation_enabled: boolean; web_search_enabled: boolean } | null>;
@@ -252,6 +271,10 @@ async function turnScope(ctx: MemberContext, input: ChatRequestInput): Promise<T
   // A new message is masked with the company's lists unless its Hide modes are all off (R6: read ahead).
   const detectionLists = input.message && (input.hide ? input.hide.modes.length > 0 : true) ? ahead(loadDetectionLists(supabase, ctx)) : null;
 
+  // The conversation's summary, read by our server (no client may read or write it), used only once the
+  // person's own session has shown they may read this conversation (just below).
+  const storedSummary = ahead(readConversationSummary(input.conversationId).catch(() => null));
+
   const { data: conversation } = await conversationRead;
   if (!conversation || conversation.company_id !== companyId) return fail("not_found", 404);
   // Facts for the model's instructions, read while the rest of the turn is checked.
@@ -297,12 +320,20 @@ async function turnScope(ctx: MemberContext, input: ChatRequestInput): Promise<T
     if (asked) latest = await readHistoryWindow(supabase, conversation.id, asked.seq);
   }
   const visible = latest.rows;
+  // Group rule: the AI uses only the history every current participant can see; a summary made for that
+  // same shared history stands for its older part.
+  const contextFrom = group ? Math.max(...participants.map((p) => p.visible_from_seq)) : 1;
+  const newestSeq = visible.at(-1)?.seq ?? 0;
+  const summary = ahead(storedSummary.then((s) => usableSummary(s, contextFrom, newestSeq)));
   const unreadCount =
     latest.complete || visible.length === 0
       ? Promise.resolve(0)
-      : countOlder(supabase, conversation.id, visible[0].seq, group ? Math.max(...participants.map((p) => p.visible_from_seq)) : 1).catch(() => 0);
+      : summary.then((s) => {
+          const from = s ? s.throughSeq + 1 : contextFrom;
+          return from >= visible[0].seq ? 0 : countOlder(supabase, conversation.id, visible[0].seq, from);
+        }).catch(() => 0);
 
-  return { ok: true, supabase, companyId, conversation, agent, named, participants, group, latest, unreadCount, models, aiSwitches, pendingAttachments, detectionLists, facts };
+  return { ok: true, supabase, companyId, conversation, agent, named, participants, group, latest, unreadCount, summary, storedSummary, contextFrom, models, aiSwitches, pendingAttachments, detectionLists, facts };
 }
 
 // ─── Stage 2 · intent: what is asked, decided by rules ───────────────────────
@@ -396,6 +427,9 @@ type TurnModel = {
   routedText: string;
   /** The engine's gate passed: model and routing (null for an image, Confronter, or a message posted without an answer). */
   resolution: { model: CatalogModel; routing: RoutingDecision | null } | null;
+  /** The choice and the router's input, for a failover during the answer (Mission 09). */
+  choice: string;
+  route: RouterInput | null;
   /** Confronter: one model per allowed provider; the cost is estimated and checked before any call. */
   confrontation: Extract<ConfrontPlan, { ok: true }> | null;
   /** The conversation's model choice saved (started here, awaited before the turn runs). */
@@ -423,6 +457,7 @@ async function turnModel(ctx: MemberContext, input: ChatRequestInput, scope: Tur
   const routedAttachments = (input.message ? pending : (lastUser?.attachments ?? [])) as AttachmentRow[];
   let resolution: TurnModel["resolution"] = null;
   let confrontation: TurnModel["confrontation"] = null;
+  let route: RouterInput | null = null;
   if (input.confront) {
     const historyChars = base.reduce(
       (n, r) => n + r.content.length + ((r.attachments ?? []) as AttachmentRow[]).reduce((m, a) => m + (a.extracted_text?.length ?? 0), 0),
@@ -446,16 +481,20 @@ async function turnModel(ctx: MemberContext, input: ChatRequestInput, scope: Tur
       return fail(reason === "quota_user" ? "quota_exceeded_user" : "quota_exceeded_company", 402);
     }
   } else if (aiRequested) {
+    // Regenerate of an answer Auto gave: one tier up (Mission 10) — the person was not satisfied with it.
+    const replaced = intent.target?.routing && intent.target.model_id ? models.catalog.find((m) => m.id === intent.target!.model_id) : undefined;
+    route = {
+      text: routedText,
+      imageCount: routedAttachments.filter((a) => a.kind === "image").length,
+      attachmentChars: routedAttachments.reduce((n, a) => n + (a.extracted_text?.length ?? 0), 0),
+      historyTokens: base.reduce((n, r) => n + estimateTokens(r.content), 0),
+      ...(input.regenerate && choice === MODEL_CHOICE_AUTO && replaced ? { escalate: nextTier(tierOf(replaced)) } : {}),
+    };
     // The engine's gate: the model rules first (as always for the chat), then the credits — hard stop at 100 %.
     const gate = await gateModelCall({
       models,
       choice,
-      route: {
-        text: routedText,
-        imageCount: routedAttachments.filter((a) => a.kind === "image").length,
-        attachmentChars: routedAttachments.reduce((n, a) => n + (a.extracted_text?.length ?? 0), 0),
-        historyTokens: base.reduce((n, r) => n + estimateTokens(r.content), 0),
-      },
+      route,
       quota: quota!.then((q) => q?.state ?? null),
       first: "model",
     });
@@ -468,7 +507,8 @@ async function turnModel(ctx: MemberContext, input: ChatRequestInput, scope: Tur
       }
       if (gate.error === "model_not_allowed" || gate.error === "auto_disabled") await logBlockedRequest(companyId, ctx.user.id, gate.error);
       // No memory policy is passed to the chat's gate (its Context Gateway leaves such memories out): never "provider_restricted".
-      const error = gate.error === "provider_restricted" ? "no_model_available" : gate.error;
+      // The chat's budget is checked inside the call (an app's), never by the gate: "budget_exceeded" cannot come here.
+      const error = gate.error === "provider_restricted" || gate.error === "budget_exceeded" ? "no_model_available" : gate.error;
       return fail(error, error === "missing_key" || error === "no_model_available" ? 503 : 409);
     }
     resolution = { model: gate.model, routing: gate.routing };
@@ -478,7 +518,7 @@ async function turnModel(ctx: MemberContext, input: ChatRequestInput, scope: Tur
     input.modelChoice && input.modelChoice !== conversation.model_choice
       ? ahead(supabase.from("conversations").update({ model_choice: input.modelChoice }).eq("id", conversation.id))
       : Promise.resolve(null);
-  return { ok: true, models, lastUser, routedText, resolution, confrontation, choiceSaved };
+  return { ok: true, models, lastUser, routedText, resolution, confrontation, choiceSaved, choice, route };
 }
 
 // ─── Stage 4 · context: Hide, the person's message, history, memory ──────────
@@ -499,6 +539,8 @@ type TurnContext = {
   historyLimited: boolean;
   memoryLimited: boolean;
   history: HistoryMessage[];
+  /** The summary given before the history (null: none usable). */
+  summary: ConversationSummary | null;
   memory: MemoryContext | null;
   knowledge: KnowledgePassage[];
   promptKnowledge: KnowledgePassage[];
@@ -667,6 +709,8 @@ async function turnContext(
         hide_modes: hideModes,
         status: "complete",
         superseded_at: null,
+        model_id: null,
+        routing: null,
         attachments: pending.map((a) => ({ ...a, masked_text: maskedAttachments.get(a.id) ?? null })),
       },
     ];
@@ -698,9 +742,15 @@ async function turnContext(
   }
 
   // Group rule: the AI uses only the history every current participant can see…
-  const contextFrom = group ? Math.max(...participants.map((p) => p.visible_from_seq)) : 1;
+  const contextFrom = scope.contextFrom;
   const sharedBase = base.filter((r) => r.seq >= contextFrom);
   const historyLimited = sharedBase.length < base.length;
+  // …and a summary made for that shared history stands for its older part (Mission 10): the history given
+  // starts after it, so the prompt's beginning stays the same from one turn to the next until it is refreshed.
+  const stored = await scope.summary;
+  const newestSeq = base.at(-1)?.seq;
+  const summary = stored && newestSeq !== undefined && stored.throughSeq < newestSeq ? stored : null;
+  const historyBase = summary ? sharedBase.filter((r) => r.seq > summary.throughSeq) : sharedBase;
   const people = promptFacts.people;
   // Titles of the company memory entries colleagues wrote: masked like memory passages.
   const wroteTitles = colleagues.flatMap((c) => c.wrote);
@@ -721,7 +771,7 @@ async function turnContext(
     maskWrote
       ? masker!.mask(wroteTitles.map((text) => ({ text, spans: autoSpans(masker!.detect(text), autoCategories) }))).then((rows) => rows.map((r) => r.masked))
       : Promise.resolve(wroteTitles.map((t) => neutralizePlaceholders(t))),
-    toHistory(supabase, sharedBase, group ? authorLabel : null),
+    toHistory(supabase, historyBase, group ? authorLabel : null),
     (async () => {
       // …and only the memories every participant may read (intersection of their permissions).
       let restrictTo: Set<string> | undefined;
@@ -830,6 +880,7 @@ async function turnContext(
     historyLimited,
     memoryLimited,
     history,
+    summary,
     memory,
     knowledge,
     promptKnowledge,
@@ -852,7 +903,7 @@ async function turnTools(ctx: MemberContext, scope: TurnScope, intent: TurnInten
   // Web search (news, prices, recent facts): on unless the company switched it off.
   const webSearch = (await scope.aiSwitches)?.web_search_enabled ?? true;
   const tool = agent ? { name: agent.name, instructions: context.toolInstructions ?? agent.instructions, format: outputFormatInstruction(agent.outputFormat) } : null;
-  const system = buildSystemPrompt({
+  const promptInput = {
     personal: context.promptPersonal,
     recent: context.promptRecent,
     company: context.company,
@@ -866,10 +917,20 @@ async function turnTools(ctx: MemberContext, scope: TurnScope, intent: TurnInten
     group,
     webSearch,
     tool,
-  });
+  };
+  // R7: the system prompt holds only what stays the same from one turn to the next; this turn's passages,
+  // colleagues and "left out" note go with the person's new message, after the history (`context.ts`).
+  const system = buildSystemPrompt(promptInput);
   // Older messages than the window read are left out like those the budget drops, and counted the same way.
   const [omittedBefore] = await Promise.all([scope.unreadCount, model.choiceSaved]);
-  const built = buildChatContext({ system, history: context.history, budgetTokens: contextBudget(models.allowed), omittedBefore });
+  const built = buildChatContext({
+    system,
+    history: context.history,
+    budgetTokens: contextBudget(models.allowed),
+    omittedBefore,
+    summary: context.summary?.content ?? null,
+    turn: (omittedMessages) => buildTurnContext({ ...promptInput, omittedMessages, summarised: Boolean(context.summary) }),
+  });
   // In a group, only values the model was shown are put back: a placeholder it invents can never
   // reveal a value from history that some participants cannot see.
   const shownPlaceholders = group ? contextPlaceholders(built) : undefined;
@@ -902,9 +963,20 @@ async function turnTools(ctx: MemberContext, scope: TurnScope, intent: TurnInten
   }
 
   const { model: chosen, routing } = resolution!;
-  const routingInfo: RoutingInfo | null = routing ? { mode: "auto", task: routing.task, basis: routing.basis } : null;
-  // Learning queued at the end of the answer, run once it is streamed (same session, same rights).
+  const routingInfo: RoutingInfo | null = routing ? toRoutingInfo(routing) : null;
+  // Failover (Mission 09): when the model has an outage before writing anything, Auto answers with another
+  // allowed model, an explicit choice only if the company allows it — within the app's own models, and never
+  // with a provider a memory given here is kept away from.
+  const fallbackModels = agent?.allowedModels.length ? { ...models, allowed: models.allowed.filter((m) => agent.allowedModels.includes(m.id)) } : models;
+  const avoid = memory?.avoid ?? [];
+  const route = model.route;
+  const fallback: ModelFallback | null = route ? { next: (failed: FailedAttempt[]) => resolveFallback(model.choice, fallbackModels, route, failed, avoid) } : null;
+  // An app's credit budget per answer (Mission 10; Administration → Agents et outils): checked before sending.
+  const budget = agent?.creditBudget ? new CreditBudget(agent.creditBudget) : null;
+  // After the answer: learning, then the conversation's summary when part of it was left out (never delays it).
   let learningJob: string | null = null;
+  let answeredBy: CatalogModel | null = null;
+  const summaryNeeded = built.omittedMessages > 0 && built.foldFromSeq !== null;
 
   return {
     ok: true,
@@ -915,12 +987,28 @@ async function turnTools(ctx: MemberContext, scope: TurnScope, intent: TurnInten
       } catch {
         // Learning never breaks a turn; the job is retried on a later turn.
       }
+      if (summaryNeeded && answeredBy) {
+        try {
+          await refreshConversationSummary(supabase, ctx, {
+            conversationId: conversation.id,
+            contextFrom,
+            keepFromSeq: built.foldFromSeq!,
+            current: await scope.storedSummary,
+            provider: answeredBy.provider,
+          });
+        } catch {
+          // A summary is an optimisation: the next turn tries again.
+        }
+      }
     },
     run: () =>
       runTurn({
         memory: memory?.trace ?? null,
         onLearningQueued: (jobId) => {
           learningJob = jobId;
+        },
+        onAnswered: (answered) => {
+          answeredBy = answered;
         },
         supabase,
         ctx,
@@ -937,8 +1025,15 @@ async function turnTools(ctx: MemberContext, scope: TurnScope, intent: TurnInten
         colleagues: colleagues.map((c) => ({ userId: c.userId, name: c.name })),
         webSearch,
         clock,
+        fallback,
+        budget,
       }),
   };
+}
+
+/** The routing decision as stored with the answer and shown in its reason line. */
+function toRoutingInfo(routing: RoutingDecision): RoutingInfo {
+  return { mode: "auto", task: routing.task, basis: routing.basis, tier: routing.tier };
 }
 
 // ─── Stages 6–9 · execution, usage, verification, memory ─────────────────────
@@ -947,6 +1042,8 @@ async function* runTurn(p: {
   /** Context Gateway trace: exactly what memory the model received (ids only). */
   memory: MemoryTrace | null;
   onLearningQueued: (jobId: string) => void;
+  /** The model that wrote a complete answer (after a failover: the one that stood in). */
+  onAnswered: (model: CatalogModel) => void;
   supabase: UserClient;
   ctx: MemberContext;
   conversationId: string;
@@ -967,6 +1064,10 @@ async function* runTurn(p: {
   webSearch: boolean;
   /** The turn's stage clock (started when the request arrived). */
   clock: StageClock;
+  /** Who answers if the model has an outage before writing anything (Mission 09); null: nobody. */
+  fallback: ModelFallback | null;
+  /** The app's credit budget for this answer (Mission 10); null: none. */
+  budget: CreditBudget | null;
 }): AsyncGenerator<ChatStreamEvent> {
   const started = Date.now();
   // Execution: the answer row, then the model's stream through the engine.
@@ -979,20 +1080,24 @@ async function* runTurn(p: {
       conversationId: p.conversationId,
       model: p.model,
       routing: p.routing as Json | null,
-      contextMeta: contextMeta(p.context.omittedMessages, p.contextLimited, [], [], p.memory),
+      contextMeta: contextMeta(p.context.omittedMessages, p.contextLimited, [], [], p.memory, null),
     });
   } catch {
     yield { type: "error", code: "server_error", retryable: true };
     return;
   }
 
+  // The model and reason the answer shows; both change if another model stands in (failover).
+  let shownModel: StreamModel = { id: p.model.id, provider: p.model.provider, label: p.model.label };
+  let routing = p.routing;
+  let standIn: FallbackMeta | null = null;
   yield {
     type: "meta",
     conversationId: p.conversationId,
     userMessage: p.userMessage,
     assistantMessage: assistant,
-    model: { id: p.model.id, provider: p.model.provider, label: p.model.label },
-    routing: p.routing,
+    model: shownModel,
+    routing,
     replaces: p.target?.id ?? null,
     omittedMessages: p.context.omittedMessages,
     contextLimited: p.contextLimited,
@@ -1019,6 +1124,8 @@ async function* runTurn(p: {
     model: p.model,
     autoRouted: Boolean(p.routing),
     system: p.context.system,
+    // R7: the system prompt is the same at every turn, the history ends with a mark (`context.ts`).
+    cacheSystem: true,
     messages: p.context.messages,
     maxOutputTokens: Math.min(p.model.maxOutputTokens, 16_000),
     webSearch: p.webSearch,
@@ -1031,6 +1138,8 @@ async function* runTurn(p: {
       p.clock.end("execution");
       return p.clock.snapshot();
     },
+    fallback: p.fallback,
+    budget: p.budget,
   });
   let result: ModelCallResult;
   try {
@@ -1051,6 +1160,29 @@ async function* runTurn(p: {
       } else if (event.type === "web_search") {
         searches += 1;
         if (searches === 1) yield { type: "searching" };
+      } else if (event.type === "fallback") {
+        // Another model stands in (nothing was written yet): the answer says so, under it and in its header.
+        // The model the answer was meant for stays the first one, whatever the number of switches.
+        const meant: FallbackMeta = standIn ?? { provider: event.from.provider, model_id: event.from.id, label: event.from.label, code: event.code };
+        standIn = { ...meant, code: event.code };
+        shownModel = { id: event.to.id, provider: event.to.provider, label: event.to.label, fallbackFrom: { provider: meant.provider, label: meant.label } };
+        routing = event.routing ? toRoutingInfo(event.routing) : null;
+        await switchAssistantModel(assistant.id, {
+          model: event.to,
+          routing: routing as Json | null,
+          contextMeta: contextMeta(p.context.omittedMessages, p.contextLimited, [], [], p.memory, standIn),
+        });
+        yield {
+          type: "meta",
+          conversationId: p.conversationId,
+          userMessage: null,
+          assistantMessage: assistant,
+          model: shownModel,
+          routing,
+          replaces: null,
+          omittedMessages: p.context.omittedMessages,
+          contextLimited: p.contextLimited,
+        };
       } else if (/^https?:\/\//i.test(event.url) && webSources.length < 8 && !webSources.some((w) => w.url === event.url)) {
         webSources.push({ url: event.url.slice(0, 2000), title: event.title?.slice(0, 300) ?? null });
       }
@@ -1073,7 +1205,10 @@ async function* runTurn(p: {
   const suggested = suggestedColleagues(shown, p.colleagues).map((c) => ({ userId: c.userId, name: c.name }));
 
   const aborted = result.status === "aborted";
-  const status = providerError ? "error" : aborted ? "stopped" : "complete";
+  // The app's budget: refused before anything was sent, or the answer stopped where the budget ran out.
+  const overBudget = (result.status === "refused" && result.refusal?.error === "budget_exceeded") || (result.status === "ok" && result.budgetCapped && result.finishReason === "length");
+  const status = providerError || overBudget ? "error" : aborted ? "stopped" : "complete";
+  const errorCode = providerError?.code ?? (overBudget ? "budget_exceeded" : null);
 
   // Verification: Source Proof — the passages the answer actually cited. Saved first: other participants
   // reload the answer when it is marked finished (real time), and must find its sources by then.
@@ -1082,9 +1217,9 @@ async function* runTurn(p: {
   await finishAssistantMessage(assistant.id, {
     content: shown,
     maskedContent: masked,
-    contextMeta: contextMeta(p.context.omittedMessages, p.contextLimited, suggested, webSources, p.memory),
+    contextMeta: contextMeta(p.context.omittedMessages, p.contextLimited, suggested, webSources, p.memory, standIn),
     status,
-    errorCode: providerError?.code ?? null,
+    errorCode,
     inputTokens: usage?.inputTokens ?? null,
     outputTokens: usage?.outputTokens ?? null,
   });
@@ -1095,7 +1230,12 @@ async function* runTurn(p: {
     yield { type: "error", code: providerError.code, retryable: providerError.retryable };
     return;
   }
+  if (result.status === "refused") {
+    yield { type: "error", code: "budget_exceeded", retryable: false };
+    return;
+  }
   if (aborted) return;
+  if (status === "complete" && result.model) p.onAnswered(result.model);
   // Memory update: learning queued now (the next model, in any conversation, waits for it), run after the stream.
   const learningJob = status === "complete" ? await enqueueLearning(p.supabase, assistant.id) : null;
   if (learningJob) p.onLearningQueued(learningJob);
@@ -1113,6 +1253,8 @@ async function* runTurn(p: {
     memory: p.memory,
     learningJobId: learningJob,
   };
+  // The answer is kept (what was written), and says it stopped at the app's budget.
+  if (overBudget) yield { type: "error", code: "budget_exceeded", retryable: false };
 }
 
 /**
@@ -1251,8 +1393,12 @@ function contextPlaceholders(context: ReturnType<typeof buildChatContext>): Set<
   return new Set(texts.flatMap((text) => [...text.matchAll(PLACEHOLDER_PATTERN)].map((m) => m[0])));
 }
 
-function contextMeta(omitted: number, limited: boolean, suggested: SuggestedColleague[], web: WebSource[], memory: MemoryTrace | null): Json | null {
+/** The model an answer was meant for, when another stood in (failover): shown under the answer. */
+type FallbackMeta = { provider: CatalogModel["provider"]; model_id: string; label: string; code: string };
+
+function contextMeta(omitted: number, limited: boolean, suggested: SuggestedColleague[], web: WebSource[], memory: MemoryTrace | null, fallbackFrom: FallbackMeta | null): Json | null {
   const meta: Record<string, Json> = {};
+  if (fallbackFrom) meta.fallback_from = fallbackFrom;
   if (memory && (memory.used.length || memory.recent || memory.blocked.length || memory.pending)) meta.memory = memory as unknown as Json;
   if (omitted) meta.omitted_messages = omitted;
   if (limited) meta.context_limited = true;
@@ -1267,7 +1413,7 @@ function contextMeta(omitted: number, limited: boolean, suggested: SuggestedColl
  */
 async function toHistory(
   supabase: UserClient,
-  rows: { author_type: string; author_id?: string | null; content: string; masked_content?: string | null; status: string; attachments?: unknown }[],
+  rows: { seq?: number; author_type: string; author_id?: string | null; content: string; masked_content?: string | null; status: string; attachments?: unknown }[],
   authorLabel: Map<string, string> | null,
 ): Promise<HistoryMessage[]> {
   const usable = rows.filter(
@@ -1296,7 +1442,7 @@ async function toHistory(
       // Hide: models always receive the masked version of earlier messages.
       const body = r.masked_content ?? r.content;
       const label = authorLabel && r.author_type === "user" && r.author_id ? authorLabel.get(r.author_id) : null;
-      return { role: r.author_type === "assistant" ? ("assistant" as const) : ("user" as const), text: label ? `${label}: ${body}` : body, attachments };
+      return { role: r.author_type === "assistant" ? ("assistant" as const) : ("user" as const), text: label ? `${label}: ${body}` : body, attachments, seq: r.seq };
     }),
   );
 }

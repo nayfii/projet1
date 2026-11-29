@@ -17,6 +17,37 @@ export type ProviderTraffic = {
 
 export type ProviderTest = { ok: boolean; code: string | null; latencyMs: number | null; at: string };
 
+/** One text model over the last 24 hours (platform_provider_health → models, Mission 09; metadata only). */
+export type ModelTraffic = {
+  model_id: string;
+  provider: ProviderId;
+  requests: number;
+  errors: number;
+  /** Errors that say the provider could not serve (unavailable, overloaded, out of credit…). */
+  outages: number;
+  first_token_p50_ms: number | null;
+  first_token_p95_ms: number | null;
+  latency_p50_ms: number | null;
+  cached_input_tokens: number;
+  input_tokens: number;
+  last_ok_at: string | null;
+  last_outage_at: string | null;
+};
+
+export type ModelStatus = "operational" | "degraded" | "down";
+
+/**
+ * A model's status on our console, from its traffic: "down" after several outages with no success since in the
+ * last minutes (Auto then skips it, see providers/health.ts), "degraded" above DEGRADED_ERROR_RATE of outages.
+ */
+export function classifyModel(m: ModelTraffic, now = Date.now()): ModelStatus {
+  const lastOutage = m.last_outage_at ? Date.parse(m.last_outage_at) : 0;
+  const lastOk = m.last_ok_at ? Date.parse(m.last_ok_at) : 0;
+  if (m.outages >= 3 && lastOutage > lastOk && now - lastOutage < 5 * 60_000) return "down";
+  if (m.requests > 0 && m.outages / m.requests > DEGRADED_ERROR_RATE) return "degraded";
+  return "operational";
+}
+
 export type HealthStatus = "not_configured" | "no_traffic" | "operational" | "degraded" | "down";
 
 /** Above this share of failed requests over 24 hours, a provider is shown as disturbed. */

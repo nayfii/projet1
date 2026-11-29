@@ -130,7 +130,9 @@ describe("a conversation longer than one database request (R2)", () => {
     expect(call.text).not.toContain("Q-0001");
     expect(call.text).not.toContain(`R-${pad(SEEDED - HISTORY_MAX_MESSAGES)}`);
     const left = SEEDED - HISTORY_MAX_MESSAGES;
-    expect(call.system).toContain(`the ${left} oldest message(s) of this conversation were left out`);
+    // Said with the newest message, so the system prompt stays the same from one turn to the next (Mission 10, R7).
+    expect(call.last).toContain(`the ${left} oldest message(s) of this conversation were left out`);
+    expect(call.system).not.toContain("were left out");
     const meta = events.find((e) => e.type === "meta") as Extract<ChatStreamEvent, { type: "meta" }>;
     expect(meta.omittedMessages).toBe(left);
     answerId = meta.assistantMessage.id;
@@ -413,7 +415,8 @@ describe("deletion reaches every copy (scenario J)", () => {
     expect(found.some((p) => p.id === entry)).toBe(true);
     const conv = await owner.client.from("conversations").insert({ company_id: company, client_id: atlas }).select("id").single();
     await turn(owner, { conversationId: conv.data!.id, message: { content: "Quel est le code du coffre ?", attachmentIds: [] }, hide: NO_HIDE });
-    expect(state.calls.at(-1)!.system).toContain("ZEBRE-42");
+    // This turn's passages come with the person's message (Mission 10, R7).
+    expect(state.calls.at(-1)!.last).toContain("ZEBRE-42");
     // Its learning is not run in this test: nothing waits for it.
     await sql("update public.memory_jobs set status = 'skipped' where conversation_id = $1", [conv.data!.id]);
     const sources = (await getConversation(citingConversation))!.messages.find((m) => m.id === citing)!.sources;

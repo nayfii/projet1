@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
+import { NextIntlClientProvider } from "next-intl";
+import { clientMessages } from "@/i18n/client-messages";
 import { requirePlatformAdmin } from "@/lib/auth/guards";
 import { getStudioSnapshot } from "@/modules/studio/server/queries";
 import { StudioShell } from "@/modules/studio/ui/shell";
@@ -18,8 +20,10 @@ export default async function StudioLayout({ children }: { children: React.React
   const ctx = await requirePlatformAdmin();
   const snapshot = await getStudioSnapshot(ctx);
   return (
-    <StudioProvider initial={snapshot}>
-      <StudioShell>{children}</StudioShell>
-    </StudioProvider>
+    <NextIntlClientProvider messages={await clientMessages("studio")}>
+      <StudioProvider initial={snapshot}>
+        <StudioShell>{children}</StudioShell>
+      </StudioProvider>
+    </NextIntlClientProvider>
   );
 }

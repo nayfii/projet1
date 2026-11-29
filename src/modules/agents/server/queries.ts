@@ -51,6 +51,8 @@ export type AgentSettings = {
   tone: string;
   defaultModel: string | null;
   memoryScope: MemoryScope | null;
+  /** Credits one answer may use at most (null: no budget beyond the quotas). */
+  creditBudget: number | null;
 };
 
 export type AgentDetail = AgentSummary & {
@@ -130,6 +132,7 @@ function toDetail(
           tone: settings.tone,
           defaultModel: settings.default_model,
           memoryScope: (MEMORY_SCOPES as readonly string[]).includes(settings.memory_scope ?? "") ? (settings.memory_scope as MemoryScope) : null,
+          creditBudget: settings.credit_budget === null ? null : Number(settings.credit_budget),
         }
       : null,
     instructions: a.instructions,
@@ -182,6 +185,8 @@ export type RunAgent = {
   allowedModels: string[];
   defaultModel: string | null;
   tools: ToolCapability[];
+  /** Credits one answer may use at most (the company's adaptation, Mission 10); null: the quotas only. */
+  creditBudget: number | null;
 };
 
 export async function resolveRunAgent(supabase: UserClient, ctx: MemberContext, agentId: string): Promise<RunAgent | null> {
@@ -202,6 +207,7 @@ export async function resolveRunAgent(supabase: UserClient, ctx: MemberContext, 
     allowedModels: agent.allowedModels,
     defaultModel: settings?.default_model ?? agent.defaultModel,
     tools: agent.tools,
+    creditBudget: settings?.credit_budget === null || settings?.credit_budget === undefined ? null : Number(settings.credit_budget),
   };
 }
 

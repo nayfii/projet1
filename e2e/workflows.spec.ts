@@ -183,3 +183,152 @@ test("the workflow is deleted after a confirmation", async () => {
   await page.waitForURL((url) => url.pathname === "/workflows");
   await expect(page.getByText("Aucun workflow pour l'instant. Partez d'un modèle ci-dessous.")).toBeVisible();
 });
+
+// ─── Mission 21: approvals, parallel branches, chains that cannot loop ───────────────────────────
+
+/** From the Workflows page: a new empty workflow (a manual start), open in the editor. */
+async function newWorkflow(name: string) {
+  await page.getByRole("button", { name: "Nouveau workflow" }).click();
+  await page.getByRole("dialog").getByLabel("Nom").fill(name);
+  await page.getByRole("dialog").getByRole("button", { name: "Créer" }).click();
+  await expect(page.getByTestId("workflow-editor")).toBeVisible();
+  await expect(page.getByTestId("node-trigger.manual")).toBeVisible();
+}
+
+/** "+" under a step's exit, then a step from the library. */
+async function addAfter(node: string, button: string, step: RegExp) {
+  await page.getByTestId(node).click();
+  await page.getByTestId(node).getByRole("button", { name: button, exact: true }).click();
+  await page.getByTestId("node-library").getByRole("button", { name: step }).click();
+  await expect(page.getByTestId("node-library")).toHaveCount(0);
+}
+
+async function backToList() {
+  await expect(page.getByText("Brouillon enregistré")).toBeVisible({ timeout: 10_000 });
+  await page.getByRole("link", { name: "Retour aux workflows" }).click();
+  await expect(page.getByRole("heading", { name: "Workflows", level: 1 })).toBeVisible();
+}
+
+test("an approval step waits for a yes: approved the run goes on, refused it stops; the request is in « À valider »", async () => {
+  await newWorkflow(`Validation ${run}`);
+  const settings = page.getByTestId("settings-panel");
+  await addAfter("node-trigger.manual", "Ajouter une étape après", /^Demander une validation/);
+  await settings.getByLabel("Message pour la personne qui valide").fill("Vérifiez la note {{trigger.text}}");
+  await addAfter("node-logic.approval", "Ajouter une étape après", /^Ajouter à la Conscience/);
+  await settings.getByLabel("Mémoire *").selectOption({ index: 1 });
+  await settings.getByLabel("Titre *").fill("Note {{trigger.text}}");
+  await settings.getByLabel("Contenu *").fill("Contact : lea.martin@client-atlas.fr");
+  await expect(page.getByText("Brouillon enregistré")).toBeVisible({ timeout: 10_000 });
+  await page.getByTestId("play").click();
+  // The Play warning offers to approve each sensitive action too.
+  await expect(page.getByTestId("play-warnings")).toContainText("Créer ou modifier des données");
+  await expect(page.getByTestId("confirm-approval")).not.toBeChecked();
+  await page.getByRole("button", { name: "Activer" }).click();
+  await expect(page.getByTestId("workflow-status")).toHaveText("Actif", { timeout: 10_000 });
+
+  // A real run stops and shows what will be written; Hide blurs the e-mail address until clicked.
+  await page.getByRole("tab", { name: "Exécutions" }).click();
+  await page.getByLabel("Données de test").fill("Atlas");
+  await page.getByRole("button", { name: "Exécuter maintenant (réel)" }).click();
+  const approval = page.getByTestId("approval");
+  await expect(approval).toContainText("Vérifiez la note Atlas", { timeout: 20_000 });
+  await expect(approval).toContainText("Note Atlas");
+  const email = approval.locator('[data-sensitive="email"]');
+  await expect(email).toHaveAttribute("aria-pressed", "false");
+  await email.click();
+  await expect(email).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("node-logic.approval").getByLabel("En attente")).toBeVisible();
+  await shot(page, "82-workflow-approval");
+  await approval.getByTestId("approve").click();
+  const detail = page.getByTestId("run-detail");
+  await expect(detail).toContainText("Réussi", { timeout: 20_000 });
+  await expect(page.getByTestId("node-action.memory_entry").getByLabel("Fait")).toBeVisible();
+
+  // Refused: the run stops there, nothing is written.
+  await page.getByRole("button", { name: "Exécuter maintenant (réel)" }).click();
+  await expect(approval).toBeVisible({ timeout: 20_000 });
+  await approval.getByTestId("refuse").click();
+  await expect(detail).toContainText("Validation refusée", { timeout: 20_000 });
+  await expect(detail).toContainText("Annulé");
+
+  // A third one, answered from the Workflows page.
+  await page.getByRole("button", { name: "Exécuter maintenant (réel)" }).click();
+  await expect(approval).toBeVisible({ timeout: 20_000 });
+  await backToList();
+  const list = page.getByTestId("approvals");
+  await expect(list).toContainText(`Validation ${run}`);
+  await expect(list).toContainText("Avant « Ajouter à la Conscience »");
+  await list.getByRole("button", { name: new RegExp(`Validation ${run}`) }).click();
+  await page.getByRole("dialog").getByTestId("approve").click();
+  await expect(list).toHaveCount(0, { timeout: 15_000 });
+});
+
+test("parallel branches run together, and « Rejoindre les branches » gathers them", async () => {
+  await newWorkflow(`Parallèle ${run}`);
+  const settings = page.getByTestId("settings-panel");
+  await addAfter("node-trigger.manual", "Ajouter une étape après", /^En parallèle/);
+  await expect(page.getByTestId("node-logic.parallel")).toContainText("Branche 3");
+  await addAfter("node-logic.parallel", "Ajouter une étape après « Branche 1 »", /^Générer un texte/);
+  await settings.getByLabel("Consigne *").fill("Idée A pour {{trigger.text}}");
+  await addAfter("node-logic.parallel", "Ajouter une étape après « Branche 2 »", /^Résumer/);
+  await settings.getByLabel("Texte *").fill("{{trigger.text}}");
+  await addAfter("node-ai.generate", "Ajouter une étape après", /^Rejoindre les branches/);
+  // The second branch is linked to the join by hand.
+  await page.waitForTimeout(400);
+  const a = await box(page.locator('.react-flow__node[data-id="n4"] .react-flow__handle.source'));
+  const b = await box(page.locator('.react-flow__node[data-id="n5"] .react-flow__handle.target'));
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 12 });
+  await page.mouse.up();
+  await expect(page.locator('[aria-label="Edge from n4 to n5"]')).toHaveCount(1);
+  await expect(page.getByRole("button", { name: /point.* à corriger/ })).toHaveCount(0);
+  await expectNoOverlap();
+
+  await page.getByRole("tab", { name: "Exécutions" }).click();
+  await page.getByLabel("Données de test").fill("Le lancement de la nouvelle offre.");
+  await page.getByRole("button", { name: "Lancer un test" }).click();
+  const detail = page.getByTestId("run-detail");
+  await expect(detail).toContainText("Réussi", { timeout: 30_000 });
+  for (const step of ["En parallèle", "Générer un texte", "Résumer", "Rejoindre les branches"]) await expect(detail).toContainText(step);
+  await expect(page.getByTestId("node-logic.join").getByLabel("Fait")).toBeVisible();
+  await shot(page, "83-workflow-parallel");
+  await backToList();
+});
+
+test("a chain of workflows that would loop is stopped, with the reason", async () => {
+  // A: a manual start only, turned on.
+  await newWorkflow(`Boucle A ${run}`);
+  await expect(page.getByText("Brouillon enregistré")).toBeVisible({ timeout: 10_000 });
+  await page.getByTestId("play").click();
+  await expect(page.getByTestId("workflow-status")).toHaveText("Actif", { timeout: 10_000 });
+  await backToList();
+  // B starts A.
+  await newWorkflow(`Boucle B ${run}`);
+  await addAfter("node-trigger.manual", "Ajouter une étape après", /^Lancer un autre workflow/);
+  await page.getByTestId("settings-panel").getByLabel("Workflow *").selectOption({ label: `Boucle A ${run}` });
+  await expect(page.getByText("Brouillon enregistré")).toBeVisible({ timeout: 10_000 });
+  await page.getByTestId("play").click();
+  await expect(page.getByTestId("workflow-status")).toHaveText("Actif", { timeout: 10_000 });
+  await backToList();
+  // A now starts B: A → B → A would never end.
+  await page.getByTestId("workflow-list").getByRole("link", { name: new RegExp(`Boucle A ${run}`) }).click();
+  await expect(page.getByTestId("workflow-editor")).toBeVisible();
+  await addAfter("node-trigger.manual", "Ajouter une étape après", /^Lancer un autre workflow/);
+  await page.getByTestId("settings-panel").getByLabel("Workflow *").selectOption({ label: `Boucle B ${run}` });
+  await expect(page.getByTestId("publish")).toBeVisible({ timeout: 10_000 });
+  await page.getByTestId("publish").click();
+  await expect(page.getByTestId("publish")).toHaveCount(0, { timeout: 10_000 });
+  await page.getByRole("tab", { name: "Exécutions" }).click();
+  await page.getByLabel("Données de test").fill("départ");
+  await page.getByRole("button", { name: "Exécuter maintenant (réel)" }).click();
+  await expect(page.getByTestId("run-detail")).toContainText("Réussi", { timeout: 20_000 });
+  await backToList();
+  // B's run, started by A, refused to start A again.
+  await page.getByTestId("workflow-list").getByRole("link", { name: new RegExp(`Boucle B ${run}`) }).click();
+  await page.getByRole("tab", { name: "Exécutions" }).click();
+  const history = page.getByTestId("run-history");
+  await expect(history).toContainText("Échec", { timeout: 15_000 });
+  await history.getByRole("button", { name: /Échec/ }).first().click();
+  await expect(page.getByTestId("run-detail")).toContainText("Boucle évitée : ce workflow a déjà été lancé plus haut dans la chaîne.");
+});

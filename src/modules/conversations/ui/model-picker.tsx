@@ -52,7 +52,10 @@ export function ModelPicker({
   const nameClass = header ? "truncate" : "hidden truncate @sm:inline";
 
   return (
-    <DropdownMenu>
+    // Not modal: a modal menu sets `pointer-events: none` on <body>, which restyles the whole conversation
+    // on open (3–4 frames on desktop, docs/PERFORMANCE_BASELINE.md §4 item 1). Keyboard and focus are the
+    // same: focus moves into the menu, arrows move, Escape closes and gives focus back to the trigger.
+    <DropdownMenu modal={false}>
       <DropdownMenuTrigger
         disabled={disabled}
         aria-label={t("modelPicker")}

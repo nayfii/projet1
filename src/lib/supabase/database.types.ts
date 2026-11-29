@@ -271,14 +271,14 @@ isOneToOne: false
                   ]
                 },"company_agent_settings": {
                   Row: {
-                    "agent_id": string,"company_id": string,"default_model": string | null,"enabled": boolean,"enabled_roles": (Database["public"]['Enums']["company_role"])[],"instructions_addition": string,"memory_scope": string | null,"tone": string,"updated_at": string,"updated_by": string | null
+                    "agent_id": string,"company_id": string,"credit_budget": number | null,"default_model": string | null,"enabled": boolean,"enabled_roles": (Database["public"]['Enums']["company_role"])[],"instructions_addition": string,"memory_scope": string | null,"tone": string,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "agent_id": string,"company_id": string,"default_model"?: string | null,"enabled"?: boolean,"enabled_roles"?: (Database["public"]['Enums']["company_role"])[],"instructions_addition"?: string,"memory_scope"?: string | null,"tone"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "agent_id": string,"company_id": string,"credit_budget"?: number | null,"default_model"?: string | null,"enabled"?: boolean,"enabled_roles"?: (Database["public"]['Enums']["company_role"])[],"instructions_addition"?: string,"memory_scope"?: string | null,"tone"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "agent_id"?: string,"company_id"?: string,"default_model"?: string | null,"enabled"?: boolean,"enabled_roles"?: (Database["public"]['Enums']["company_role"])[],"instructions_addition"?: string,"memory_scope"?: string | null,"tone"?: string,"updated_at"?: string,"updated_by"?: string | null
+                    "agent_id"?: string,"company_id"?: string,"credit_budget"?: number | null,"default_model"?: string | null,"enabled"?: boolean,"enabled_roles"?: (Database["public"]['Enums']["company_role"])[],"instructions_addition"?: string,"memory_scope"?: string | null,"tone"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -303,14 +303,14 @@ isOneToOne: false
                   ]
                 },"company_ai_settings": {
                   Row: {
-                    "auto_client_memory": boolean,"auto_enabled": boolean,"company_id": string,"default_model_id": string | null,"default_user_monthly_credits": number | null,"dictation_enabled": boolean,"image_generation_enabled": boolean,"updated_at": string,"updated_by": string | null,"web_search_enabled": boolean
+                    "auto_client_memory": boolean,"auto_enabled": boolean,"company_id": string,"default_model_id": string | null,"default_user_monthly_credits": number | null,"dictation_enabled": boolean,"image_generation_enabled": boolean,"model_fallback_enabled": boolean,"updated_at": string,"updated_by": string | null,"web_search_enabled": boolean
                   }
                   ComputedFields: never
                   Insert: {
-                    "auto_client_memory"?: boolean,"auto_enabled"?: boolean,"company_id": string,"default_model_id"?: string | null,"default_user_monthly_credits"?: number | null,"dictation_enabled"?: boolean,"image_generation_enabled"?: boolean,"updated_at"?: string,"updated_by"?: string | null,"web_search_enabled"?: boolean
+                    "auto_client_memory"?: boolean,"auto_enabled"?: boolean,"company_id": string,"default_model_id"?: string | null,"default_user_monthly_credits"?: number | null,"dictation_enabled"?: boolean,"image_generation_enabled"?: boolean,"model_fallback_enabled"?: boolean,"updated_at"?: string,"updated_by"?: string | null,"web_search_enabled"?: boolean
                   }
                   Update: {
-                    "auto_client_memory"?: boolean,"auto_enabled"?: boolean,"company_id"?: string,"default_model_id"?: string | null,"default_user_monthly_credits"?: number | null,"dictation_enabled"?: boolean,"image_generation_enabled"?: boolean,"updated_at"?: string,"updated_by"?: string | null,"web_search_enabled"?: boolean
+                    "auto_client_memory"?: boolean,"auto_enabled"?: boolean,"company_id"?: string,"default_model_id"?: string | null,"default_user_monthly_credits"?: number | null,"dictation_enabled"?: boolean,"image_generation_enabled"?: boolean,"model_fallback_enabled"?: boolean,"updated_at"?: string,"updated_by"?: string | null,"web_search_enabled"?: boolean
                   }
                   Relationships: [
                     {
@@ -504,6 +504,32 @@ isOneToOne: false
       columns: ["user_id"]
 isOneToOne: false
       referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"conversation_summaries": {
+                  Row: {
+                    "company_id": string,"content": string,"conversation_id": string,"created_at": string,"from_seq": number,"message_count": number,"model_id": string | null,"through_seq": number,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "company_id": string,"content": string,"conversation_id": string,"created_at"?: string,"from_seq": number,"message_count": number,"model_id"?: string | null,"through_seq": number,"updated_at"?: string
+                  }
+                  Update: {
+                    "company_id"?: string,"content"?: string,"conversation_id"?: string,"created_at"?: string,"from_seq"?: number,"message_count"?: number,"model_id"?: string | null,"through_seq"?: number,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "conversation_summaries_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "conversation_summaries_conversation_id_fkey"
+      columns: ["conversation_id"]
+isOneToOne: true
+      referencedRelation: "conversations"
       referencedColumns: ["id"]
     }
                   ]
@@ -2275,6 +2301,50 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"workflow_approvals": {
+                  Row: {
+                    "approver_id": string,"company_id": string,"created_at": string,"decided_at": string | null,"decided_by": string | null,"expires_at": string,"id": string,"iteration": number,"message": string,"node_id": string,"preview": NonNullable<Json>,"run_id": string,"status": string,"workflow_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "approver_id": string,"company_id": string,"created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"expires_at": string,"id"?: string,"iteration"?: number,"message"?: string,"node_id": string,"preview"?: NonNullable<Json>,"run_id": string,"status"?: string,"workflow_id": string
+                  }
+                  Update: {
+                    "approver_id"?: string,"company_id"?: string,"created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"expires_at"?: string,"id"?: string,"iteration"?: number,"message"?: string,"node_id"?: string,"preview"?: NonNullable<Json>,"run_id"?: string,"status"?: string,"workflow_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "workflow_approvals_approver_id_fkey"
+      columns: ["approver_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "workflow_approvals_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "workflow_approvals_decided_by_fkey"
+      columns: ["decided_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "workflow_approvals_run_id_fkey"
+      columns: ["run_id"]
+isOneToOne: false
+      referencedRelation: "workflow_runs"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "workflow_approvals_workflow_id_fkey"
+      columns: ["workflow_id"]
+isOneToOne: false
+      referencedRelation: "workflows"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"workflow_run_steps": {
                   Row: {
                     "company_id": string,"duration_ms": number | null,"error_code": string | null,"finished_at": string | null,"id": string,"iteration": number,"node_id": string,"node_type": string,"output": Json | null,"run_id": string,"started_at": string,"status": string
@@ -2303,14 +2373,14 @@ isOneToOne: false
                   ]
                 },"workflow_runs": {
                   Row: {
-                    "attempt": number,"company_id": string,"created_at": string,"error_code": string | null,"error_node": string | null,"finished_at": string | null,"graph": Json | null,"id": string,"idempotency_key": string | null,"input": NonNullable<Json>,"lease_until": string | null,"mode": string,"resume_at": string | null,"started_at": string | null,"status": string,"trigger": string,"triggered_by": string | null,"version_id": string | null,"workflow_id": string
+                    "attempt": number,"chain": (string)[],"company_id": string,"created_at": string,"credits_used": number,"error_code": string | null,"error_node": string | null,"finished_at": string | null,"graph": Json | null,"id": string,"idempotency_key": string | null,"input": NonNullable<Json>,"lease_until": string | null,"mode": string,"parent_run_id": string | null,"resume_at": string | null,"started_at": string | null,"status": string,"trigger": string,"triggered_by": string | null,"version_id": string | null,"workflow_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "attempt"?: number,"company_id": string,"created_at"?: string,"error_code"?: string | null,"error_node"?: string | null,"finished_at"?: string | null,"graph"?: Json | null,"id"?: string,"idempotency_key"?: string | null,"input"?: NonNullable<Json>,"lease_until"?: string | null,"mode": string,"resume_at"?: string | null,"started_at"?: string | null,"status"?: string,"trigger": string,"triggered_by"?: string | null,"version_id"?: string | null,"workflow_id": string
+                    "attempt"?: number,"chain"?: (string)[],"company_id": string,"created_at"?: string,"credits_used"?: number,"error_code"?: string | null,"error_node"?: string | null,"finished_at"?: string | null,"graph"?: Json | null,"id"?: string,"idempotency_key"?: string | null,"input"?: NonNullable<Json>,"lease_until"?: string | null,"mode": string,"parent_run_id"?: string | null,"resume_at"?: string | null,"started_at"?: string | null,"status"?: string,"trigger": string,"triggered_by"?: string | null,"version_id"?: string | null,"workflow_id": string
                   }
                   Update: {
-                    "attempt"?: number,"company_id"?: string,"created_at"?: string,"error_code"?: string | null,"error_node"?: string | null,"finished_at"?: string | null,"graph"?: Json | null,"id"?: string,"idempotency_key"?: string | null,"input"?: NonNullable<Json>,"lease_until"?: string | null,"mode"?: string,"resume_at"?: string | null,"started_at"?: string | null,"status"?: string,"trigger"?: string,"triggered_by"?: string | null,"version_id"?: string | null,"workflow_id"?: string
+                    "attempt"?: number,"chain"?: (string)[],"company_id"?: string,"created_at"?: string,"credits_used"?: number,"error_code"?: string | null,"error_node"?: string | null,"finished_at"?: string | null,"graph"?: Json | null,"id"?: string,"idempotency_key"?: string | null,"input"?: NonNullable<Json>,"lease_until"?: string | null,"mode"?: string,"parent_run_id"?: string | null,"resume_at"?: string | null,"started_at"?: string | null,"status"?: string,"trigger"?: string,"triggered_by"?: string | null,"version_id"?: string | null,"workflow_id"?: string
                   }
                   Relationships: [
                     {
@@ -2318,6 +2388,12 @@ isOneToOne: false
       columns: ["company_id"]
 isOneToOne: false
       referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "workflow_runs_parent_run_id_fkey"
+      columns: ["parent_run_id"]
+isOneToOne: false
+      referencedRelation: "workflow_runs"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "workflow_runs_triggered_by_fkey"
@@ -2430,7 +2506,7 @@ isOneToOne: false
 { Args: { "p_agent": string,"p_company": string,"p_settings": Json }; Returns: undefined
                            },
 "admin_set_ai_features":
-{ Args: { "p_auto_client_memory"?: boolean,"p_company": string,"p_dictation_enabled"?: boolean,"p_image_generation"?: boolean,"p_web_search"?: boolean }; Returns: undefined
+{ Args: { "p_auto_client_memory"?: boolean,"p_company": string,"p_dictation_enabled"?: boolean,"p_image_generation"?: boolean,"p_model_fallback"?: boolean,"p_web_search"?: boolean }; Returns: undefined
                            },
 "admin_set_default_user_quota":
 { Args: { "p_company": string,"p_credits": number }; Returns: undefined
@@ -2490,6 +2566,9 @@ isOneToOne: false
 "conversation_shared_spaces":
 { Args: { "p_conversation": string }; Returns: string[]
                            },
+"conversation_summary_fingerprint":
+{ Args: { "p_conversation": string,"p_from": number,"p_through": number }; Returns: string
+                           },
 "correct_memory_entry":
 { Args: { "p_content": string,"p_entry": string,"p_title": string }; Returns: string
                            },
@@ -2509,6 +2588,11 @@ isOneToOne: false
                            },
 "decide_tool":
 { Args: { "p_agent": string,"p_approve": boolean }; Returns: undefined
+                           },
+"decide_workflow_approval":
+{ Args: { "p_approval": string,"p_approve": boolean }; Returns: {
+              "changed": boolean,"run_id": string,"status": string
+            }[]
                            },
 "delete_client":
 { Args: { "p_client": string,"p_confirm_name": string }; Returns: (string)[]
@@ -2563,6 +2647,9 @@ isOneToOne: false
 { Args: { "p_embedding"?: string,"p_embedding_model"?: string,"p_keywords": string,"p_limit"?: number,"p_min_similarity"?: number,"p_space_ids": (string)[] }; Returns: {
               "char_end": number,"char_start": number,"content": string,"document_id": string,"id": string,"page": number,"score": number,"source_date": string,"source_type": string,"space_id": string,"title": string
             }[]
+                           },
+"model_health_snapshot":
+{ Args: { "p_minutes"?: number }; Returns: Json
                            },
 "my_memberships":
 { Args: Record<PropertyKey, never>; Returns: {
@@ -2714,6 +2801,9 @@ isOneToOne: false
                            },
 "rewind_conversation":
 { Args: { "p_message": string }; Returns: number
+                           },
+"save_conversation_summary":
+{ Args: { "p_content": string,"p_conversation": string,"p_count": number,"p_fingerprint": string,"p_from": number,"p_model": string,"p_through": number }; Returns: boolean
                            },
 "save_tool":
 { Args: { "p_company": string,"p_id": string,"p_source_conversation"?: string,"p_tool": Json,"p_visibility": string }; Returns: string

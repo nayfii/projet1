@@ -1,5 +1,5 @@
-import { GRID, type WfGraph, type WfNode } from "./graph";
-import { nodeDef } from "./nodes";
+import { GRID, type WfGraph, type WfNode, type WfSettings } from "./graph";
+import { handlesOf, nodeDef } from "./nodes";
 import { applyOps } from "./ops";
 
 /**
@@ -113,9 +113,27 @@ function canonical(value: unknown): string {
   return JSON.stringify(value ?? null);
 }
 
-/** Whether two graphs do the same thing: same steps, settings and links (where steps sit aside). */
+/** Whether two graphs do the same thing: same steps, settings, links and run limits (where steps sit aside). */
 export function sameSteps(a: WfGraph, b: WfGraph): boolean {
   const steps = (g: WfGraph) => canonical(g.nodes.map((n) => ({ id: n.id, type: n.type, config: n.config })).sort((x, y) => x.id.localeCompare(y.id)));
   const links = (g: WfGraph) => g.edges.map((e) => `${e.source}>${e.target}:${e.handle}`).sort().join("|");
-  return steps(a) === steps(b) && links(a) === links(b);
+  return steps(a) === steps(b) && links(a) === links(b) && canonical(a.settings ?? {}) === canonical(b.settings ?? {});
+}
+
+/** A step's settings changed: links leaving by an exit it no longer has (an error branch turned off) go. */
+export function setStepConfig(graph: WfGraph, id: string, config: Record<string, unknown>): WfGraph {
+  const nodes = graph.nodes.map((n) => (n.id === id ? { ...n, config } : n));
+  const node = nodes.find((n) => n.id === id);
+  if (!node) return graph;
+  const exits = handlesOf(node);
+  return { ...graph, nodes, edges: graph.edges.filter((e) => e.source !== id || exits.includes(e.handle)) };
+}
+
+/** The workflow's run settings (budget, steps, approval of sensitive actions); empty values are removed. */
+export function setRunSettings(graph: WfGraph, patch: Partial<WfSettings>): WfGraph {
+  const merged: Record<string, unknown> = { ...graph.settings, ...patch };
+  const settings = Object.fromEntries(Object.entries(merged).filter(([, v]) => v !== undefined && v !== null && v !== false)) as WfSettings;
+  const { settings: _old, ...rest } = graph;
+  void _old;
+  return Object.keys(settings).length ? { ...rest, settings } : rest;
 }

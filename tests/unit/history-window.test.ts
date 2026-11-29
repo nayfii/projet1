@@ -116,8 +116,10 @@ describe("the context counts messages left unread", () => {
     ];
     const context = buildChatContext({ system: "S", history, budgetTokens: 10_000, omittedBefore: 700 });
     expect(context.omittedMessages).toBe(700);
-    expect(context.system).toContain("the 700 oldest message(s) of this conversation were left out");
-    expect(context.messages.at(-1)!.content).toEqual([{ type: "text", text: "latest" }]);
+    // Said with the newest message, before the person's words (Mission 10, R7).
+    const [note, latest] = context.messages.at(-1)!.content as { text: string }[];
+    expect(note.text).toContain("the 700 oldest message(s) of this conversation were left out");
+    expect(latest).toEqual({ type: "text", text: "latest" });
     expect(buildChatContext({ system: "S", history, budgetTokens: 10_000 }).omittedMessages).toBe(0);
   });
 });

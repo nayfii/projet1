@@ -518,7 +518,15 @@
       "settings_apps": "a changé les applis proposées à toutes les entreprises",
       "settings_web_search_rate": "a réglé le tarif de la recherche sur internet",
       "settings_avatar_rate": "a réglé le tarif des avatars 3D",
-      "settings_image_rate": "a réglé le tarif des images"
+      "settings_image_rate": "a réglé le tarif des images",
+      "workflow_activated": "a activé un workflow",
+      "workflow_paused": "a mis un workflow en pause",
+      "workflow_deleted": "a supprimé un workflow",
+      "workflow_webhook_secret": "a créé ou remplacé le secret du webhook d'un workflow",
+      "workflow_approval_requested": "un workflow a demandé une validation",
+      "workflow_approval_approved": "a validé une étape de workflow",
+      "workflow_approval_refused": "a refusé une étape de workflow",
+      "workflow_approval_expired": "une validation de workflow a expiré sans réponse"
     },
     "filterCategory": "Type",
     "filterPerson": "Personne",
@@ -533,7 +541,8 @@
       "conversations": "Conversations partagées",
       "agents": "Agents et outils",
       "ai": "IA et quotas",
-      "video": "Vidéo"
+      "video": "Vidéo",
+      "workflows": "Workflows"
     },
     "periods": {
       "7": "7 derniers jours",
@@ -786,7 +795,10 @@
       "quality": "priorité à la qualité",
       "balance": "bon équilibre qualité / coût",
       "capacity": "grande capacité de lecture",
-      "vision": "sait lire les images"
+      "vision": "sait lire les images",
+      "complex": "demande complexe, modèle le plus avancé",
+      "long_history": "longue conversation à relire",
+      "retry": "nouvelle tentative avec un modèle plus puissant"
     },
     "thinking": "Réponse en préparation",
     "providerErrors": {
@@ -799,7 +811,8 @@
       "context_too_long": "La conversation est trop longue pour ce modèle. Essayez un modèle avec plus de capacité ou commencez une nouvelle conversation.",
       "content_filtered": "{model} a refusé de répondre à cette demande (filtre de contenu du fournisseur).",
       "invalid_request": "{model} n'a pas pu traiter cette demande. Essayez de la reformuler ou un autre modèle.",
-      "unknown": "Une erreur inattendue s'est produite. Réessayez."
+      "unknown": "Une erreur inattendue s'est produite. Réessayez.",
+      "budget_exceeded": "Cette réponse dépasse le budget de crédits fixé par votre entreprise pour cette application. Raccourcissez la demande ou demandez à un administrateur de relever le budget."
     },
     "stopped": "Réponse interrompue.",
     "inProgressElsewhere": "Réponse en cours…",
@@ -935,7 +948,8 @@
     "earlierMessages": "{count, plural, one {Afficher le message précédent} other {Afficher les messages précédents (#)}}",
     "olderNotLoaded": "{count, plural, one {Le premier message de cette conversation n'est pas affiché ici.} other {Les # premiers messages de cette conversation ne sont pas affichés ici.}}",
     "renameNotSaved": "Le nouveau nom n'a pas été enregistré : l'ancien est revenu.",
-    "changeNotSaved": "Le changement n'a pas été enregistré."
+    "changeNotSaved": "Le changement n'a pas été enregistré.",
+    "fallbackNote": "{from} indisponible : réponse par {to}."
   },
   "quota": {
     "warningUser": "Vous avez utilisé {percent} % de vos crédits IA ce mois-ci.",
@@ -1004,7 +1018,8 @@
       "dictation": "Dictée vocale",
       "title": "Titres des conversations",
       "image": "Images",
-      "workflow": "Workflows"
+      "workflow": "Workflows",
+      "summary": "Résumés des longues conversations"
     },
     "limitLabel": "Limite : {limit}",
     "noLimit": "Sans limite personnelle",
@@ -1115,7 +1130,9 @@
     "imageRateSaved": "Tarif des images enregistré.",
     "imageRateCredits": "Crédits par image",
     "imageRateCost": "Coût estimé (USD)",
-    "imageRateSave": "Enregistrer"
+    "imageRateSave": "Enregistrer",
+    "sortOrder": "Ordre",
+    "sortOrderHint": "Ordre dans les listes ; à qualité égale, Auto préfère le plus petit."
   },
   "memory": {
     "title": "Conscience",
@@ -1939,7 +1956,11 @@
     "videoTooBig": "La vidéo « {name} » dépasse 200 Mo.",
     "uploadingFiles": "Envoi des fichiers… {done}/{total}",
     "moreOptions": "{count, plural, one {# option de plus} other {# options de plus}}",
-    "missingFields": "À remplir pour lancer : {fields}"
+    "missingFields": "À remplir pour lancer : {fields}",
+    "adaptBudget": "Budget par réponse (crédits)",
+    "adaptBudgetHint": "Au-delà, la demande n'est pas envoyée ou la réponse s'arrête, avec une explication. Vide : seulement les quotas.",
+    "adaptBudgetInvalid": "Un nombre entre 0 et 100 000.",
+    "adaptBudgetNone": "Aucun"
   },
   "exports": {
     "defaultTitle": "Document",
@@ -2097,7 +2118,8 @@
       "context_too_long": "demande trop longue",
       "content_filtered": "refus du filtre de sécurité",
       "invalid_request": "demande refusée",
-      "unknown": "erreur inconnue"
+      "unknown": "erreur inconnue",
+      "budget_exceeded": "budget de l'application atteint"
     },
     "renderTitle": "Moteur de rendu vidéo",
     "render": {
@@ -2194,6 +2216,28 @@
         "total": "Total jusqu'à la réponse écrite"
       },
       "stagesNote": "Mesuré par notre serveur depuis l'arrivée de la demande, pour chaque réponse du chat (durées seulement). Les étapes après la réponse (Source Proof, crédits, apprentissage) figurent dans les journaux du serveur (chat.turn)."
+    },
+    "models": {
+      "title": "Par modèle (24 heures)",
+      "description": "Les pannes (fournisseur indisponible, surchargé, sans crédit…) font choisir un autre modèle à Auto et au relais automatique.",
+      "noTraffic": "Aucune demande à un modèle sur les dernières 24 heures.",
+      "model": "Modèle",
+      "requests": "Demandes",
+      "outages": "Pannes",
+      "outagesValue": "{count} ({rate})",
+      "firstToken": "1er caractère (médiane / 95 %)",
+      "pair": "{a} / {b}",
+      "latency": "Durée médiane",
+      "cached": "Lu en cache",
+      "status": "État",
+      "milliseconds": "{ms} ms",
+      "seconds": "{s} s",
+      "state": {
+        "operational": "Opérationnel",
+        "degraded": "Perturbé",
+        "down": "En panne"
+      },
+      "note": "Compté à partir de nos propres demandes. « Lu en cache » : part des jetons envoyés que le fournisseur a déclaré lire dans son cache de requêtes."
     }
   },
   "avatar": {
@@ -2257,7 +2301,9 @@
     "webSearchTitle": "Recherche sur internet",
     "webSearchBody": "ChatGPT, Claude et Gemini peuvent chercher sur internet (actualités, prix, faits récents) et citent les pages utilisées. La recherche est faite par le fournisseur de l'IA, à partir de ce qu'il a reçu (après Hide). Chaque recherche coûte des crédits.",
     "imagesTitle": "Images",
-    "imagesBody": "Créer ou retoucher des images dans le chat avec le modèle d'images de ChatGPT. La description est envoyée à OpenAI (masquée par la protection), et les photos jointes telles quelles."
+    "imagesBody": "Créer ou retoucher des images dans le chat avec le modèle d'images de ChatGPT. La description est envoyée à OpenAI (masquée par la protection), et les photos jointes telles quelles.",
+    "fallbackTitle": "Relais si le modèle choisi est indisponible",
+    "fallbackBody": "Quand le fournisseur du modèle choisi par une personne est en panne, un autre modèle autorisé répond, avec une mention sous la réponse. Auto change toujours de modèle dans ce cas."
   },
   "dictation": {
     "start": "Dicter",
@@ -3767,7 +3813,10 @@
       "action_canva_design": "Créer un design Canva",
       "action_memory_entry": "Ajouter à la Conscience",
       "action_run_workflow": "Lancer un autre workflow",
-      "action_crm_update": "Mettre à jour le CRM"
+      "action_crm_update": "Mettre à jour le CRM",
+      "logic_approval": "Demander une validation",
+      "logic_parallel": "En parallèle",
+      "logic_join": "Rejoindre les branches"
     },
     "desc": {
       "trigger_manual": "Vous lancez le workflow vous-même, avec un texte ou des données.",
@@ -3802,7 +3851,10 @@
       "action_canva_design": "Crée un design vierge à compléter dans Canva.",
       "action_memory_entry": "Ajoute une entrée dans une mémoire où l'auteur peut écrire.",
       "action_run_workflow": "Démarre un autre workflow actif (3 niveaux au plus).",
-      "action_crm_update": "Bientôt."
+      "action_crm_update": "Bientôt.",
+      "logic_approval": "Le workflow s'arrête et vous montre ce que la suite va envoyer ; il reprend quand vous validez, s'arrête si vous refusez ou si personne ne répond à temps. Vous êtes prévenu dans Cendr (Workflows → À valider), pas encore par e-mail.",
+      "logic_parallel": "Lance jusqu'à trois branches en même temps ; « Rejoindre les branches » rassemble leurs résultats.",
+      "logic_join": "Attend toutes les branches, ou seulement la première arrivée (les autres s'arrêtent), puis continue."
     },
     "field": {
       "sample": "Données de test",
@@ -3846,7 +3898,10 @@
       "kind": "Type",
       "space": "Mémoire",
       "workflow": "Workflow",
-      "content": "Contenu"
+      "content": "Contenu",
+      "message": "Message pour la personne qui valide",
+      "expires": "Délai pour répondre (heures, 24 par défaut)",
+      "mode": "Continuer quand"
     },
     "option": {
       "hourly": "Toutes les heures",
@@ -3873,7 +3928,9 @@
       "hours": "heures",
       "presentation": "Présentation",
       "doc": "Document",
-      "whiteboard": "Tableau blanc"
+      "whiteboard": "Tableau blanc",
+      "all": "toutes les branches sont terminées",
+      "any": "la première branche arrive"
     },
     "weekday": {
       "1": "Lundi",
@@ -3889,7 +3946,11 @@
       "true": "Oui",
       "false": "Non",
       "each": "Chaque",
-      "done": "Fin"
+      "done": "Fin",
+      "b1": "Branche 1",
+      "b2": "Branche 2",
+      "b3": "Branche 3",
+      "error": "Erreur"
     },
     "template": {
       "email_digest": {
@@ -3956,7 +4017,9 @@
       "dangling": "Lien vers une étape supprimée.",
       "soon": "Étape pas encore disponible.",
       "too_many": "Trop d'étapes (50 au plus).",
-      "bad_connection": "Connexion indisponible pour l'auteur du workflow"
+      "bad_connection": "Connexion indisponible pour l'auteur du workflow",
+      "few_branches": "Reliez au moins deux branches.",
+      "few_inputs": "Reliez au moins deux branches à cette étape."
     },
     "sensitivity": {
       "external_message": "Envoyer des messages vers l'extérieur (e-mails, invitations), par exemple à vos clients.",
@@ -3976,7 +4039,10 @@
       "succeeded": "Fait",
       "failed": "Échec",
       "skipped": "Sauté",
-      "simulated": "Simulé (non envoyé)"
+      "simulated": "Simulé (non envoyé)",
+      "waiting": "En attente",
+      "refused": "Refusé",
+      "expired": "Expiré"
     },
     "runError": {
       "owner_inactive": "L'auteur du workflow n'est plus actif dans l'entreprise : le workflow est mis en pause.",
@@ -3999,7 +4065,13 @@
       "paused": "Annulé (workflow en pause).",
       "unsupported_file": "Fichier illisible en texte.",
       "invalid_answer": "Réponse de l'IA inutilisable.",
-      "inactive": "Application pas encore configurée."
+      "inactive": "Application pas encore configurée.",
+      "approval_refused": "Validation refusée : le workflow s'est arrêté, rien n'a été envoyé.",
+      "approval_expired": "Personne n'a validé à temps : le workflow s'est arrêté, rien n'a été envoyé.",
+      "budget_exceeded": "Budget de cette exécution atteint : arrêtée avant l'étape suivante.",
+      "max_steps": "Nombre maximum d'étapes atteint pour une exécution.",
+      "workflow_loop": "Boucle évitée : ce workflow a déjà été lancé plus haut dans la chaîne.",
+      "chain_depth": "Trop de workflows lancés les uns par les autres (3 niveaux au plus)."
     },
     "batchError": {
       "quota_exceeded": "Crédits épuisés.",
@@ -4019,7 +4091,6 @@
     "choose": "Choisir…",
     "modelDefault": "Modèle par défaut de l'entreprise",
     "variables": "Variables",
-    "continueOnError": "En cas d'erreur, continuer le workflow",
     "duplicate": "Dupliquer",
     "remove": "Supprimer",
     "needsSettings": "Réglages à compléter",
@@ -4104,6 +4175,56 @@
     "closePanel": "Fermer le panneau",
     "issuesTitle": "À corriger avant Play",
     "retry": "Réessayer",
-    "reload": "Recharger"
+    "reload": "Recharger",
+    "onError": {
+      "label": "Si cette étape échoue",
+      "stop": "Arrêter le workflow",
+      "continue": "Continuer avec l'étape suivante",
+      "branch": "Suivre la branche « Erreur »",
+      "retryHint": "Les lectures et l'IA sont réessayées deux fois si le service ne répond pas. Une action ne l'est jamais : rien n'est envoyé deux fois.",
+      "retryHintAction": "Une action n'est jamais réessayée : rien n'est envoyé deux fois."
+    },
+    "runSettings": {
+      "title": "Chaque exécution",
+      "budget": "Budget par exécution (crédits)",
+      "budgetHint": "Vide : seuls vos crédits limitent l'exécution. Atteint : elle s'arrête avant l'étape suivante.",
+      "maxSteps": "Étapes au plus",
+      "maxStepsHint": "400 au plus. Protège d'une boucle ou d'une liste plus longue que prévu.",
+      "approveSensitive": "Me demander de valider chaque action sensible avant qu'elle parte",
+      "approveSensitiveHint": "Envoyer un e-mail, publier un message, écrire dans une application ou dans la Conscience : le workflow attend votre accord, avec ce qui va partir.",
+      "open": "Limites et validation"
+    },
+    "approval": {
+      "title": "À valider",
+      "intro": "Ces workflows attendent votre accord avant de continuer.",
+      "waiting": "En attente de validation",
+      "waitingOther": "En attente de la validation de la personne dont le workflow utilise les droits.",
+      "waitingUntil": "En attente jusqu'à {time}",
+      "before": "Avant « {step} »",
+      "step": "Étape « {step} »",
+      "requested": "demandé {when}",
+      "expires": "expire {when}",
+      "whatHappens": "Ce qui va se passer",
+      "noAction": "Aucune action ne suit cette validation : le workflow continue simplement.",
+      "later": "rempli plus tard",
+      "sensitive": "{count, plural, =1 {Hide a flouté 1 passage sensible : cliquez pour le voir.} other {Hide a flouté # passages sensibles : cliquez pour les voir.}}",
+      "reveal": "Afficher ce passage ({category})",
+      "approve": "Valider",
+      "refuse": "Refuser",
+      "review": "Examiner",
+      "approved": "Validé : le workflow reprend.",
+      "refused": "Refusé : le workflow s'arrête, rien n'est envoyé.",
+      "expiredNow": "Trop tard : la demande a expiré, le workflow s'est arrêté.",
+      "alreadyDecided": "Cette demande a déjà reçu une réponse.",
+      "notice": "Vous êtes prévenu ici et dans l'éditeur du workflow ; pas encore par e-mail.",
+      "simulated": "En test, personne n'est sollicité : voici ce qui serait demandé.",
+      "count": "{count, plural, =1 {1 à valider} other {# à valider}}"
+    },
+    "confirmApproval": "Me demander de valider chaque action sensible avant qu'elle parte",
+    "confirmApprovalOn": "Chaque action sensible attendra votre validation (Workflows → À valider).",
+    "credits": "{credits, plural, =0 {0 crédit} one {# crédit} other {# crédits}}",
+    "branchesRan": "{list} en même temps",
+    "branchesArrived": "Arrivées : {list}",
+    "branchesFirst": "Première arrivée : {first} (les autres se sont arrêtées)"
   }
 }

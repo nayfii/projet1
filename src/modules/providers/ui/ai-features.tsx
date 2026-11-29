@@ -3,20 +3,23 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { BrainIcon, GlobeIcon, ImageIcon, MicIcon } from "lucide-react";
+import { BrainIcon, GlobeIcon, ImageIcon, MicIcon, RouteIcon } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { saveAiFeaturesAction } from "../server/actions";
 import { useActionTransition } from "@/lib/action-client";
 
-/** Company switches: client memory fed automatically, voice dictation, web search, images. Each saves at once. */
-export function AiFeatures({ initial }: { initial: { autoClientMemory: boolean; dictation: boolean; webSearch: boolean; images: boolean } }) {
+/**
+ * Company switches: client memory fed automatically, voice dictation, web search, images, and whether a model
+ * someone chose may be replaced by another allowed one while its provider is down (Auto always may). Each saves at once.
+ */
+export function AiFeatures({ initial }: { initial: { autoClientMemory: boolean; dictation: boolean; webSearch: boolean; images: boolean; fallback: boolean } }) {
   const t = useTranslations("aiFeatures");
   const tErrors = useTranslations("errors");
   const [state, setState] = useState(initial);
   const [pending, startTransition] = useActionTransition();
 
-  const save = (key: "autoClientMemory" | "dictation" | "webSearch" | "images", value: boolean) => {
+  const save = (key: "autoClientMemory" | "dictation" | "webSearch" | "images" | "fallback", value: boolean) => {
     const previous = state;
     setState((s) => ({ ...s, [key]: value }));
     startTransition(async () => {
@@ -34,6 +37,7 @@ export function AiFeatures({ initial }: { initial: { autoClientMemory: boolean; 
     { key: "dictation" as const, icon: MicIcon, title: t("dictationTitle"), body: t("dictationBody") },
     { key: "webSearch" as const, icon: GlobeIcon, title: t("webSearchTitle"), body: t("webSearchBody") },
     { key: "images" as const, icon: ImageIcon, title: t("imagesTitle"), body: t("imagesBody") },
+    { key: "fallback" as const, icon: RouteIcon, title: t("fallbackTitle"), body: t("fallbackBody") },
   ];
 
   return (

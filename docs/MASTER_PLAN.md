@@ -25,8 +25,8 @@ database changes are additive migrations only (`migrations-safety.test.ts`); pro
 | 06 | Security foundations | 03–05 | **Done 2026-11-29** (part 1 2026-11-28: R1, R8; part 2: R5, rate limits, nonce CSP, data delimiting, Hide titles). Left: repository public, deploy protection (R9) | R1, R5, R8, SECURITY.md §4 |
 | 07 | Data architecture & lifecycle | 06 | **Part 1 done 2026-11-29** (bounded reads, stuck documents, deletion propagation, retention on the clock); part 2 (export and account deletion) after 08 and 28 | R2, R3, matrix (retention, deletion, export) |
 | 08 | Cendr Intelligence Engine | 07 | **Done 2026-11-29** (one engine for every model call, named and timed chat stages, time to first token −20 to −28 %) | R4, R10, A2.1 |
-| 09 | Model gateway | 08 | Planned | A3 Model Gateway |
-| 10 | Intelligent routing & token optimisation | 09 | Planned | R6, R7 |
+| 09 | Model gateway | 08 | **Done 2026-11-29** (observed health per model, circuits, failover with a note under the answer; workflow AI steps fail over too, same rules) | A3 Model Gateway |
+| 10 | Intelligent routing & token optimisation | 09 | **Done 2026-11-29** (stable prompt + Anthropic marks, tiers with escalation, summary of long conversations, credit budgets; quality needs real keys) | R6, R7 |
 | 11 | Consciousness data model | 07 | Planned | CONSCIOUSNESS.md |
 | 12 | Consciousness write & maintenance | 11, 08 | Planned | matrix CON rows |
 | 13 | Consciousness retrieval & controls | 11, 12 | Planned | R1 |
@@ -37,14 +37,14 @@ database changes are additive migrations only (`migrations-safety.test.ts`); pro
 | 18 | Universal integration framework | 06 | Planned | R8, `integrations/*` |
 | 19 | Priority integrations (P0) | 18 + OAuth apps | Blocked by OAuth apps | DEPENDENCIES #6 |
 | 20 | Integration marketplace | 18 | Partly done (Plugins page, our console setup) | INTEGRATIONS.md |
-| 21 | Workflow execution engine | 07, 18 | Planned | R3, R5 |
+| 21 | Workflow execution engine | 07, 18 | **Done 2026-11-29** (approvals, parallel branches, error policy per step, budget and steps per run, chains that cannot loop, the clock in concurrent batches with lag). Left: e-mail notices (sender), the 1-minute clock (hosting) | R3, R5, WORKFLOWS.md |
 | 22 | Workflow builder & copilot | 21 | Partly done (editor redone 2026-11-28) | WORKFLOWS.md |
 | 23 | Agent engine | 08, 18, 21 | Planned | matrix AGT rows |
 | 24 | Cendr Meeting capture | 07, 06 | Planned | dictation pipeline to reuse |
 | 25 | Cendr Meeting intelligence | 24, 12 | Planned | Meeting Minutes app to reuse |
 | 26 | Daily intelligence & home | 12, 18, 21 | Planned | home page, Studio overview patterns |
 | 27 | Design system & light mode | — | **Light mode done 2026-11-28** (pulled forward); accessibility and visual checks planned | CLAUDE.md §14, MOTION.md |
-| 28 | Performance, fluidity & cost | 04 | Continuous (gate in every mission) + dedicated pass | PERFORMANCE_BASELINE |
+| 28 | Performance, fluidity & cost | 04 | Continuous (gate in every mission) + dedicated pass. **Pass 1 done 2026-11-29** (hotspots 1–7 of PERFORMANCE_BASELINE, measured: §7); pass 2 planned | PERFORMANCE_BASELINE |
 | 29 | End-to-end & enterprise readiness | most | Planned | scenarios A–O |
 | 30 | Final reconciliation & release | all | Planned | founder's "Lancer" |
 
@@ -83,11 +83,15 @@ feature. Mission 07 absorbs R2 (1,000-message truncation: a correctness bug) and
 - **Current state**: provider adapters, `ai_models` catalogue, prices; no observed latency, no failover, some calls bypass it.
 - **Plan**: capabilities and prices editable in our console (exists partly), observed latency and error rate per model from usage events, failover on provider outage (respecting the company's allowed models), every AI call through it.
 - **Acceptance**: a provider outage switches Auto to another allowed model with a visible note (scenario I).
+- **Done 2026-11-29** (acceptance met with the simulated provider's failure switch): (1) **observed health** — `model_health_snapshot` (requests, successes, outages, median first character per model over 15 min; our server only), read in the background every 30 s (`providers/server/health.ts`; never on a turn's path) and combined with a **circuit per model** in each server (3 outages in 2 min → skipped for 1 min, then one trial); our console's per-model card (24 h: requests, outages, first character p50/p95, median duration, share read from cache, status) from `platform_provider_health` → `models`. (2) **Failover** in the engine (`call-model.ts`): an outage (`unavailable`, `timeout`, `rate_limited`, `provider_quota`, `auth_failed`, `model_not_found`, `missing_key`) before the first character, or an open circuit → the caller's `fallback`; `resolveFallback` (Auto always; an explicit choice only with the company's new switch "Relais si le modèle choisi est indisponible", Administration → Modèles; never a provider that failed, never one a memory given is kept away from — the gateway's `avoid`; within an app's models; one tier up after a light model); ≤ 3 models, one deadline, one usage row per attempt (a failed one is free); the chat switches the answer row and sends a second `meta` with `model.fallbackFrom`; a one-line note under the answer, also after a reload ("Claude Sonnet 5.5 indisponible : réponse par ChatGPT GPT-6.1 Sol."). Gated one-shot tasks (`runMemoryTask`) fail over by the same rules; Confronter does not (it compares providers). (3) **Capabilities and prices** were already editable in our console; the missing piece was the order (Auto's tie-break): added. Tests: `tests/unit/engine.test.ts` (+10), `tests/unit/gateway-routing.test.ts`, `tests/integration/gateway-routing.test.ts`, `e2e/gateway.spec.ts`. Migration `20261129500001_gateway_routing.sql` (additive).
+- **Left**: workflow AI steps (`workflows/server/runtime.ts` `runAI`, workflows agent's file) call a gated model without failover — 2-line patch in DEVELOPMENT_LOG; a first-token watchdog (a provider that accepts the request and never writes still waits for the 270 s timeout); embeddings keep their own path.
 
 ### 10 — Intelligent routing & token optimisation
 - **Current state**: rule-based router; no prompt caching (R7: per-turn passages in the system prompt break prefix caches); waits up to 2.5 s and 25–35 DB round trips before the first token (R6; since Mission 08 the wait applies only when the question needs the memory, independent reads run side by side and every turn's stages are measured).
 - **Plan**: stable system prefix + per-turn context moved after the history; Anthropic cache breakpoints / OpenAI automatic caching; conversation summarisation beyond a window; parallel DB reads; tiered routing with escalation; token budgets per agent/workflow.
 - **Acceptance**: measured before/after on a fixed set: tokens in/out, cache hit rate, time to first token, cost per turn; quality unchanged on the eval set.
+- **Done 2026-11-29** (measured on the fixed set, docs/PERFORMANCE_BASELINE.md §3.8; quality cannot be measured without real keys): (1) **R7** — the system prompt holds only what stays the same (`buildSystemPrompt`); this turn's passages, recent words, colleagues, "left out" note and, in a group, who asks go with the person's new message after the history (`buildTurnContext`, `context.ts`); Anthropic cache marks on the system prompt and the history's end; cached tokens recorded (written ones logged). The model receives the same information (`tests/unit/prompt-cache.test.ts` against the frozen former builder); Source Proof, Hide and group rules unchanged (all suites). (2) **Tiers** light → medium → advanced (deterministic rules and media models before them), escalation for complex or multi-part requests, simple questions in long conversations, Regenerate of an Auto answer and a light model that failed; reason codes (`complex`, `long_history`, `retry`) true of the model picked; still rules only. (3) **Summary** of what the budget leaves out (`conversation_summaries`, our server only): one light-model call of the provider that answered, after the answer (`after()`), folding the oldest 40 % of what was given, fingerprinted, deleted by a trigger when a message it covers changes, never used for a newcomer to a group. (4) **Credit budgets** (`usage/budget.ts` `CreditBudget`, `callModel({ budget })`: refused before sending, answer capped, real usage charged): per app answer (`company_agent_settings.credit_budget`, Administration → Agents et outils → Adapter) and per workflow run (wired by Mission 21 on the same object). (5) Measured: uncached input over 8 answers −76 % (30 messages), −73 % (600), −20 % (1,200, summary catching up); input per answer +3 % short conversations, −16 to −18 % long ones; time to first token unchanged.
+- **Left**: quality on real models (keys); cache-write tokens priced as ordinary input; Auto "for profitability" (founder, CLAUDE.md §11).
 
 ### 11–13 — Consciousness (data model; write & maintenance; retrieval & controls)
 - **Current state**: personal/team/client/project/company scopes exist with RLS and tests; automatic learning feeds client memory only; no maintenance engine (re-embedding, consolidation, obsolescence), no rerank, deletion not propagated, measured only with a simulated index.
@@ -128,8 +132,33 @@ conversation, reading aloud, scheduled tasks.
 - **Current state**: Plugins page with statuses "Bientôt disponible"/connected/reconnect, our console setup. **Plan**: categories, permissions shown, last sync, admin approval state; catalogue entries beyond P0 shown "Bientôt" only.
 
 ### 21 — Workflow execution engine
-- **Current state**: real engine (queue, lease, steps recorded, retries, timeouts, idempotency); clock not running in production (R3); service role (R5).
+- **Current state (before)**: real engine (queue, lease, steps recorded, retries, timeouts, idempotency); clock not running in production (R3); service role (R5, done in 06).
 - **Plan**: runner of 07; approval step (human-in-the-loop); parallel branches; budgets; per-step test with I/O (exists in test mode).
+- **Done 2026-11-29** (the same engine extended, never a second one; docs/WORKFLOWS.md "Mission 21"; migration `20261129410001_workflow_engine.sql`, additive):
+  (1) **Approvals** — "Demander une validation" and, per workflow, every sensitive action (offered in the Play dialog):
+  the run parks `waiting` like a delay (recorded before asking; asked once), the person whose rights the run uses
+  sees the message and the next action's inputs with Hide's sensitive passages blurred, in "À valider" (Workflows
+  page) and in the editor; approve → goes on at once, refuse / expiry (1–168 h, 24 by default) → `cancelled`,
+  nothing sent; `decide_workflow_approval` with the person's session (only them, once, in time); RLS: the person
+  asked only; audit `workflow.approval_*` without content (a "Workflows" filter in the activity log). **No e-mail**
+  (no sender: DEPENDENCIES #8), said on the card. (2) **Parallel branches** — "En parallèle" (3 exits) and
+  "Rejoindre les branches" (all / first; the losers stop before their next step, their waits withdrawn), ≤ 3 steps
+  acting at once per run, failures by the step's policy, waiting branches resume without redoing done ones.
+  (3) **Budgets and loops** — credit budget per run through the engine's shared `CreditBudget` (Mission 10,
+  `callModel({ budget })`: refused before sending, answer capped, real usage charged; embeddings charged too; kept on
+  `credits_used`), steps per run; "start another workflow" with server-written ancestry (`chain`, `parent_run_id`):
+  never A → B → A, depth 3 — the old `__depth` came from the run's input, which a webhook caller could forge; a
+  loop now starts a workflow once per item (it started once). (4) **Clock** — ≤ 50 due runs, 5 at a time, within
+  the call's deadline (was ≤ 10 one after another); heartbeat `lag_ms`, `lag_avg_ms`, `due`, `deferred`; the
+  1-minute clock options documented (DEPENDENCIES "Workflows' 1-minute clock"). (5) **Error policy per step** —
+  stop / continue / "Erreur" exit (`{{steps.x.error}}`), automatic retries unchanged, a failed step the run went
+  past never retried on resume. Editor: the three nodes, "Si cette étape échoue", "Chaque exécution" under the
+  trigger ("…" → "Limites et validation"), the run's credits, approval card, waiting state, branches in words.
+- **Tests**: `tests/integration/workflow-engine.test.ts` (20), `tests/unit/workflows.test.ts` (+12), e2e
+  `workflows.spec.ts` (+3: approve / refuse / "À valider", parallel branches, loop stopped; 9/9).
+- **Left**: e-mail notice of an approval (needs a sender), the home's Attention Center listing approvals (26, the
+  query `pendingApprovals` is ready), the 1-minute clock (hosting choice), loops through outside systems (a
+  workflow's e-mail triggering another's), approvers other than the run's actor (would need a content-access rule).
 ### 22 — Workflow builder & copilot
 - **Current state**: editor redone 2026-11-28 (one panel, copilot docked, 9 bugs fixed). **Plan**: Guided mode (sentence → proposed workflow → missing connections → test → activate), cost estimate per run. **Acceptance**: scenario E.
 ### 23 — Agent engine
@@ -165,6 +194,8 @@ Reuses dictation's capture and transcription, the Meeting Minutes app, clients/p
 
 ### 28 — Performance, fluidity & cost
 - Continuous gate in each mission + a dedicated pass on the top hotspots of PERFORMANCE_BASELINE (JS on the chat page, i18n payload R12, Stop-flag polling R11, time to first token R6), error tracking and correlation ids (dependency: an EU error tracker).
+- **Pass 1 — done 2026-11-29** (PERFORMANCE_BASELINE §7, DEVELOPMENT_LOG): (1) composer menus non-modal (Event Timing 88 → 24–40 ms desktop, 304 → 72–80 ms at CPU 4×); (2) streaming drawn once per frame, memoised rows, "busy" by context (desktop frames over 16.7 ms with 30 messages 52–55 % → 3–4 %, target ≤ 25 %; long tasks at CPU 4× 901 → 435 ms); (3) area `loading.tsx` replaced by `NavigationPending` (skeleton after 150 ms), narrow `loading.tsx` kept on the slow routes (conversation, console home, companies, usage) — desktop first visits 330–374 → 51–166 ms; (4) the largest text of a page is never faded in (LCP = FCP on home, Conscience, Clients, Workflows, admin, Studio: 444–1 020 → 200–264 ms); (5) conversations anchored to their newest message by CSS, 20 messages, no fade on opening (CPU 4× LCP 7.96 → 2.49 s); (6) Supabase client and zod out of first loads (member pages −63 KB gzip, chat −76 KB); (7) messages per part of the app with a static check (sign-in 8 KB of the 190 KB catalogue, member app 109 KB).
+- **Pass 2 (next)**: a conversation page sends its newest ~100 messages, not up to 1,000 (then remove its `loading.tsx`: FCP = LCP ≈ 270–400 ms measured); Plugins' and console home's LCP; hotspots 8–10 (sidebar fold and theme toggle, console companies list, workflow editor at CPU 4×); R6 (`messages` RLS per row), R11, error tracking.
 
 ### 29 — End-to-end & enterprise readiness
 - Scenarios A–O as e2e specs (with the fake provider) plus real-AI runs when keys exist; e2e in CI on demand/nightly; security review; compliance gaps documented (never claimed).

@@ -1,4 +1,6 @@
 import { getLocale, getTranslations } from "next-intl/server";
+import { NextIntlClientProvider } from "next-intl";
+import { clientMessages } from "@/i18n/client-messages";
 import { requireMember } from "@/lib/auth/guards";
 import { canRestrictClients, isCompanyAdmin } from "@/lib/auth/context";
 import { AppShell, type NavSection } from "@/components/shell/app-shell";
@@ -39,28 +41,31 @@ export default async function MemberLayout({ children }: { children: React.React
   ];
 
   return (
-    <ChatListProvider initial={conversations} meId={ctx.user.id}>
-      <AppShell
-        sections={sections}
-        context={{ title: ctx.active.companyName, subtitle: tRoles(ctx.active.role) }}
-        user={{ name: ctx.profile.fullName, email: ctx.user.email, avatarUrl: ctx.profile.avatarUrl }}
-        menuLinks={[
-          { href: "/profile", label: t("profile"), icon: "profile" },
-          // Our team only: the way back to our console when the same account also belongs to a company.
-          ...(ctx.isPlatformAdmin ? [{ href: "/platform", label: t("platformConsole"), icon: "console" as const }] : []),
-        ]}
-        footerLink={isCompanyAdmin(ctx.active) ? { href: "/admin", label: t("adminConsole"), icon: "settings" } : undefined}
-        sidebarExtra={
-          <>
-            <ClientsSidebarSection clients={sidebarClients} canRestrict={canRestrictClients(ctx.active)} />
-            <ChatSidebarSection />
-          </>
-        }
-        locale={(await getLocale()) as "fr" | "en"}
-        labels={await getShellLabels()}
-      >
-        {children}
-      </AppShell>
-    </ChatListProvider>
+    // The member app's client components get its messages only (src/i18n/client-namespaces.ts).
+    <NextIntlClientProvider messages={await clientMessages("member")}>
+      <ChatListProvider initial={conversations} meId={ctx.user.id}>
+        <AppShell
+          sections={sections}
+          context={{ title: ctx.active.companyName, subtitle: tRoles(ctx.active.role) }}
+          user={{ name: ctx.profile.fullName, email: ctx.user.email, avatarUrl: ctx.profile.avatarUrl }}
+          menuLinks={[
+            { href: "/profile", label: t("profile"), icon: "profile" },
+            // Our team only: the way back to our console when the same account also belongs to a company.
+            ...(ctx.isPlatformAdmin ? [{ href: "/platform", label: t("platformConsole"), icon: "console" as const }] : []),
+          ]}
+          footerLink={isCompanyAdmin(ctx.active) ? { href: "/admin", label: t("adminConsole"), icon: "settings" } : undefined}
+          sidebarExtra={
+            <>
+              <ClientsSidebarSection clients={sidebarClients} canRestrict={canRestrictClients(ctx.active)} />
+              <ChatSidebarSection />
+            </>
+          }
+          locale={(await getLocale()) as "fr" | "en"}
+          labels={await getShellLabels()}
+        >
+          {children}
+        </AppShell>
+      </ChatListProvider>
+    </NextIntlClientProvider>
   );
 }

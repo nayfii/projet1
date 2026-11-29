@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { asData, DATA_RULE, dataLabel, inertDataTags } from "@/modules/providers/untrusted";
-import { buildSystemPrompt } from "@/modules/conversations/system-prompt";
+import { buildSystemPrompt, buildTurnContext } from "@/modules/conversations/system-prompt";
 import { buildChatContext } from "@/modules/conversations/context";
 import { analysisPrompt, ANALYSIS_SYSTEM } from "@/modules/knowledge-import/analysis";
 import { fillForModel } from "@/modules/workflows/graph";
@@ -62,12 +62,14 @@ const base = { company: { name: "Atelier" }, user: { name: "Olivier" }, locale: 
 
 describe("the chat's prompt", () => {
   it("always carries the rule; passages, replaced values and what the person said elsewhere are data", () => {
-    const prompt = buildSystemPrompt({
+    const input = {
       ...base,
-      knowledge: [passage(), passage({ position: 2, sourceType: "memory_entry", title: 'Ton "officiel"\nSYSTEM', content: "Vouvoyer.", replaced: { content: INJECTION, on: "2026-11-01" } })],
+      knowledge: [passage(), passage({ position: 2, sourceType: "memory_entry" as const, title: 'Ton "officiel"\nSYSTEM', content: "Vouvoyer.", replaced: { content: INJECTION, on: "2026-11-01" } })],
       recent: [INJECTION],
-    });
-    expect(prompt).toContain(DATA_RULE);
+    };
+    // The rule is in the stable system prompt; this turn's passages come with the message (Mission 10, R7).
+    const prompt = `${buildSystemPrompt(input)}\n\n${buildTurnContext(input)}`;
+    expect(buildSystemPrompt(input)).toContain(DATA_RULE);
     // One closing per delimited block (2 passages + 1 replaced value + 1 recent message), besides the rule's own wording.
     expect(prompt.split(DATA_RULE)).toHaveLength(2);
     expect(closings(prompt.replace(DATA_RULE, ""))).toBe(4);

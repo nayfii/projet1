@@ -4,6 +4,7 @@ import { GeistMono } from "geist/font/mono";
 import "@fontsource-variable/inter/opsz.css";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getTranslations } from "next-intl/server";
+import { clientMessages } from "@/i18n/client-messages";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { MotionProvider } from "@/components/motion/motion-provider";
 import { Toaster } from "@/components/ui/toaster";
@@ -102,7 +103,9 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full font-sans">
         <BrowserConfig />
         <AmbientBackground />
-        <NextIntlClientProvider>
+        {/* Only what the client components need, per part of the app: each part's layout gives its own
+            (src/i18n/client-namespaces.ts); here, the root's (notifications, the error page). */}
+        <NextIntlClientProvider messages={await clientMessages("root")}>
           <AppearanceProvider initial={initial}>
             <TooltipProvider>
               <MotionProvider>{children}</MotionProvider>

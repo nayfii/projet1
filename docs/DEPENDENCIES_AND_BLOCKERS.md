@@ -1,6 +1,6 @@
 # External dependencies and blockers
 
-Last verified 2026-11-28. The one register of what Cendr needs from outside (services, accounts, keys,
+Last verified 2026-11-28 (workflow rows 2026-11-29, Mission 21). The one register of what Cendr needs from outside (services, accounts, keys,
 decisions), what it unlocks and what the founder has to do. Secrets go only in Vercel, GitHub secrets, Supabase
 settings or our console's Plugins page — never in the chat or the repository. Settings are documented in
 `.env.example` (checked by `tests/unit/env-example.test.ts`).
@@ -16,7 +16,7 @@ settings or our console's Plugins page — never in the chat or the repository. 
 | 5 | **Settings in Vercel** | workflows' clock (`CRON_SECRET` + GitHub variable `APP_URL`), plugins (`INTEGRATIONS_ENCRYPTION_KEY`, our console generates it), exact site address | missing | paste them in Vercel → Settings → Environment variables | `CRON_SECRET`, `NEXT_PUBLIC_APP_URL`, `INTEGRATIONS_ENCRYPTION_KEY` |
 | 6 | **OAuth apps** for Google, Microsoft, Slack, Notion, Canva | Plugins for real (chat, workflows, imports) | none registered | follow our console → Plugins, provider by provider; Google and Canva review apps before public use | entered in our console (or the env fallbacks) |
 | 7 | **Supabase Pro (backups)** | daily backups and point-in-time restore | free plan: no backups | upgrade the project (paid) | — |
-| 8 | **E-mail sending (SMTP)** | invitations, support-access requests, alerts to customers | not configured | choose a sender (e.g. Resend, Postmark, Brevo) and give its SMTP settings | `SMTP_*` |
+| 8 | **E-mail sending (SMTP)** | invitations, support-access requests, alerts to customers; **workflow approval notices** (Mission 21: today in the app only — "À valider" — because our server sends no e-mail of its own; Supabase's SMTP only sends sign-in mails, so a transactional sender must also be wired into our server) | not configured | choose a sender (e.g. Resend, Postmark, Brevo) and give its SMTP settings | `SMTP_*` |
 | 9 | **Render worker hosting (EU)** | Motion Design and Video Editor for customers (shown "Bientôt" until then) | runs locally only | choose an EU container host (paid) | worker env (`SUPABASE_URL`, `SUPABASE_SECRET_KEY`) |
 | 10 | **Repository private** | protects the code (no secret found in history) | public | GitHub → Settings → Change visibility | — |
 | 11 | **Launch V1.1** (and refresh `main`) | production gets everything built since 2026-11-13 | production serves pre-V1.1 code | press "Lancer" in our console once 1–5 are done | `GITHUB_RELEASE_TOKEN` (exists?) |
@@ -30,6 +30,7 @@ settings or our console's Plugins page — never in the chat or the repository. 
 | 19 Integrations at scale | a managed integration layer for P1–P3 apps | keep our framework for P0; evaluate Nango / Composio / Pipedream / MCP servers for the long tail (cost, EU data, security) |
 | 24 Meetings online | joining Meet / Teams / Zoom calls | official APIs (transcripts after the call) first; a meeting-bot service (e.g. Recall.ai) only if needed, with consent rules |
 | 25 Speaker separation | diarization | a transcription model with diarization or a specialised service (EU processing to check) |
+| 21/30 Workflows' 1-minute clock | schedules, e-mail triggers, the end of a delay and an approval's expiry handled within a minute (manual runs, tests, webhooks and approval answers already start at once) | today: GitHub Actions every 5 min at best (often later; runs from the default branch only) + Vercel's daily safety net. Options, no code change needed beyond a schedule: (a) **Vercel Pro** cron `* * * * *` on `/api/cron/workflows` (paid plan; the route already handles a call in ≤ 250 s, 5 runs at a time); (b) **Supabase `pg_cron` + `pg_net`** calling the route every minute with `Authorization: Bearer <CRON_SECRET>` (the secret kept in Supabase Vault; available on the current plan; a migration to add once the production address is fixed); (c) an external uptime/cron service (another processor of a secret). The heartbeat's `lag_ms` (our console → Opérations data) shows how late the clock is today |
 | 28/61 Error tracking | front and back errors with correlation | Sentry (EU region) or equivalent — paid beyond the free tier |
 
 ## Rules

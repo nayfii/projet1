@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import type { Json } from "@/lib/supabase/database.types";
 import type { CatalogModel } from "@/modules/providers/catalog";
 import type { SourceProof } from "@/modules/memory/types";
+import type { ConversationSummary } from "../summary";
 
 /**
  * AUDITED service-role module (docs/ARCHITECTURE.md §5). Only the server writes AI answers:
@@ -73,6 +74,64 @@ export async function finishAssistantMessage(
     .eq("id", id)
     .eq("author_type", "assistant");
   if (error) console.error("assistant message update failed", { code: error.code });
+}
+
+/**
+ * Failover (Mission 09): another model answers instead of the one the answer was created for (that one had an
+ * outage before writing anything). The answer then says which model really wrote it.
+ */
+export async function switchAssistantModel(id: string, input: { model: CatalogModel; routing: Json | null; contextMeta: Json | null }): Promise<void> {
+  const { error } = await createAdminClient()
+    .from("messages")
+    .update({
+      provider: input.model.provider,
+      model_id: input.model.id,
+      api_model_id: input.model.apiModelId,
+      model_label: input.model.label,
+      routing: input.routing,
+      context_meta: input.contextMeta,
+    })
+    .eq("id", id)
+    .eq("author_type", "assistant");
+  if (error) console.error("assistant message model switch failed", { code: error.code });
+}
+
+/**
+ * A conversation's summary (Mission 10, `conversations/summary.ts`): written and read by our server only, so a
+ * participant can neither forge one nor read one made for other participants. The caller has checked access
+ * to the conversation with the person's session.
+ */
+export async function readConversationSummary(conversationId: string): Promise<ConversationSummary | null> {
+  const { data } = await createAdminClient()
+    .from("conversation_summaries")
+    .select("from_seq, through_seq, message_count, content")
+    .eq("conversation_id", conversationId)
+    .maybeSingle();
+  return data ? { fromSeq: data.from_seq, throughSeq: data.through_seq, messageCount: data.message_count, content: data.content } : null;
+}
+
+/** What the messages a summary will cover look like now (ids, statuses, text hashes): taken before reading them. */
+export async function summaryFingerprint(conversationId: string, fromSeq: number, throughSeq: number): Promise<string | null> {
+  const { data, error } = await createAdminClient().rpc("conversation_summary_fingerprint", { p_conversation: conversationId, p_from: fromSeq, p_through: throughSeq });
+  return error ? null : (data ?? null);
+}
+
+/** Saved only if nothing it covers changed since `fingerprint` (the database checks). */
+export async function saveConversationSummary(
+  conversationId: string,
+  summary: ConversationSummary & { fingerprint: string; modelId: string },
+): Promise<boolean> {
+  const { data, error } = await createAdminClient().rpc("save_conversation_summary", {
+    p_conversation: conversationId,
+    p_from: summary.fromSeq,
+    p_through: summary.throughSeq,
+    p_count: summary.messageCount,
+    p_fingerprint: summary.fingerprint,
+    p_content: summary.content,
+    p_model: summary.modelId,
+  });
+  if (error) console.error("conversation summary save failed", { code: error.code });
+  return data === true;
 }
 
 /** "Regenerate": hides the previous answer from the timeline and from future AI context. */

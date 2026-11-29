@@ -4,7 +4,7 @@ import { keywordQuery } from "@/modules/memory/keywords";
 import { citedPositions, linkCitations } from "@/modules/memory/citations";
 import { parseModelJson } from "@/modules/memory/json";
 import { fakeEmbedding } from "@/modules/providers/fake-embedding";
-import { buildSystemPrompt, KNOWLEDGE_RULES } from "@/modules/conversations/system-prompt";
+import { buildSystemPrompt, buildTurnContext, KNOWLEDGE_RULES } from "@/modules/conversations/system-prompt";
 import { buildChatContext } from "@/modules/conversations/context";
 import { conversationScope, type MemorySpace } from "@/modules/memory/server/retrieval";
 import { extractDocument } from "@/modules/documents/server/extract";
@@ -118,7 +118,8 @@ describe("memory passages in the prompt", () => {
   const base = { company: { name: "Atelier" }, user: { name: "Olivier" }, locale: "fr" as const, today: "2026-10-20" };
 
   it("numbers passages with their origin, page and date, and asks to cite them", () => {
-    const prompt = buildSystemPrompt({ ...base, knowledge: [passage(1), passage(2, { sourceType: "memory_entry", spaceKind: "company", title: "Ton de voix", page: null })] });
+    // This turn's passages come with the person's message, after the history (Mission 10, R7).
+    const prompt = buildTurnContext({ ...base, knowledge: [passage(1), passage(2, { sourceType: "memory_entry", spaceKind: "company", title: "Ton de voix", page: null })] })!;
     expect(prompt).toContain(KNOWLEDGE_RULES);
     expect(prompt).toContain('[S1] Client memory "Client A" · document "Conditions.pdf", page 2 · 2026-10-12');
     expect(prompt).toContain('[S2] Company memory · memory entry "Ton de voix"');
@@ -127,14 +128,21 @@ describe("memory passages in the prompt", () => {
 
   it("adds no knowledge section when nothing was found", () => {
     expect(buildSystemPrompt(base)).not.toContain("Company knowledge");
+    expect(buildTurnContext(base)).toBeNull();
+    // The stable system prompt never carries passages, even when some were found.
+    expect(buildSystemPrompt({ ...base, knowledge: [passage(1)] })).not.toContain("[S1]");
   });
 
   it("is part of the single context: every model receives the same passages", () => {
-    const system = buildSystemPrompt({ ...base, knowledge: [passage(1)] });
-    const a = buildChatContext({ system, history: [{ role: "user", text: "Délai ?" }], budgetTokens: 10_000 });
-    const b = buildChatContext({ system, history: [{ role: "user", text: "Délai ?" }], budgetTokens: 10_000 });
+    const input = { ...base, knowledge: [passage(1)] };
+    const system = buildSystemPrompt(input);
+    const turn = () => buildTurnContext(input);
+    const a = buildChatContext({ system, history: [{ role: "user", text: "Délai ?" }], budgetTokens: 10_000, turn });
+    const b = buildChatContext({ system, history: [{ role: "user", text: "Délai ?" }], budgetTokens: 10_000, turn });
     expect(a).toEqual(b);
-    expect(a.system).toContain("[S1]");
+    // With the person's message, before their words.
+    expect(a.messages.at(-1)!.content).toEqual([{ type: "text", text: turn() }, { type: "text", text: "Délai ?" }]);
+    expect((a.messages.at(-1)!.content[0] as { text: string }).text).toContain("[S1]");
   });
 });
 

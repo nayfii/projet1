@@ -57,7 +57,7 @@ export default async function AdminUsagePage({ searchParams }: PageProps<"/admin
   const days = daysOf(from, to).map((day) => ({ day, credits: summary?.byDay.find((d) => d.day === day)?.credits ?? 0 }));
   const active = activePeople(summary?.byUser ?? [], members);
   const limit = quota?.status.companyLimit ?? 0;
-  const known = new Set(["chat", "agent", "confronter", "embedding", "memory", "handover", "router", "avatar", "client_summary", "dictation", "title", "image", "workflow"]);
+  const known = new Set(["chat", "agent", "confronter", "embedding", "memory", "handover", "router", "avatar", "client_summary", "dictation", "title", "image", "workflow", "summary"]);
   const empty = !summary || (summary.totals.requests === 0 && summary.video.renders === 0);
 
   return (

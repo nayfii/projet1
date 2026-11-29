@@ -1,15 +1,18 @@
 import "server-only";
 import { logEvent } from "@/lib/log";
 import type { StageTimings } from "@/lib/stage-clock";
+import type { CreditBudget } from "@/modules/usage/budget";
 import { computeCharge } from "@/modules/usage/credits";
 import type { QuotaState } from "@/modules/usage/quota";
 import { recordUsage, webSearchRate, type UsageEvent } from "@/modules/usage/server/record";
 import type { CatalogModel } from "../catalog";
 import { normalizeProviderError } from "../errors";
+import { isOutage } from "../health";
 import type { RouterInput, RoutingDecision } from "../router";
 import { estimateTokens } from "../tokens";
 import type { ChatMessage, ChatUsage, ProviderError, ProviderId } from "../types";
-import { defaultChoice, resolveModelAvoiding, type CompanyModels } from "./models";
+import { circuitOpen, recordCallOutcome } from "./health";
+import { defaultChoice, resolveFallback, resolveModelAvoiding, type CompanyModels, type FailedAttempt } from "./models";
 import { getProvider } from "./registry";
 
 /**
@@ -26,8 +29,14 @@ import { getProvider } from "./registry";
  *    own Stop, provider errors mapped to our codes, the usage row written exactly once (real counts, else
  *    the caller's estimate), and one log line of codes and numbers (never content).
  *
- * Hide stays with the caller: it decides what is masked, saved and restored; the engine only carries what
- * it is given. Media models (speech, images) go through `callMedia`: same registry door, timeout, errors
+ * Since Mission 09 (Model Gateway) a call **fails over**: when the model has an outage (provider down,
+ * overloaded, out of credit… `providers/health.ts` OUTAGE_CODES) before writing anything, or its circuit is open,
+ * the next model the caller's `fallback` allows is tried (Auto: routed again among the others; an explicit
+ * choice: only if the company allows it; never a provider a memory keeps away) — each attempt charged and
+ * logged on its own, the switch announced (`fallback` event) so the answer can say it. Since Mission 10 a call
+ * may carry a credit **budget** (`usage/budget.ts`): refused before sending when it cannot fit, its answer
+ * capped to what is left. Hide stays with the caller: it decides what is masked, saved and restored; the engine
+ * only carries what it is given. Media models (speech, images) go through `callMedia`: same registry door, timeout, errors
  * and log line; their usage keeps its own rates (per minute, per image).
  */
 
@@ -43,10 +52,19 @@ export const CALL_TIMEOUT_MS = {
 
 // ─── 1. The gate: rules and credits, before anything is sent ─────────────────
 
-export type GateRefusal = "model_not_allowed" | "auto_disabled" | "no_model_available" | "missing_key" | "provider_restricted" | "quota_blocked" | "quota_unavailable";
+export type GateRefusal =
+  | "model_not_allowed"
+  | "auto_disabled"
+  | "no_model_available"
+  | "missing_key"
+  | "provider_restricted"
+  | "quota_blocked"
+  | "quota_unavailable"
+  /** The call's credit budget cannot pay for its input and a minimal answer (`usage/budget.ts`). */
+  | "budget_exceeded";
 
 export type ModelGate =
-  | { ok: true; model: CatalogModel; routing: RoutingDecision | null; quota: QuotaState }
+  | { ok: true; model: CatalogModel; routing: RoutingDecision | null; quota: QuotaState; /** The rules read (for a failover). */ models: CompanyModels }
   | { ok: false; error: GateRefusal; /** Which limit stopped it (quota_blocked). */ scope?: "company" | "user"; model?: CatalogModel };
 
 export type GateInput = {
@@ -88,7 +106,13 @@ export async function gateModelCall(input: GateInput): Promise<ModelGate> {
   const refusal = input.first === "model" ? (modelRefusal ?? quotaRefusal) : (quotaRefusal ?? modelRefusal);
   if (refusal) return refusal;
   if (!resolution.ok || !quota) throw new Error("unreachable");
-  return { ok: true, model: resolution.model, routing: resolution.routing, quota };
+  return { ok: true, model: resolution.model, routing: resolution.routing, quota, models };
+}
+
+/** The failover a gated call allows: the same rules, the same memory policy (Auto, or the company's choice). */
+export function gateFallback(input: GateInput, models: CompanyModels): ModelFallback {
+  const choice = input.choice ?? defaultChoice(models);
+  return { next: (failed) => resolveFallback(choice, models, input.route, failed, input.blockedProviders) };
 }
 
 // ─── 2. The call ──────────────────────────────────────────────────────────────
@@ -101,8 +125,19 @@ export type ModelCallCharge = {
   messageId?: string | null;
 };
 
+/** Who may answer when a model has an outage before writing anything (Mission 09). */
+export type ModelFallback = {
+  /** The next model after these failed attempts (in order), or null: the call ends with the last error. */
+  next: (failed: FailedAttempt[]) => { model: CatalogModel; routing: RoutingDecision | null } | null;
+};
+
+/** At most this many models are tried for one call (the first one and two others). */
+export const MAX_ATTEMPTS = 3;
+
 type CallBase = {
   system: string;
+  /** The system prompt is the same at every turn: marked for providers that cache at marks (R7). */
+  cacheSystem?: boolean;
   messages: ChatMessage[];
   maxOutputTokens: number;
   /** The provider's own web search tool (each search is charged at our team's rate). */
@@ -122,6 +157,10 @@ type CallBase = {
   startedAt?: number;
   /** Stage timings stored with the usage row (the chat turn's, docs/OBSERVABILITY.md); read at record time. */
   stages?: () => StageTimings;
+  /** Another model may answer when this one has an outage before writing anything. A gated call has its own (`null`: none). */
+  fallback?: ModelFallback | null;
+  /** A credit budget this call must fit in (refused before sending otherwise); charged with the real usage. */
+  budget?: CreditBudget | null;
 };
 
 /** An already gated model (the chat, Confronter, a workflow step that masked between gate and call). */
@@ -131,7 +170,12 @@ type WithGate = CallBase & { gate: GateInput; model?: never; autoRouted?: never 
 
 export type ModelCallSpec = WithModel | WithGate;
 
-export type ModelCallEvent = { type: "text"; delta: string } | { type: "web_search" } | { type: "web_source"; url: string; title: string | null };
+export type ModelCallEvent =
+  | { type: "text"; delta: string }
+  | { type: "web_search" }
+  | { type: "web_source"; url: string; title: string | null }
+  /** `from` had an outage before writing anything: `to` answers instead (its routing when Auto chose it). */
+  | { type: "fallback"; from: CatalogModel; to: CatalogModel; code: string; routing: RoutingDecision | null };
 
 export type ModelCallResult = {
   status: "ok" | "error" | "aborted" | "refused";
@@ -157,6 +201,14 @@ export type ModelCallResult = {
   firstTokenMs: number | null;
   /** From the start of the call to the end of the provider's stream. */
   ms: number;
+  /** The provider's finish reason ("stop", "length"…), null when it sent none. */
+  finishReason: string | null;
+  /** The model that should have answered, when another one did (failover), and why. */
+  fallbackFrom: { model: CatalogModel; code: string } | null;
+  /** Models tried (1 without failover). */
+  attempts: number;
+  /** The answer's length was capped by the budget (an answer stopped at "length" ran out of it). */
+  budgetCapped: boolean;
 };
 
 const ZERO: ChatUsage = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 };
@@ -185,15 +237,81 @@ async function* run(spec: ModelCallSpec): AsyncGenerator<ModelCallEvent, ModelCa
   let model: CatalogModel;
   let routing: RoutingDecision | null = null;
   let autoRouted: boolean;
+  let fallback = spec.fallback ?? null;
   if (spec.gate) {
     const gate = await gateModelCall(spec.gate);
     if (!gate.ok) return refused(gate);
     model = gate.model;
     routing = gate.routing;
     autoRouted = Boolean(gate.routing);
+    // A gated call fails over by the same rules, unless its caller said `fallback: null`.
+    if (spec.fallback === undefined) fallback = gateFallback(spec.gate, gate.models);
   } else {
     model = spec.model;
     autoRouted = Boolean(spec.autoRouted);
+  }
+
+  // One deadline for every attempt: a failover never extends the caller's time.
+  const deadline = performance.now() + Math.max(1, spec.timeoutMs);
+  const failed: FailedAttempt[] = [];
+  let fallbackFrom: ModelCallResult["fallbackFrom"] = null;
+  // A model whose circuit is open (it failed several times just now) is skipped when another may answer.
+  if (fallback && circuitOpen(model.id)) {
+    const next = fallback.next([{ model, code: "unavailable" }]);
+    if (next) {
+      failed.push({ model, code: "unavailable" });
+      fallbackFrom = { model, code: "unavailable" };
+      yield { type: "fallback", from: model, to: next.model, code: "unavailable", routing: next.routing };
+      model = next.model;
+      routing = next.routing;
+      autoRouted = Boolean(next.routing);
+    }
+  }
+
+  for (;;) {
+    const outcome = yield* attempt(spec, { model, routing, autoRouted, startedAt, deadline });
+    const code = outcome.error ? (outcome.timedOut ? "timeout" : outcome.error.code) : null;
+    if (outcome.status === "ok") recordCallOutcome(model.id, { ok: true });
+    else if (outcome.status === "error") recordCallOutcome(model.id, { ok: false, code });
+    const canSwitch =
+      outcome.status === "error" &&
+      outcome.text === "" &&
+      !outcome.timedOut &&
+      isOutage(code) &&
+      !spec.signal?.aborted &&
+      failed.length + 1 < MAX_ATTEMPTS &&
+      performance.now() < deadline;
+    const next = canSwitch && fallback ? fallback.next([...failed, { model, code: code! }]) : null;
+    if (!next) {
+      return { ...outcome, fallbackFrom: fallbackFrom ?? null, attempts: failed.length + 1 };
+    }
+    failed.push({ model, code: code! });
+    fallbackFrom ??= { model, code: code! };
+    yield { type: "fallback", from: model, to: next.model, code: code!, routing: next.routing };
+    model = next.model;
+    routing = next.routing;
+    autoRouted = Boolean(next.routing);
+  }
+}
+
+/** One model, once: streamed, timed, charged (its own usage row) and logged. */
+async function* attempt(
+  spec: ModelCallSpec,
+  a: { model: CatalogModel; routing: RoutingDecision | null; autoRouted: boolean; startedAt: number; deadline: number },
+): AsyncGenerator<ModelCallEvent, Omit<ModelCallResult, "fallbackFrom" | "attempts">> {
+  const { model } = a;
+  // The budget first: nothing is sent when the input and a minimal answer cannot be paid for.
+  let maxOutputTokens = spec.maxOutputTokens;
+  let budgetCapped = false;
+  if (spec.budget) {
+    const inputTokens = estimateInput(spec);
+    const plan = spec.budget.plan(model.pricing, inputTokens, maxOutputTokens);
+    if (!plan.ok) {
+      logEvent("info", "ai.call", { feature: spec.charge.feature, provider: model.provider, model: model.id, status: "refused", code: "budget_exceeded", needed: plan.needed, left: plan.left });
+      return { ...refused({ ok: false, error: "budget_exceeded", model }), model, routing: a.routing };
+    }
+    maxOutputTokens = plan.maxOutputTokens;
+    budgetCapped = plan.capped;
   }
 
   const t0 = performance.now();
@@ -202,22 +320,33 @@ async function* run(spec: ModelCallSpec): AsyncGenerator<ModelCallEvent, ModelCa
   if (spec.signal?.aborted) controller.abort();
   else spec.signal?.addEventListener("abort", stop, { once: true });
   let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, Math.max(1, spec.timeoutMs));
+  const timer = setTimeout(
+    () => {
+      timedOut = true;
+      controller.abort();
+    },
+    Math.max(1, a.deadline - performance.now()),
+  );
 
   let text = "";
   let usage: ChatUsage | null = null;
   let error: ProviderError | null = null;
+  let finishReason: string | null = null;
   let searches = 0;
   let firstTokenMs: number | null = null;
   let streamMs = 0;
   let finished = false;
-  let result: ModelCallResult | null = null;
+  let result: Omit<ModelCallResult, "fallbackFrom" | "attempts"> | null = null;
   try {
     const stream = getProvider(model.provider).stream(
-      { apiModelId: model.apiModelId, system: spec.system, messages: spec.messages, maxOutputTokens: spec.maxOutputTokens, webSearch: spec.webSearch },
+      {
+        apiModelId: model.apiModelId,
+        system: spec.system,
+        messages: spec.messages,
+        maxOutputTokens,
+        webSearch: spec.webSearch,
+        ...(spec.cacheSystem ? { cacheSystem: true } : {}),
+      },
       controller.signal,
     );
     try {
@@ -228,6 +357,7 @@ async function* run(spec: ModelCallSpec): AsyncGenerator<ModelCallEvent, ModelCa
           text += event.delta;
           yield { type: "text", delta: event.delta };
         } else if (event.type === "usage") usage = event.usage;
+        else if (event.type === "done") finishReason = event.finishReason;
         else if (event.type === "web_search") {
           searches += 1;
           yield { type: "web_search" };
@@ -246,9 +376,19 @@ async function* run(spec: ModelCallSpec): AsyncGenerator<ModelCallEvent, ModelCa
     // The caller stopped reading (it left early): the request is aborted, and still charged.
     if (!finished) controller.abort();
     if (timedOut && !error) error = { code: "unavailable", retryable: true };
-    result = await settle({ spec, model, routing, autoRouted, text, usage, error, timedOut, searches, firstTokenMs, streamMs, startedAt, aborted: controller.signal.aborted && !error });
+    const settled = await settle({ spec, model, routing: a.routing, autoRouted: a.autoRouted, text, usage, error, timedOut, searches, firstTokenMs, streamMs, startedAt: a.startedAt, aborted: controller.signal.aborted && !error });
+    spec.budget?.charge(settled.credits);
+    result = { ...settled, finishReason, budgetCapped };
   }
   return result;
+}
+
+/** Tokens a request will be charged for at least (its caller's estimate, else its text). */
+function estimateInput(spec: ModelCallSpec): number {
+  const given = spec.estimate?.inputTokens;
+  if (typeof given === "number") return given;
+  if (typeof given === "function") return given();
+  return estimateTokens(spec.system) + spec.messages.reduce((n, m) => n + m.content.reduce((k, p) => k + (p.type === "text" ? estimateTokens(p.text) : 1500), 0), 0);
 }
 
 /** Charges the call (once) and logs it. */
@@ -266,7 +406,7 @@ async function settle(c: {
   firstTokenMs: number | null;
   streamMs: number;
   startedAt: number;
-}): Promise<ModelCallResult> {
+}): Promise<Omit<ModelCallResult, "finishReason" | "fallbackFrom" | "attempts" | "budgetCapped">> {
   const { spec, model, error, aborted } = c;
   const status = error ? "error" : aborted ? "aborted" : "ok";
   const estimated = !c.usage && Boolean(spec.estimate) && (spec.estimate!.when === "always" || aborted || c.text.length > 0);
@@ -326,6 +466,8 @@ async function settle(c: {
     in_tokens: counted.inputTokens,
     out_tokens: counted.outputTokens,
     estimated,
+    cached_tokens: counted.cachedInputTokens,
+    cache_write_tokens: c.usage?.cacheWriteInputTokens ?? null,
     searches: c.searches,
   });
   return {
@@ -349,6 +491,10 @@ async function settle(c: {
 
 function refused(refusal: Extract<ModelGate, { ok: false }>): ModelCallResult {
   return {
+    finishReason: null,
+    fallbackFrom: null,
+    attempts: 0,
+    budgetCapped: false,
     status: "refused",
     refusal,
     model: null,

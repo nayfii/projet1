@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { decideFact, groundedInUserText, LEARN_FACTS_SYSTEM, normalizeSubjectKey, parseCandidateFacts, planWrite, type CandidateFact } from "@/modules/memory/learning";
 import { needsSearch } from "@/modules/memory/server/gateway";
-import { buildSystemPrompt } from "@/modules/conversations/system-prompt";
+import { buildTurnContext } from "@/modules/conversations/system-prompt";
 import type { KnowledgePassage } from "@/modules/memory/types";
 
 const fact = (o: Partial<CandidateFact>): CandidateFact => ({
@@ -72,7 +72,7 @@ describe("learning rules (Cendr Consciousness)", () => {
       title: "Budget", content: "Le budget d'Atlas passe à 18 000 €.", page: null, charStart: null, charEnd: null,
       sourceDate: "2026-11-07", reason: "brief", kind: "fact", replaced: { content: "Le budget d'Atlas est de 15 000 €.", on: "2026-11-07" },
     };
-    const prompt = buildSystemPrompt({ company: { name: "Co" }, user: { name: "Bruno" }, locale: "fr", today: "2026-11-07", knowledge: [passage] });
+    const prompt = buildTurnContext({ knowledge: [passage] })!;
     expect(prompt).toContain("This replaced on 2026-11-07 an earlier value, no longer true");
     expect(prompt).toContain("15 000 €");
     expect(prompt).toContain("it was not a mistake");

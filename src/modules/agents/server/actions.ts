@@ -231,6 +231,8 @@ const settingsSchema = z.object({
     tone: z.string().max(200),
     defaultModel: z.string().regex(/^[a-z0-9][a-z0-9._-]{1,62}$/).nullable(),
     memoryScope: z.enum(MEMORY_SCOPES).nullable(),
+    // Credits one answer may use at most (Mission 10); null: the quotas only.
+    creditBudget: z.number().positive().max(100_000).nullable().default(null),
   }),
 });
 
@@ -255,6 +257,7 @@ export async function saveAgentSettingsAction(input: z.input<typeof settingsSche
       tone: s.tone.trim(),
       default_model: s.defaultModel ?? "",
       memory_scope: s.memoryScope ?? "",
+      credit_budget: s.creditBudget === null ? "" : String(s.creditBudget),
     },
   });
   if (error) return { ok: false, error: toErrorCode(error) };

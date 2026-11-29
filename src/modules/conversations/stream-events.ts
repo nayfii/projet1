@@ -1,6 +1,6 @@
 import type { QuotaState } from "@/modules/usage/quota";
 import type { ProviderErrorCode, ProviderId } from "@/modules/providers/types";
-import type { RoutingBasis, TaskType } from "@/modules/providers/router";
+import type { RoutingBasis, RoutingTier, TaskType } from "@/modules/providers/router";
 import type { HideCounts, Span } from "@/modules/hide/categories";
 import type { Confrontation, ConfrontationStage } from "@/modules/confronter/types";
 import type { MemoryTrace, SourceProof } from "@/modules/memory/types";
@@ -10,9 +10,15 @@ import type { MemoryTrace, SourceProof } from "@/modules/memory/types";
  * Errors found before the AI is called come back as a plain JSON body instead (ChatRequestError).
  */
 
-export type RoutingInfo = { mode: "auto"; task: TaskType; basis: RoutingBasis };
+/** Auto's reason, shown in one line under the model's name; `tier` since Mission 10 (absent on older answers). */
+export type RoutingInfo = { mode: "auto"; task: TaskType; basis: RoutingBasis; tier?: RoutingTier };
 
-export type StreamModel = { id: string; provider: ProviderId; label: string };
+/**
+ * The model that wrote the answer. `fallbackFrom`: the model the answer was meant for, when it had an outage
+ * and this one stood in (Mission 09, failover) — said under the answer. The stream then sends a second `meta`
+ * event for the same answer with this model.
+ */
+export type StreamModel = { id: string; provider: ProviderId; label: string; fallbackFrom?: { provider: ProviderId; label: string } };
 
 export type SuggestedColleague = { userId: string; name: string };
 

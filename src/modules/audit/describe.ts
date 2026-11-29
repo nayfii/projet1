@@ -87,6 +87,15 @@ const KNOWN = new Set<string>([
   "settings_web_search_rate",
   "settings_avatar_rate",
   "settings_image_rate",
+  // Workflows (Mission 21): turned on, paused, deleted, webhook secret, approvals — ids only, never content.
+  "workflow_activated",
+  "workflow_paused",
+  "workflow_deleted",
+  "workflow_webhook_secret",
+  "workflow_approval_requested",
+  "workflow_approval_approved",
+  "workflow_approval_refused",
+  "workflow_approval_expired",
 ]);
 
 type EventLike = { action: string; target_id: string | null; metadata: Json };

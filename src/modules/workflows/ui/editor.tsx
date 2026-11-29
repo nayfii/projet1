@@ -23,6 +23,7 @@ import {
   PlusIcon,
   Redo2Icon,
   RefreshCwIcon,
+  ShieldCheckIcon,
   SparklesIcon,
   Trash2Icon,
   Undo2Icon,
@@ -35,14 +36,15 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { createDraftSaver, type SaveState } from "../draft-saver";
-import { addStep, arrange, duplicateStep, isTrigger, lastStep, removeItems, sameSteps, type Anchor } from "../editing";
+import { stepNodeId } from "../approval";
+import { addStep, arrange, duplicateStep, isTrigger, lastStep, removeItems, sameSteps, setRunSettings, setStepConfig, type Anchor } from "../editing";
 import { validateGraph, type GraphIssue, type WfGraph } from "../graph";
 import { historyReducer, initialHistory } from "../history";
 import { nodeDef, type Sensitivity } from "../nodes";
 import { applyOps, linkAllowed, type GraphOp } from "../ops";
 import { deleteWorkflowAction, getRunAction, pauseWorkflowAction, playWorkflowAction, rotateWebhookAction, runWorkflowAction, saveDraftAction, type RunView } from "../server/actions";
 import { CopilotPanel, DRAG_TYPE, Library, RunsPanel, type RunSummary } from "./panels";
-import { SettingsPanel, type EditorContext } from "./settings-panel";
+import { RunSettingsPanel, SettingsPanel, type EditorContext } from "./settings-panel";
 import { CanvasActions, nodeKey, StepEdge, StepNode, type LinkData, type StepData } from "./step-node";
 import { useActionTransition, runAction } from "@/lib/action-client";
 
@@ -205,25 +207,52 @@ function EditorInner({ workflow, context, canEdit }: { workflow: EditorWorkflow;
   const runs = React.useMemo(() => [...localRuns.filter((r) => !workflow.runs.some((w) => w.id === r.id)), ...workflow.runs].slice(0, 20), [localRuns, workflow.runs]);
   const runId = run?.id ?? null;
   const runDone = !run || TERMINAL.has(run.status);
+  const showRun = React.useCallback((view: RunView) => {
+    setRun(view);
+    setLocalRuns((list) => list.map((r) => (r.id === view.id ? { ...r, status: view.status } : r)));
+  }, []);
   React.useEffect(() => {
     if (!runId || runDone) return;
     let stopped = false;
-    const timer = window.setInterval(async () => {
-      // Offline: asked again at the next tick.
-      const next = await getRunAction({ runId }).catch(() => null);
-      if (stopped || !next?.ok) return;
-      const view = next.data!;
-      setRun(view);
-      setLocalRuns((list) => list.map((r) => (r.id === view.id ? { ...r, status: view.status } : r)));
-      // Finished: the history and "last run" come from our server again.
-      if (TERMINAL.has(view.status)) router.refresh();
-    }, 900);
+    let timer = 0;
+    // Every 0.9 s while it runs; every 5 s while it waits (a delay, someone's approval).
+    const poll = async (waiting: boolean) => {
+      timer = window.setTimeout(async () => {
+        // Offline: asked again at the next tick.
+        const next = await getRunAction({ runId }).catch(() => null);
+        if (stopped) return;
+        if (next?.ok) {
+          showRun(next.data!);
+          // Finished: the history and "last run" come from our server again.
+          if (TERMINAL.has(next.data!.status)) {
+            router.refresh();
+            return;
+          }
+        }
+        void poll(next?.ok ? next.data!.status === "waiting" : waiting);
+      }, waiting ? 5000 : 900);
+    };
+    void poll(false);
     return () => {
       stopped = true;
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
     };
-  }, [runId, runDone, router]);
-  const stepStatus = React.useMemo(() => new Map((run?.steps ?? []).map((s) => [s.nodeId, s.status])), [run]);
+  }, [runId, runDone, router, showRun]);
+  // The person answered: the run is read again at once (it goes on, or stops).
+  const reloadRun = async () => {
+    if (!runId) return;
+    const next = await getRunAction({ runId }).catch(() => null);
+    if (next?.ok) showRun(next.data!);
+  };
+  // An automatic approval ("x~ok") shows on its action while that action has not run.
+  const stepStatus = React.useMemo(() => {
+    const map = new Map<string, string>();
+    for (const s of run?.steps ?? []) {
+      const id = stepNodeId(s.nodeId);
+      if (id === s.nodeId || !map.has(id)) map.set(id, s.status);
+    }
+    return map;
+  }, [run]);
 
   const startRun = async (mode: "test" | "live") => {
     if (readOnly || starting) return;
@@ -441,13 +470,20 @@ function EditorInner({ workflow, context, canEdit }: { workflow: EditorWorkflow;
   // ─── Play, Pause, Mettre à jour, delete ───
   const [pending, start] = useActionTransition();
   const [confirm, setConfirm] = React.useState<Sensitivity[] | null>(null);
+  // The Play dialog's "approve each sensitive action": set when the dialog opens, then the person's.
+  const [askEach, setAskEach] = React.useState(false);
   const [webhook, setWebhook] = React.useState<string | null>(null);
   const [deleting, setDeleting] = React.useState(false);
   const active = workflow.status === "active";
   const draftChanged = active && workflow.activeGraph !== null && !sameSteps(graph, workflow.activeGraph);
 
-  const play = (confirmed = false) =>
+  const play = (confirmed = false, next?: WfGraph) =>
     start(async () => {
+      // A setting changed in the Play dialog is saved first, then the version is made from it.
+      if (next) {
+        commit(next);
+        saver.set({ graph: next, name });
+      }
       if (!(await saver.flush())) {
         toast.error(t("saveFirst"));
         return;
@@ -458,7 +494,10 @@ function EditorInner({ workflow, context, canEdit }: { workflow: EditorWorkflow;
         return;
       }
       const data = result.data!;
-      if (data.status === "confirm") setConfirm(data.sensitivities);
+      if (data.status === "confirm") {
+        setAskEach(latest.current.settings?.approveSensitive === true);
+        setConfirm(data.sensitivities);
+      }
       else if (data.status === "invalid") {
         setServerIssues(data.issues);
         setIssuesOpen(true);
@@ -493,6 +532,15 @@ function EditorInner({ workflow, context, canEdit }: { workflow: EditorWorkflow;
 
   const anchorName = library.anchor ? stepName(library.anchor.id) : null;
   const hasTrigger = graph.nodes.some(isTrigger);
+  // "Limites et validation": the trigger's settings, scrolled to "Chaque exécution".
+  const openRunSettings = () => {
+    const trigger = latest.current.nodes.find(isTrigger);
+    if (!trigger) return;
+    focusStep(trigger.id, true);
+    window.setTimeout(() => document.getElementById("run-settings-section")?.scrollIntoView({ block: "nearest", behavior: motionMs() ? "smooth" : "auto" }), 60);
+  };
+  // The Play dialog's own choice (each sensitive action waits for a yes), from the workflow's setting.
+
   const tabLabel: Record<Tab, string> = { settings: t("tab.settings"), copilot: t("tab.copilot"), runs: t("tab.runs") };
 
   return (
@@ -605,6 +653,10 @@ function EditorInner({ workflow, context, canEdit }: { workflow: EditorWorkflow;
                   <DropdownMenuItem onSelect={organise}>
                     <LayoutListIcon />
                     {t("arrange")}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={openRunSettings} disabled={!hasTrigger}>
+                    <ShieldCheckIcon />
+                    {t("runSettings.open")}
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem destructive onSelect={() => setDeleting(true)}>
@@ -783,7 +835,7 @@ function EditorInner({ workflow, context, canEdit }: { workflow: EditorWorkflow;
                     context={context}
                     issues={issues}
                     readOnly={readOnly}
-                    onChange={(config) => commit((g) => ({ ...g, nodes: g.nodes.map((n) => (n.id === primary.id ? { ...n, config } : n)) }))}
+                    onChange={(config) => commit((g) => setStepConfig(g, primary.id, config))}
                     onRemove={() => {
                       commit((g) => removeItems(g, [primary.id]));
                       setSelection({ nodes: [], edges: [] });
@@ -791,6 +843,7 @@ function EditorInner({ workflow, context, canEdit }: { workflow: EditorWorkflow;
                     onDuplicate={() => duplicate(primary.id)}
                     onChangeTrigger={() => openLibrary(null)}
                   >
+                    {isTrigger(primary) ? <RunSettingsPanel settings={graph.settings} readOnly={readOnly} onChange={(patch) => commit((g) => setRunSettings(g, patch))} /> : null}
                     {primary.type === "trigger.webhook" && canEdit ? (
                       <div className="space-y-2 rounded-xl border p-3 text-xs">
                         <p>{t("webhookHint")}</p>
@@ -829,6 +882,7 @@ function EditorInner({ workflow, context, canEdit }: { workflow: EditorWorkflow;
                   onRunNow={() => void startRun("live")}
                   onOpenRun={(id) => void openRun(id)}
                   onFocusStep={(id) => focusStep(id, false)}
+                  onDecided={() => void reloadRun()}
                 />
               </div>
             </div>
@@ -846,12 +900,19 @@ function EditorInner({ workflow, context, canEdit }: { workflow: EditorWorkflow;
                 <li key={s}>{t(`sensitivity.${s}`)}</li>
               ))}
             </ul>
+            <label className="flex items-start gap-2 rounded-lg border px-3 py-2.5 text-sm">
+              <input type="checkbox" checked={askEach} onChange={(e) => setAskEach(e.target.checked)} className="mt-1" data-testid="confirm-approval" />
+              <span>
+                {t("confirmApproval")}
+                <span className="mt-0.5 block text-xs text-muted-foreground">{askEach ? t("confirmApprovalOn") : t("runSettings.approveSensitiveHint")}</span>
+              </span>
+            </label>
             <p className="text-xs text-muted-foreground">{t("confirmNote")}</p>
             <DialogFooter>
               <Button variant="ghost" onClick={() => setConfirm(null)}>
                 {t("cancel")}
               </Button>
-              <Button onClick={() => play(true)} disabled={pending}>
+              <Button onClick={() => play(true, askEach !== (graph.settings?.approveSensitive === true) ? setRunSettings(latest.current, { approveSensitive: askEach }) : undefined)} disabled={pending}>
                 {t("confirmPlay")}
               </Button>
             </DialogFooter>

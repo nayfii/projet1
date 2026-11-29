@@ -3,9 +3,9 @@
 import * as React from "react";
 import { BaseEdge, EdgeLabelRenderer, getSmoothStepPath, Handle, Position, type EdgeProps, type NodeProps } from "@xyflow/react";
 import { useTranslations } from "next-intl";
-import { BotIcon, CircleAlertIcon, CircleCheckIcon, CircleDashedIcon, CircleXIcon, GitBranchIcon, LoaderIcon, PlayIcon, PlugIcon, PlusIcon, XIcon, ZapIcon } from "lucide-react";
+import { BotIcon, CircleAlertIcon, CircleCheckIcon, CircleDashedIcon, CircleXIcon, GitBranchIcon, HourglassIcon, LoaderIcon, PlayIcon, PlugIcon, PlusIcon, XIcon, ZapIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { nodeDef, type NodeCategory } from "../nodes";
+import { handlesOf, nodeDef, type NodeCategory } from "../nodes";
 
 export type StepData = { type: string; config: Record<string, unknown>; issues: number; run?: string };
 export type LinkData = { label?: string };
@@ -29,7 +29,8 @@ export function StepNode({ id, data, selected }: NodeProps) {
   const def = nodeDef(d.type);
   const category = def?.category ?? "logic";
   const Icon = ICONS[category];
-  const handles = def?.handles ?? ["out"];
+  // The step's exits as configured (an error branch adds "Erreur").
+  const handles = handlesOf({ type: d.type, config: d.config });
   const summary = d.type === "trigger.schedule" ? scheduleSummary(d.config, t) : summarize(d.config);
   const at = (i: number) => `${((i + 1) / (handles.length + 1)) * 100}%`;
   return (
@@ -103,6 +104,7 @@ function StepStatus({ status, issues }: { status?: string; issues: number }) {
   if (status === "simulated") return <CircleDashedIcon className={cn(icon, "text-brand")} aria-label={t("stepStatus.simulated")} />;
   if (status === "failed") return <CircleXIcon className={cn(icon, "text-destructive")} aria-label={t("stepStatus.failed")} />;
   if (status === "running") return <LoaderIcon className={cn(icon, "animate-spin text-muted-foreground motion-reduce:animate-none")} aria-label={t("stepStatus.running")} />;
+  if (status === "waiting") return <HourglassIcon className={cn(icon, "text-warning")} aria-label={t("stepStatus.waiting")} />;
   if (issues > 0) return <CircleAlertIcon className={cn(icon, "text-warning")} aria-label={t("needsSettings")} />;
   return null;
 }

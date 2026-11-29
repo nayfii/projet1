@@ -9,6 +9,7 @@ import { hasScope } from "@/lib/auth/context";
 import { createClient } from "@/lib/supabase/server";
 import { toErrorCode, type ActionResult } from "@/lib/errors";
 import { usableConnection } from "@/modules/integrations/server/access";
+import { readPreview, type ApprovalView } from "../approval";
 import { graphSchema, nextRun, sensitivities, validateGraph, type GraphIssue, type WfGraph } from "../graph";
 import { nodeDef } from "../nodes";
 import type { Sensitivity } from "../nodes";
@@ -120,7 +121,7 @@ export async function playWorkflowAction(input: { id: string; confirmed?: boolea
     const { data } = await (await createClient()).from("workflows").select("webhook_secret_hash").eq("id", wf.id).maybeSingle();
     if (!data?.webhook_secret_hash) webhookSecret = await rotateWebhookSecret(wf.id);
   }
-  await logWorkflow(wf.company_id, ctx.user.id, "workflow.activated", wf.id, { sensitivities: sensitive, confirmed: Boolean(input.confirmed) });
+  await logWorkflow(wf.company_id, ctx.user.id, "workflow.activated", wf.id, { sensitivities: sensitive, confirmed: Boolean(input.confirmed), approval: Boolean(graph.data.settings?.approveSensitive) });
   revalidatePath(`/workflows/${wf.id}`);
   revalidatePath("/workflows");
   return { ok: true, data: { status: "active", webhookSecret } };
@@ -183,7 +184,13 @@ export type RunView = {
   errorNode: string | null;
   createdAt: string;
   finishedAt: string | null;
+  /** When a waiting run goes on by itself (a delay's end, an approval's expiry). */
+  resumeAt: string | null;
+  /** What its AI steps and searches cost so far (credits). */
+  credits: number;
   steps: { nodeId: string; nodeType: string; iteration: number; status: string; output: unknown; errorCode: string | null; durationMs: number | null }[];
+  /** What it waits for from this person (null: nothing, or someone else is asked). */
+  approval: ApprovalView | null;
 };
 
 /** A run and its steps (the editor polls it while it runs). */
@@ -193,9 +200,11 @@ export async function getRunAction(input: { runId: string }): Promise<ActionResu
   const id = z.uuid().safeParse(input.runId);
   if (!id.success) return { ok: false, error: "validation" };
   const supabase = await createClient();
-  const [{ data: run }, { data: steps }] = await Promise.all([
-    supabase.from("workflow_runs").select("id, mode, trigger, status, error_code, error_node, created_at, finished_at").eq("id", id.data).maybeSingle(),
+  const [{ data: run }, { data: steps }, { data: asked }] = await Promise.all([
+    supabase.from("workflow_runs").select("id, workflow_id, mode, trigger, status, error_code, error_node, created_at, finished_at, resume_at, credits_used").eq("id", id.data).maybeSingle(),
     supabase.from("workflow_run_steps").select("node_id, node_type, iteration, status, output, error_code, duration_ms, started_at").eq("run_id", id.data).order("started_at"),
+    // Only the person asked reads the request (the database's rule): others see the run waiting.
+    supabase.from("workflow_approvals").select("id, node_id, message, preview, expires_at, created_at").eq("run_id", id.data).eq("status", "pending").order("created_at").limit(1).maybeSingle(),
   ]);
   if (!run) return { ok: false, error: "not_found" };
   return {
@@ -209,9 +218,33 @@ export async function getRunAction(input: { runId: string }): Promise<ActionResu
       errorNode: run.error_node,
       createdAt: run.created_at,
       finishedAt: run.finished_at,
+      resumeAt: run.resume_at,
+      credits: Number(run.credits_used ?? 0),
       steps: (steps ?? []).map((s) => ({ nodeId: s.node_id, nodeType: s.node_type, iteration: s.iteration, status: s.status, output: s.output, errorCode: s.error_code, durationMs: s.duration_ms })),
+      approval: asked
+        ? { id: asked.id, runId: run.id, workflowId: run.workflow_id, workflowName: "", nodeId: asked.node_id, message: asked.message, preview: readPreview(asked.preview), expiresAt: asked.expires_at, createdAt: asked.created_at }
+        : null,
     },
   };
+}
+
+/**
+ * The person asked says yes or no to a waiting run ("À valider"). The database decides (only them, once,
+ * before it expires) and logs it without content; the run then goes on at once — or stops, nothing sent.
+ */
+export async function decideApprovalAction(input: { approvalId: string; decision: "approve" | "refuse" }): Promise<ActionResult<{ status: "approved" | "refused" | "expired" | "cancelled"; changed: boolean }>> {
+  const ctx = await memberOrNull();
+  if (!ctx) return { ok: false, error: "forbidden" };
+  const parsed = z.object({ approvalId: z.uuid(), decision: z.enum(["approve", "refuse"]) }).safeParse(input);
+  if (!parsed.success) return { ok: false, error: "validation" };
+  const { data, error } = await (await createClient()).rpc("decide_workflow_approval", { p_approval: parsed.data.approvalId, p_approve: parsed.data.decision === "approve" });
+  if (error) return { ok: false, error: error.code === "P0002" ? "not_found" : toErrorCode(error) };
+  const row = data?.[0];
+  if (!row) return { ok: false, error: "not_found" };
+  // Approved: the next steps run now; refused or expired: the run records why it stops.
+  if (row.changed) after(() => executeRun(row.run_id));
+  revalidatePath("/workflows");
+  return { ok: true, data: { status: row.status as "approved" | "refused" | "expired" | "cancelled", changed: row.changed } };
 }
 
 export async function deleteWorkflowAction(input: { id: string }): Promise<ActionResult> {

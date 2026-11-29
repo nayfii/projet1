@@ -2,18 +2,20 @@
 
 import * as React from "react";
 import { useFormatter, useNow, useTranslations } from "next-intl";
-import { ArrowUpIcon, CheckIcon, CircleCheckIcon, CircleDashedIcon, CircleXIcon, FlaskConicalIcon, LoaderIcon, MinusIcon, SearchIcon, SparklesIcon, TriangleAlertIcon, XIcon } from "lucide-react";
+import { ArrowUpIcon, CheckIcon, CircleCheckIcon, CircleDashedIcon, CircleXIcon, FlaskConicalIcon, HourglassIcon, LoaderIcon, MinusIcon, SearchIcon, SparklesIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ComingSoon } from "@/components/ui/coming-soon";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { readPreview, stepNodeId } from "../approval";
 import type { WfGraph } from "../graph";
 import { CATEGORIES, NODES, nodeDef } from "../nodes";
 import type { GraphOp } from "../ops";
 import { copilotAction } from "../server/copilot";
 import type { RunView } from "../server/actions";
 import type { EditorContext } from "./settings-panel";
+import { ApprovalReview, PreviewList } from "./approval";
 import { nodeKey } from "./step-node";
 import { runAction } from "@/lib/action-client";
 
@@ -286,6 +288,7 @@ export function RunsPanel({
   onRunNow,
   onOpenRun,
   onFocusStep,
+  onDecided,
 }: {
   input: string;
   onInput: (value: string) => void;
@@ -299,6 +302,8 @@ export function RunsPanel({
   onRunNow: () => void;
   onOpenRun: (id: string) => void;
   onFocusStep: (nodeId: string) => void;
+  /** The person answered the run's approval: the run is read again. */
+  onDecided: () => void;
 }) {
   const t = useTranslations("workflows");
   const format = useFormatter();
@@ -344,24 +349,41 @@ export function RunsPanel({
             </Badge>
             {duration !== null ? <span className="ml-auto text-xs text-muted-foreground">{format.number(duration / 1000, { style: "unit", unit: "second", unitDisplay: "narrow", maximumFractionDigits: 1 })}</span> : null}
           </div>
-          {run.errorCode ? <p className="text-xs text-destructive">{runError(t, run.errorCode)}</p> : null}
+          {run.errorCode ? <p className={cn("text-xs", run.status === "cancelled" ? "text-muted-foreground" : "text-destructive")}>{runError(t, run.errorCode)}</p> : null}
+          {run.credits > 0 ? <p className="text-xs text-muted-foreground">{t("credits", { credits: Math.round(run.credits * 10_000) / 10_000 })}</p> : null}
+          {run.status === "waiting" ? (
+            run.approval ? (
+              <ApprovalReview approval={run.approval} onDecided={onDecided} className="motion-pop" />
+            ) : (
+              <p className="flex items-start gap-2 rounded-xl border px-3 py-2 text-xs text-muted-foreground" data-testid="run-waiting">
+                <HourglassIcon className="mt-px size-3.5 shrink-0 text-warning" />
+                {run.steps.some((s) => s.status === "waiting" && s.nodeType === "logic.approval") || !run.resumeAt
+                  ? t("approval.waitingOther")
+                  : t("approval.waitingUntil", { time: format.dateTime(new Date(run.resumeAt), { dateStyle: "short", timeStyle: "short" }) })}
+              </p>
+            )
+          ) : null}
           <ol className="divide-y rounded-xl border">
             {run.steps.map((s) => (
               <li key={`${s.nodeId}-${s.iteration}`}>
-                <button type="button" onClick={() => onFocusStep(s.nodeId)} className="w-full space-y-1 px-3 py-2 text-left text-xs transition-colors duration-150 hover:bg-accent/60">
+                <button type="button" onClick={() => onFocusStep(stepNodeId(s.nodeId))} className="w-full space-y-1 px-3 py-2 text-left text-xs transition-colors duration-150 hover:bg-accent/60">
                   <span className="flex items-center gap-2">
-                    <StepIcon status={s.status} />
+                    <StepIcon status={s.errorCode?.startsWith("approval_") ? "refused" : s.status} />
                     <span className="min-w-0 flex-1 truncate font-medium">
                       {t(`node.${nodeKey(s.nodeType)}` as "node.trigger_manual")}
                       {s.iteration ? ` #${s.iteration}` : ""}
                     </span>
                     <span className="shrink-0 text-muted-foreground">
-                      {t(`stepStatus.${s.status as "succeeded"}`)}
+                      {s.errorCode === "approval_refused" ? t("stepStatus.refused") : s.errorCode === "approval_expired" ? t("stepStatus.expired") : t(`stepStatus.${s.status as "succeeded"}`)}
                       {s.durationMs !== null && s.durationMs > 0 ? ` · ${format.number(s.durationMs, { style: "unit", unit: "millisecond", unitDisplay: "narrow" })}` : ""}
                     </span>
                   </span>
-                  {s.errorCode ? <span className="block pl-6 text-destructive">{runError(t, s.errorCode)}</span> : null}
-                  {s.output !== null && s.output !== undefined && nodeDef(s.nodeType)?.category !== "trigger" ? <Output value={s.output} /> : null}
+                  {s.errorCode && !s.errorCode.startsWith("approval_") ? <span className="block pl-6 text-destructive">{runError(t, s.errorCode)}</span> : null}
+                  {s.nodeType === "logic.parallel" || s.nodeType === "logic.join" ? (
+                    <Branches type={s.nodeType} value={s.output} />
+                  ) : s.output !== null && s.output !== undefined && nodeDef(s.nodeType)?.category !== "trigger" ? (
+                    <Output value={s.output} />
+                  ) : null}
                 </button>
               </li>
             ))}
@@ -402,12 +424,42 @@ function StepIcon({ status }: { status: string }) {
   if (status === "succeeded") return <CircleCheckIcon className={cn(c, "text-success")} aria-hidden />;
   if (status === "simulated") return <CircleDashedIcon className={cn(c, "text-brand")} aria-hidden />;
   if (status === "failed") return <CircleXIcon className={cn(c, "text-destructive")} aria-hidden />;
-  if (status === "running" || status === "queued" || status === "waiting") return <LoaderIcon className={cn(c, "animate-spin text-muted-foreground motion-reduce:animate-none")} aria-hidden />;
+  if (status === "waiting") return <HourglassIcon className={cn(c, "text-warning")} aria-hidden />;
+  if (status === "refused") return <CircleXIcon className={cn(c, "text-muted-foreground")} aria-hidden />;
+  if (status === "running" || status === "queued") return <LoaderIcon className={cn(c, "animate-spin text-muted-foreground motion-reduce:animate-none")} aria-hidden />;
   return <MinusIcon className={cn(c, "text-muted-foreground")} aria-hidden />;
+}
+
+/** "En parallèle" and "Rejoindre les branches" in words: which branches ran, which arrived. */
+function Branches({ type, value }: { type: string; value: unknown }) {
+  const t = useTranslations("workflows");
+  const o = (value ?? {}) as { branches?: unknown; arrived?: unknown; first?: unknown; mode?: unknown };
+  const names = (list: unknown) => (Array.isArray(list) ? list.filter((b): b is string => typeof b === "string" && /^b[1-3]$/.test(b)).map((b) => t(`handle.${b}` as "handle.b1")).join(", ") : "");
+  const text =
+    type === "logic.parallel"
+      ? names(o.branches) && t("branchesRan", { list: names(o.branches) })
+      : names(o.arrived) && (o.mode === "any" && typeof o.first === "string" ? t("branchesFirst", { first: names([o.first]) }) : t("branchesArrived", { list: names(o.arrived) }));
+  return text ? <span className="block pl-6 text-muted-foreground">{text}</span> : null;
 }
 
 /** A step's result, readable: a text as text, a simulated action as what it would have sent, else key: value. */
 function Output({ value }: { value: unknown }) {
+  const t = useTranslations("workflows");
+  // A test's approval: what would have been asked, as the person asked would see it.
+  if (value && typeof value === "object" && (value as { would_ask?: unknown }).would_ask) {
+    const v = value as { message?: string; preview?: unknown };
+    return (
+      <span className="block space-y-1.5 pl-6 text-muted-foreground">
+        <span className="block">{t("approval.simulated")}</span>
+        {v.message ? <span className="block whitespace-pre-wrap break-words text-foreground/80">{v.message}</span> : null}
+        <span className="block text-foreground">
+          <PreviewList preview={readPreview(v.preview)} />
+        </span>
+      </span>
+    );
+  }
+  // An answered approval, or a step the run stopped waiting for: nothing more to show.
+  if (value && typeof value === "object" && ("decision" in (value as object) || "withdrawn" in (value as object) || "expires_at" in (value as object))) return null;
   const shown = value && typeof value === "object" && !Array.isArray(value) && (value as { not_sent?: unknown }).not_sent ? (value as { would?: unknown }).would : value;
   const text = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v, null, 1) ?? "");
   if (shown && typeof shown === "object" && !Array.isArray(shown)) {

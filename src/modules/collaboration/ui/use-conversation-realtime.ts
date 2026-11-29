@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
-import { createBrowserSupabase } from "@/lib/supabase/client";
+import type { createBrowserSupabase } from "@/lib/supabase/client";
 
 /**
  * Real time for one conversation (Supabase Realtime):
@@ -32,10 +32,14 @@ export function useConversationRealtime({
 
   React.useEffect(() => {
     if (!conversationId) return;
-    const supabase = createBrowserSupabase();
+    let supabase: ReturnType<typeof createBrowserSupabase> | null = null;
     let channel: RealtimeChannel | null = null;
     let cancelled = false;
     void (async () => {
+      // The Supabase browser client is loaded once the conversation is there, not with it.
+      const { createBrowserSupabase } = await import("@/lib/supabase/client");
+      if (cancelled) return;
+      supabase = createBrowserSupabase();
       // Private channels are authorised with the person's own session.
       const { data } = await supabase.auth.getSession();
       if (data.session) await supabase.realtime.setAuth(data.session.access_token);
@@ -62,7 +66,7 @@ export function useConversationRealtime({
     return () => {
       cancelled = true;
       channelRef.current = null;
-      if (channel) void supabase.removeChannel(channel);
+      if (channel && supabase) void supabase.removeChannel(channel);
     };
   }, [conversationId, meId]);
 

@@ -1,4 +1,6 @@
 import { getLocale, getTranslations } from "next-intl/server";
+import { NextIntlClientProvider } from "next-intl";
+import { clientMessages } from "@/i18n/client-messages";
 import { requirePlatformAdmin } from "@/lib/auth/guards";
 import { AppShell, type NavSection } from "@/components/shell/app-shell";
 import { getShellLabels } from "@/components/shell/labels";
@@ -44,7 +46,7 @@ export default async function PlatformLayout({ children }: { children: React.Rea
   ];
 
   return (
-    <>
+    <NextIntlClientProvider messages={await clientMessages("platform")}>
       {/* Remembers the last console page, so coming back from Studio lands there (renders nothing). */}
       <RememberSpacePath space="workspace" />
       <AppShell
@@ -61,6 +63,6 @@ export default async function PlatformLayout({ children }: { children: React.Rea
         {/* Our console's pages are wider (tables of companies, usage, models). */}
         <div className="contents [--page-frame:72rem]">{children}</div>
       </AppShell>
-    </>
+    </NextIntlClientProvider>
   );
 }

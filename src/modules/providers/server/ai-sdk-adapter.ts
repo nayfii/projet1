@@ -1,5 +1,5 @@
 import "server-only";
-import { streamText, type LanguageModel, type ModelMessage, type ToolSet } from "ai";
+import { streamText, type LanguageModel, type ModelMessage, type SystemModelMessage, type ToolSet } from "ai";
 import { normalizeProviderError } from "../errors";
 import type { ChatEvent, ChatMessage, ChatProvider, ChatRequest, ProviderId } from "../types";
 
@@ -16,6 +16,12 @@ export function createAiSdkProvider(options: {
   providerOptions?: ProviderOptions;
   /** The provider's own web search tool (run by the provider, results cited as sources). */
   webSearchTools?: (apiKey: string) => ToolSet;
+  /**
+   * Providers that cache a prompt only where they are told to (Anthropic): the options put on the system
+   * prompt and on the messages the platform marks as a stable prefix (`cacheSystem`, `cacheMark`, R7).
+   * Absent: the provider caches prefixes by itself (OpenAI, Gemini) and the marks are ignored.
+   */
+  cacheMark?: NonNullable<ProviderOptions>;
 }): ChatProvider {
   return {
     id: options.id,
@@ -30,8 +36,8 @@ export function createAiSdkProvider(options: {
       try {
         const result = streamText({
           model: options.model(request.apiModelId, apiKey),
-          instructions: request.system,
-          messages: toModelMessages(request.messages),
+          instructions: options.cacheMark && request.cacheSystem ? markedSystem(request.system, options.cacheMark) : request.system,
+          messages: toModelMessages(request.messages, options.cacheMark),
           maxOutputTokens: request.maxOutputTokens,
           abortSignal: signal,
           maxRetries: 1,
@@ -51,9 +57,15 @@ export function createAiSdkProvider(options: {
             const usage = part.totalUsage;
             const input = usage.inputTokens ?? 0;
             const cached = usage.inputTokenDetails?.cacheReadTokens ?? 0;
+            const written = usage.inputTokenDetails?.cacheWriteTokens ?? 0;
             yield {
               type: "usage",
-              usage: { inputTokens: input, outputTokens: usage.outputTokens ?? 0, cachedInputTokens: Math.min(cached, input) },
+              usage: {
+                inputTokens: input,
+                outputTokens: usage.outputTokens ?? 0,
+                cachedInputTokens: Math.min(cached, input),
+                ...(written > 0 ? { cacheWriteInputTokens: Math.min(written, input) } : {}),
+              },
             };
             // A provider's safety filter declined (Claude: stop_reason "refusal", HTTP 200): say so instead
             // of showing an empty or cut answer as if it were complete. The tokens used are still counted.
@@ -78,10 +90,16 @@ export function createAiSdkProvider(options: {
   };
 }
 
-function toModelMessages(messages: ChatMessage[]): ModelMessage[] {
+function markedSystem(system: string, mark: NonNullable<ProviderOptions>): SystemModelMessage {
+  return { role: "system", content: system, providerOptions: mark };
+}
+
+/** A cache mark goes on the message (the SDK puts it on its last block): the prefix up to there is stable. */
+function toModelMessages(messages: ChatMessage[], mark?: NonNullable<ProviderOptions>): ModelMessage[] {
   return messages.map((m) => {
+    const marked = mark && m.cacheMark ? { providerOptions: mark } : {};
     if (m.role === "assistant") {
-      return { role: "assistant", content: m.content.map((p) => (p.type === "text" ? p.text : "")).join("") };
+      return { role: "assistant", content: m.content.map((p) => (p.type === "text" ? p.text : "")).join(""), ...marked };
     }
     return {
       role: "user",
@@ -90,6 +108,7 @@ function toModelMessages(messages: ChatMessage[]): ModelMessage[] {
           ? { type: "text" as const, text: p.text }
           : { type: "file" as const, data: { type: "data" as const, data: p.data }, mediaType: p.mediaType },
       ),
+      ...marked,
     };
   });
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
 import {
   AlertCircleIcon,
@@ -36,7 +37,6 @@ import { PROVIDER_ERROR_CODES, type ProviderErrorCode } from "@/modules/provider
 import { cn } from "@/lib/utils";
 import type { AttachmentKind, TimelineMessage } from "../types";
 import type { RenderKind } from "@/modules/render/formats";
-import { RenderPanel } from "@/modules/render/ui/render-panel";
 
 type RenderProps = { kind: RenderKind; attachments: { id: string; filename: string; kind: AttachmentKind }[] };
 import type { SuggestedColleague } from "../stream-events";
@@ -46,6 +46,7 @@ import { ModelName, ProviderDot } from "./provider-mark";
 import { AssistantAvatar } from "@/modules/avatars/ui/assistant-avatar";
 import type { AssistantState } from "@/modules/avatars/assistants";
 import { SourceList, SourceSheet } from "@/modules/memory/ui/source-proof";
+import { FallbackNote } from "@/modules/providers/ui/fallback-note";
 import { MemoryLine } from "@/modules/memory/ui/memory-line";
 import type { LearningState } from "@/modules/memory/types";
 import { EntryDialog, type MemoryTarget } from "@/modules/memory/ui/entry-dialog";
@@ -58,6 +59,10 @@ import { hasTable } from "@/modules/exports/blocks";
 import { useDownload } from "@/lib/download";
 import { ArtifactCard, ArtifactMessageContext } from "@/modules/artifacts/ui/artifact-card";
 import { artifactSource, artifactsIn, textBeforeArtifacts } from "@/modules/artifacts/parse";
+
+// Video agents only: the render panel (and the edit plan's checks) is loaded when an answer can be made
+// into an MP4, not with every conversation (PERFORMANCE_BASELINE §4 item 6).
+const RenderPanel = dynamic(() => import("@/modules/render/ui/render-panel").then((m) => m.RenderPanel));
 
 type MemoryProps = { memoryTargets: MemoryTarget[]; conversationId: string | null };
 
@@ -97,8 +102,14 @@ export function MessageItem({
   group = false,
   myToken = null,
   pdfAsked = false,
+  entrance = true,
 }: {
   message: TimelineMessage;
+  /**
+   * The message comes in (fade and rise) when it is added; the ones the conversation opened with are simply
+   * there: the largest text of a page is never faded in (docs/MOTION.md, principle 6).
+   */
+  entrance?: boolean;
   people?: PeopleLookup;
   /** Group conversation: the AI's answers sit in a bubble on the left, like colleagues'. */
   group?: boolean;
@@ -133,6 +144,7 @@ export function MessageItem({
         conversationId={conversationId}
         onConfront={onConfront}
         onEdit={onEdit}
+        entrance={entrance}
       />
     );
   }
@@ -154,6 +166,7 @@ export function MessageItem({
       render={render}
       bubble={group}
       pdfAsked={pdfAsked}
+      entrance={entrance}
     />
   );
 }
@@ -188,9 +201,17 @@ function personTint(id: string | undefined): React.CSSProperties {
   };
 }
 
+/**
+ * An answer is being written in this conversation: the "Confronter" buttons step aside. Given by the
+ * timeline as context, so that the start and end of an answer redraw these buttons only, not every
+ * message (PERFORMANCE_BASELINE §4 item 2).
+ */
+export const TimelineBusyContext = React.createContext(false);
+
 function ConfrontButton({ onConfront, className }: { onConfront?: () => void; className?: string }) {
   const t = useTranslations("confronter");
-  if (!onConfront) return null;
+  const busy = React.useContext(TimelineBusyContext);
+  if (!onConfront || busy) return null;
   return (
     <Tooltip content={t("buttonHint")}>
       <Button variant="ghost" size="icon-sm" aria-label={t("button")} className={className} onClick={onConfront}>
@@ -233,7 +254,10 @@ function UserMessage({
   conversationId,
   onConfront,
   onEdit,
-}: { message: TimelineMessage; mine: boolean; mentionsMe?: boolean; avatarUrl: string | null; onEdit?: (text: string) => void } & MemoryProps & ConfrontProps) {
+  entrance,
+}: { message: TimelineMessage; mine: boolean; mentionsMe?: boolean; avatarUrl: string | null; onEdit?: (text: string) => void; entrance: boolean } & MemoryProps &
+  ConfrontProps) {
+  const enter = entrance && "animate-message-in";
   const hover = "mt-1 opacity-0 transition-opacity focus-visible:opacity-100 group-hover/user:opacity-100";
   const t = useTranslations("collaboration");
   const tChat = useTranslations("chat");
@@ -246,7 +270,7 @@ function UserMessage({
     // A person's edit of an artifact: their line, then the new version as a card.
     const name = message.author?.name ?? t("someone");
     return (
-      <div className={cn("flex animate-message-in flex-col gap-1", mine ? "items-end" : "items-start")}>
+      <div className={cn("flex flex-col gap-1", enter, mine ? "items-end" : "items-start")}>
         {!mine ? (
           <div className="flex items-center gap-2 text-[13px]">
             <Avatar name={name} src={avatarUrl} className="size-7" />
@@ -268,7 +292,7 @@ function UserMessage({
     // A colleague's message (group conversation, or a conversation taken over after a transfer).
     const name = message.author?.name ?? t("someone");
     return (
-      <div className="group/user flex animate-message-in flex-col items-start gap-2">
+      <div className={cn("group/user flex flex-col items-start gap-2", enter)}>
         <div className="flex items-center gap-2 text-[13px]">
           <Avatar name={name} src={avatarUrl} className="size-7" />
           <span className="font-medium">{name}</span>
@@ -302,7 +326,7 @@ function UserMessage({
     );
   }
   return (
-    <div className="group/user flex animate-message-in flex-col items-end gap-2" data-testid="my-message">
+    <div className={cn("group/user flex flex-col items-end gap-2", enter)} data-testid="my-message">
       {message.attachments.length > 0 ? (
         <div className="flex max-w-[85%] flex-wrap justify-end gap-1.5">
           {message.attachments.map((a) => (
@@ -473,11 +497,13 @@ function AssistantMessage({
   render,
   bubble = false,
   pdfAsked = false,
+  entrance,
 }: {
   message: TimelineMessage;
   render?: RenderProps | null;
   bubble?: boolean;
   pdfAsked?: boolean;
+  entrance: boolean;
   live?: boolean;
   isLastAnswer: boolean;
   busy: boolean;
@@ -509,7 +535,7 @@ function AssistantMessage({
   const artifactScope = React.useMemo(() => ({ messageId: message.id, live: streaming }), [message.id, streaming]);
 
   return (
-    <article className="group/answer animate-message-in space-y-2.5" aria-busy={live}>
+    <article className={cn("group/answer space-y-2.5", entrance && "animate-message-in")} aria-busy={live}>
       <header className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
         {!confrontation ? (
           <AssistantAvatar provider={message.model?.provider ?? "auto"} size={24} state={mood} animated={mood !== "idle"} seed={message.id} />
@@ -568,6 +594,7 @@ function AssistantMessage({
       ) : null}
       {!live ? <MaskedView kind="answer" maskedContent={message.maskedContent} counts={null} /> : null}
       <SourceList sources={message.sources} onOpen={setOpenSource} />
+      {message.model?.fallbackFrom ? <FallbackNote model={message.model} /> : null}
       {message.webSources.length > 0 ? <WebSourceList sources={message.webSources} /> : null}
       {!live && message.status === "complete" ? (
         <MemoryLine messageId={message.id} memory={message.memory} learning={message.learning} onLearning={(state) => onLearning?.(state)} />

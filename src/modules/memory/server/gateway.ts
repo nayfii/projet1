@@ -32,7 +32,11 @@ const RECENT_WINDOW_MS = 30 * 60_000;
 
 
 
-export type MemoryContext = { passages: KnowledgePassage[]; recent: string[]; trace: MemoryTrace };
+/**
+ * `avoid`: providers that the memories given here are kept away from (their `blocked_providers`): a model that
+ * stands in for the chosen one (failover, Mission 09) is never one of them.
+ */
+export type MemoryContext = { passages: KnowledgePassage[]; recent: string[]; trace: MemoryTrace; avoid: string[] };
 
 const KIND_PRIORITY: Record<string, number> = { decision: 0, commitment: 0, fact: 1, contact: 1, preference: 2, procedure: 2, note: 3 };
 
@@ -121,7 +125,10 @@ export async function buildMemoryContext(
   trace.recent = recent.length;
   trace.used = passages.map((p) => ({ t: p.sourceType === "document_chunk" ? "d" : "e", id: p.id, s: p.spaceId, r: p.reason ?? "search" }));
   trace.ms = Date.now() - started;
-  return { passages, recent, trace };
+  const given = new Set(passages.map((p) => p.spaceId));
+  if (recent.length && clientSpace) given.add(clientSpace.spaceId);
+  const avoid = [...new Set(scope.filter((s) => given.has(s.spaceId)).flatMap((s) => s.blockedProviders))];
+  return { passages, recent, trace, avoid };
 }
 
 /** Waits (briefly) for learnings still running in this memory, from other conversations. */

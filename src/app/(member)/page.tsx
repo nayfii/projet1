@@ -133,7 +133,8 @@ export default async function HomePage() {
         </Link>
       ) : null}
 
-      <div className="motion-stagger grid gap-3 sm:grid-cols-2">
+      {/* The tiles hold the page's largest text: they rise in turn without fading (docs/MOTION.md, principle 6). */}
+      <div className="motion-stagger motion-stagger-rise grid gap-3 sm:grid-cols-2">
         {tiles.map(({ icon: Icon, title, body, href }) => (
           <Link key={title} href={href} className="motion-lift group rounded-2xl">
             <Card liquid className="h-full p-5 transition-colors group-hover:border-foreground/20">

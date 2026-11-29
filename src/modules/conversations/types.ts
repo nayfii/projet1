@@ -1,5 +1,4 @@
-import type { ProviderId } from "@/modules/providers/types";
-import type { RoutingInfo, SuggestedColleague, WebSource } from "./stream-events";
+import type { RoutingInfo, StreamModel, SuggestedColleague, WebSource } from "./stream-events";
 import type { SourceProof } from "@/modules/memory/types";
 import type { HideCounts, Span } from "@/modules/hide/categories";
 import type { Confrontation } from "@/modules/confronter/types";
@@ -15,7 +14,8 @@ export type TimelineMessage = {
   errorCode: string | null;
   createdAt: string;
   author: { id: string; name: string | null } | null;
-  model: { id: string; provider: ProviderId; label: string } | null;
+  /** `fallbackFrom`: another model stood in for the one chosen (failover, Mission 09). */
+  model: StreamModel | null;
   routing: RoutingInfo | null;
   /** Oldest messages left out of the AI context because the conversation was too long. */
   omittedMessages: number;

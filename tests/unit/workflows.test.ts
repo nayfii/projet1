@@ -99,3 +99,116 @@ describe("copilot changes", () => {
     expect(String(compactGraph(long).nodes[0].config.sample).length).toBeLessThan(260);
   });
 });
+
+// ─── Mission 21: approvals, parallel branches, error policies, run settings ───────────────────────
+
+describe("error policies and exits", () => {
+  it("a step's exits follow its error policy; the older checkbox reads as “continue”", async () => {
+    const { errorPolicy, handlesOf } = await import("@/modules/workflows/nodes");
+    expect(handlesOf({ type: "ai.generate", config: {} })).toEqual(["out"]);
+    expect(handlesOf({ type: "ai.generate", config: { on_error: "branch" } })).toEqual(["out", "error"]);
+    // Only steps that can fail without stopping the run have one.
+    expect(handlesOf({ type: "ai.decide", config: { on_error: "branch" } })).toEqual(["true", "false"]);
+    expect(handlesOf({ type: "logic.parallel" })).toEqual(["b1", "b2", "b3"]);
+    expect(errorPolicy({ continue_on_error: true })).toBe("continue");
+    expect(errorPolicy({ on_error: "nonsense" })).toBe("stop");
+  });
+
+  it("an “error” link is valid only while the step follows its error branch", () => {
+    const graph = g([["t", "trigger.manual"], ["a", "ai.generate", { prompt: "x", on_error: "branch" }], ["b", "logic.set", { name: "b" }]], [["t", "a"], ["a", "b", "error"]]);
+    expect(validateGraph(graph).filter((i) => i.code === "bad_handle")).toEqual([]);
+    const off = { ...graph, nodes: graph.nodes.map((n) => (n.id === "a" ? { ...n, config: { prompt: "x" } } : n)) };
+    expect(validateGraph(off)).toContainEqual({ node: "a", code: "bad_handle" });
+  });
+
+  it("turning the error branch off removes its links (editor and copilot alike)", async () => {
+    const { setStepConfig } = await import("@/modules/workflows/editing");
+    const graph = g([["t", "trigger.manual"], ["a", "ai.generate", { prompt: "x", on_error: "branch" }], ["b", "logic.set", { name: "b" }], ["c", "logic.set", { name: "c" }]], [["t", "a"], ["a", "b"], ["a", "c", "error"]]);
+    const edited = setStepConfig(graph, "a", { prompt: "x", on_error: "stop" });
+    expect(edited.edges.map((e) => `${e.source}>${e.target}:${e.handle}`)).toEqual(["t>a:out", "a>b:out"]);
+    const viaCopilot = applyOps(graph, [{ op: "update_node", id: "a", config: { on_error: "continue" } }]).graph;
+    expect(viaCopilot.edges.some((e) => e.handle === "error")).toBe(false);
+    expect(viaCopilot.nodes.find((n) => n.id === "a")!.config.on_error).toBe("continue");
+  });
+});
+
+describe("parallel branches in the editor", () => {
+  it("a split needs two linked branches; a join two inputs", () => {
+    const one = g([["t", "trigger.manual"], ["p", "logic.parallel"], ["a", "logic.set", { name: "a" }]], [["t", "p"], ["p", "a", "b1"]]);
+    expect(validateGraph(one)).toContainEqual({ node: "p", code: "few_branches" });
+    const two = g(
+      [["t", "trigger.manual"], ["p", "logic.parallel"], ["a", "logic.set", { name: "a" }], ["b", "logic.set", { name: "b" }], ["j", "logic.join"]],
+      [["t", "p"], ["p", "a", "b1"], ["p", "b", "b2"], ["a", "j"], ["b", "j"]],
+    );
+    expect(validateGraph(two)).toEqual([]);
+    expect(validateGraph({ ...two, edges: two.edges.filter((e) => !(e.source === "b" && e.target === "j")) })).toContainEqual({ node: "j", code: "few_inputs" });
+  });
+
+  it("a step added after each branch gets its own column (no step lands on another)", () => {
+    let graph = g([["t", "trigger.manual"], ["p", "logic.parallel"]], [["t", "p"]]);
+    for (const handle of ["b1", "b2", "b3"]) graph = applyOps(graph, [{ op: "add_node", type: "logic.set", config: { name: handle }, after: "p", handle }]).graph;
+    const xs = graph.nodes.filter((n) => n.type === "logic.set").map((n) => n.position.x);
+    expect(new Set(xs).size).toBe(3);
+    expect(graph.edges.filter((e) => e.source === "p").map((e) => e.handle).sort()).toEqual(["b1", "b2", "b3"]);
+  });
+});
+
+describe("run settings", () => {
+  it("are kept by the copilot's changes, compared by “Mettre à jour”, and cleaned when emptied", async () => {
+    const { sameSteps, setRunSettings } = await import("@/modules/workflows/editing");
+    const base = g([["t", "trigger.manual"], ["a", "logic.set", { name: "a" }]], [["t", "a"]]);
+    const limited = setRunSettings(base, { budget: 5, approveSensitive: true });
+    expect(limited.settings).toEqual({ budget: 5, approveSensitive: true });
+    expect(applyOps(limited, [{ op: "update_node", id: "a", config: { value: "x" } }]).graph.settings).toEqual({ budget: 5, approveSensitive: true });
+    expect(sameSteps(base, limited)).toBe(false);
+    expect(sameSteps(limited, setRunSettings(limited, {}))).toBe(true);
+    const cleared = setRunSettings(limited, { budget: undefined, approveSensitive: false });
+    expect(cleared.settings).toBeUndefined();
+    expect(sameSteps(base, cleared)).toBe(true);
+  });
+
+  it("the steps a run may take never exceed the engine's limit", async () => {
+    const { maxStepsOf } = await import("@/modules/workflows/graph");
+    expect(maxStepsOf({ nodes: [], edges: [] })).toBe(400);
+    expect(maxStepsOf({ nodes: [], edges: [], settings: { maxSteps: 12 } })).toBe(12);
+  });
+});
+
+describe("approval previews", () => {
+  const graph = g(
+    [
+      ["t", "trigger.manual"],
+      ["ok", "logic.approval"],
+      ["ai", "ai.generate", { prompt: "x" }],
+      ["mail", "action.email_send", { connection: "c1", to: "{{trigger.to}}", subject: "Devis {{vars.client}}", body: "{{steps.ai.text}}" }],
+      ["slack", "action.slack_post", { connection: "c2", channel: "C1", text: "Envoyé à {{trigger.to}}" }],
+    ],
+    [["t", "ok"], ["ok", "ai"], ["ai", "mail"], ["ok", "slack"]],
+  );
+
+  it("shows the first action of each path after the approval, with the values known now", async () => {
+    const { nextActions, previewAction } = await import("@/modules/workflows/approval");
+    const actions = nextActions(graph, "ok");
+    expect(actions.map((n) => n.id).sort()).toEqual(["mail", "slack"]);
+    const scope = { trigger: { to: "lea@client.test" }, steps: {}, vars: { client: "Atlas" } };
+    const mail = previewAction(graph.nodes.find((n) => n.id === "mail")!, scope);
+    // The connection is not shown; a value from a step not run yet stays a variable.
+    expect(mail.fields).toEqual([
+      { key: "to", value: "lea@client.test" },
+      { key: "subject", value: "Devis Atlas" },
+      { key: "body", value: "{{steps.ai.text}}" },
+    ]);
+  });
+
+  it("answers within 1 to 168 hours (24 by default), and reads back only well-formed previews", async () => {
+    const { approvalHours, readPreview } = await import("@/modules/workflows/approval");
+    expect([approvalHours({}), approvalHours({ expires: 2 }), approvalHours({ expires: 9999 }), approvalHours({ expires: -1 })]).toEqual([24, 2, 168, 24]);
+    const read = readPreview([{ node: "m", type: "action.email_send", fields: [{ key: "to", value: "a@b.test", spans: [{ start: 0, end: 8, category: "email" }, { start: 5, end: 99, category: "email" }] }] }, { bad: true }, "x"]);
+    expect(read).toEqual([{ node: "m", type: "action.email_send", fields: [{ key: "to", value: "a@b.test", spans: [{ start: 0, end: 8, category: "email" }] }] }]);
+  });
+
+  it("fills what it knows and keeps the rest written as a variable", async () => {
+    const { fillKnown } = await import("@/modules/workflows/graph");
+    expect(fillKnown("{{trigger.a}} / {{steps.done.text}} / {{steps.later.text}} / {{vars.x}}", { trigger: { a: 1 }, steps: { done: { text: "ok" } }, vars: {} })).toBe("1 / ok / {{steps.later.text}} / ");
+  });
+});

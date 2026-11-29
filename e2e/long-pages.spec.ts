@@ -62,7 +62,8 @@ test("a long conversation opens on its latest messages; earlier ones come on req
   // Answers are articles: half of the messages shown.
   const answers = main.locator("article");
   await expect(main.getByText("Message numéro 118", { exact: true })).toBeVisible();
-  await expect(answers).toHaveCount(20);
+  // The latest 20 messages: 10 answers (PERFORMANCE_BASELINE §4 item 5).
+  await expect(answers).toHaveCount(10);
   // The person's messages (the title in the header may still read "Premier message").
   const firstQuestion = main.locator(".group\\/user").getByText("Premier message", { exact: true });
   await expect(firstQuestion).toHaveCount(0);
@@ -72,8 +73,8 @@ test("a long conversation opens on its latest messages; earlier ones come on req
       await main.getByRole("button", { name: label }).click({ timeout: 2_000 });
       await expect(answers).toHaveCount(count, { timeout: 1_000 });
     }).toPass();
-  await showEarlier("Afficher les messages précédents (80)", 50);
-  await showEarlier("Afficher les messages précédents (20)", 60);
+  await showEarlier("Afficher les messages précédents (100)", 40);
+  await showEarlier("Afficher les messages précédents (40)", 60);
   await expect(firstQuestion).toBeVisible();
   await expect(main.getByRole("button", { name: /Afficher les messages précédents/ })).toHaveCount(0);
   // A new message still shows at the bottom.
@@ -82,7 +83,7 @@ test("a long conversation opens on its latest messages; earlier ones come on req
   await page.getByRole("button", { name: "Envoyer" }).click();
   await expect(main.getByText("Et maintenant ?", { exact: true })).toBeVisible();
   await expect(page.locator('article[aria-busy="true"]')).toHaveCount(0, { timeout: 20_000 });
-  await expect(answers).toHaveCount(21);
+  await expect(answers).toHaveCount(11);
 });
 
 test("our console's companies list draws 50 rows at a time; the search looks through all", async ({ browser }) => {

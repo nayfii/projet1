@@ -9,10 +9,11 @@ import { cn } from "@/lib/utils";
 import { linkCitations } from "@/modules/memory/citations";
 import { parseChartSpec } from "../chart-spec";
 import { Chart } from "./chart";
-import { editPlanSchema } from "@/modules/render/edit-plan";
-import { EditPlanView } from "@/modules/render/ui/edit-plan-view";
 import { ArtifactCard } from "@/modules/artifacts/ui/artifact-card";
 import type { ArtifactKind } from "@/modules/artifacts/parse";
+
+// The Video Editor's plan (and the zod check it needs) is loaded only when an answer holds one.
+const EditPlanBlock = React.lazy(() => import("@/modules/render/ui/edit-plan-block"));
 
 /**
  * AI answers rendered as Markdown. Raw HTML in the text is never rendered (react-markdown's default),
@@ -83,10 +84,14 @@ const components: Components = {
     if (copyKind) return <CopyBlock kind={copyKind as CopyKind} text={text.replace(/\n$/, "")} />;
     // Motion Design: the animation is previewed under the answer; its code stays available, folded.
     if (lang.includes("language-hyperframes")) return <FoldedCode>{children}</FoldedCode>;
-    // Video Editor: the edit plan shown as cuts and texts.
+    // Video Editor: the edit plan shown as cuts and texts (the code until it is a valid plan).
     if (lang.includes("language-editplan")) {
-      const plan = parseEditPlan(text);
-      if (plan) return <EditPlanView plan={plan} />;
+      const code = <CodeBlock>{children}</CodeBlock>;
+      return (
+        <React.Suspense fallback={code}>
+          <EditPlanBlock text={text}>{code}</EditPlanBlock>
+        </React.Suspense>
+      );
     }
     return <CodeBlock>{children}</CodeBlock>;
   },
@@ -105,15 +110,6 @@ function FoldedCode({ children }: { children: React.ReactNode }) {
       <CodeBlock>{children}</CodeBlock>
     </details>
   );
-}
-
-function parseEditPlan(text: string) {
-  try {
-    const parsed = editPlanSchema.safeParse(JSON.parse(text));
-    return parsed.success ? parsed.data : null;
-  } catch {
-    return null;
-  }
 }
 
 type CopyKind = "email" | "message" | "linkedin" | "prompt" | "text";

@@ -1,4 +1,5 @@
 import "server-only";
+import { readPages } from "@/lib/supabase/pages";
 import { createClient } from "@/lib/supabase/server";
 import type { ProviderId } from "@/modules/providers/types";
 
@@ -69,9 +70,10 @@ export async function getCompanyAiSettings(companyId: string) {
 /** Platform console: credits and estimated AI cost per company this month (no content). */
 export async function getPlatformCompanyCredits() {
   const supabase = await createClient();
-  const { data } = await supabase.rpc("platform_company_credits");
+  // One row per company: read page by page past the API's 1,000-row limit (ordered on the company id).
+  const data = await readPages((start, end) => supabase.rpc("platform_company_credits").order("company_id").range(start, end));
   return new Map(
-    (data ?? []).map((r) => [
+    data.map((r) => [
       r.company_id,
       {
         limit: Number(r.credit_limit),

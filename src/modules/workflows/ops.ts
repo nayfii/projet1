@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { GRID, reachable, type WfGraph, type WfNode } from "./graph";
-import { nodeDef } from "./nodes";
+import { handlesOf, nodeDef } from "./nodes";
 
 /**
  * The changes the copilot may make to a workflow (CLAUDE.md §12: "it really modifies the workflow"). The
@@ -19,7 +19,7 @@ export type GraphOp = z.infer<typeof opSchema>;
 
 const allowedConfig = (type: string, config: Record<string, unknown>) => {
   const def = nodeDef(type);
-  const keys = new Set([...(def?.fields.map((f) => f.key) ?? []), "continue_on_error", "label"]);
+  const keys = new Set([...(def?.fields.map((f) => f.key) ?? []), ...(def?.canContinue ? ["continue_on_error", "on_error"] : []), "label"]);
   return Object.fromEntries(Object.entries(config).filter(([k]) => keys.has(k)));
 };
 
@@ -39,7 +39,7 @@ export function linkAllowed(graph: WfGraph, source: string, target: string, hand
   const to = graph.nodes.find((n) => n.id === target);
   if (!to || source === target || !graph.nodes.some((n) => n.id === source)) return false;
   if (nodeDef(to.type)?.category === "trigger") return false;
-  if (!nodeDef(graph.nodes.find((n) => n.id === source)!.type)?.handles.includes(handle)) return false;
+  if (!handlesOf(graph.nodes.find((n) => n.id === source)!).includes(handle)) return false;
   if (graph.edges.some((e) => e.source === source && e.target === target)) return false;
   return !reachable(graph, target).has(source);
 }
@@ -52,7 +52,8 @@ function freshId(graph: WfGraph): string {
 
 /** Applies the changes that are valid; the others are reported (and the graph stays as it was for them). */
 export function applyOps(graph: WfGraph, ops: GraphOp[]): { graph: WfGraph; applied: number; rejected: number } {
-  const g: WfGraph = { nodes: graph.nodes.map((n) => ({ ...n, config: { ...n.config } })), edges: graph.edges.map((e) => ({ ...e })) };
+  // The workflow's own settings (budget, steps, approvals) are not the copilot's to change: kept as they are.
+  const g: WfGraph = { ...graph, nodes: graph.nodes.map((n) => ({ ...n, config: { ...n.config } })), edges: graph.edges.map((e) => ({ ...e })) };
   let applied = 0;
   let rejected = 0;
   const has = (id: string) => g.nodes.some((n) => n.id === id);
@@ -66,12 +67,14 @@ export function applyOps(graph: WfGraph, ops: GraphOp[]): { graph: WfGraph; appl
         }
         const id = op.id && !has(op.id) ? op.id : freshId(g);
         const after = op.after && has(op.after) ? g.nodes.find((n) => n.id === op.after)! : null;
-        const handles = after ? (nodeDef(after.type)?.handles ?? ["out"]) : [];
+        const handles = after ? handlesOf(after) : [];
         const handle = after ? (op.handle && handles.includes(op.handle) ? op.handle : handles[0]) : "out";
         const lowest = [...g.nodes].sort((a, b) => b.position.y - a.position.y)[0];
-        // A second exit (No, Done) opens a column to the right; the first one goes straight down.
+        // The first exit goes straight down; each next one (No, Done, Erreur…) a column further right. The
+        // branches of "En parallèle" sit under their exits: left, centre, right.
+        const column = handles.indexOf(handle) - (after?.type === "logic.parallel" ? 1 : 0);
         const position = after
-          ? { x: after.position.x + (handles.indexOf(handle) > 0 ? GRID.column : 0), y: after.position.y + GRID.row }
+          ? { x: after.position.x + column * GRID.column, y: after.position.y + GRID.row }
           : { x: lowest?.position.x ?? 0, y: (lowest?.position.y ?? -GRID.row) + GRID.row };
         const node: WfNode = { id, type: op.type, position, config: allowedConfig(op.type, op.config) };
         g.nodes.push(node);
@@ -100,6 +103,9 @@ export function applyOps(graph: WfGraph, ops: GraphOp[]): { graph: WfGraph; appl
         }
         node.type = type;
         node.config = allowedConfig(type, { ...node.config, ...op.config });
+        // Links leaving by an exit the step no longer has (an error branch turned off, another type) go.
+        const exits = handlesOf(node);
+        g.edges = g.edges.filter((e) => e.source !== node.id || exits.includes(e.handle));
         applied++;
         break;
       }
@@ -122,7 +128,7 @@ export function applyOps(graph: WfGraph, ops: GraphOp[]): { graph: WfGraph; appl
       }
       case "connect": {
         const source = g.nodes.find((n) => n.id === op.source);
-        if (!source || !nodeDef(source.type)?.handles.includes(op.handle) || !linkAllowed(g, op.source, op.target, op.handle)) {
+        if (!source || !handlesOf(source).includes(op.handle) || !linkAllowed(g, op.source, op.target, op.handle)) {
           rejected++;
           break;
         }

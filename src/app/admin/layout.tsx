@@ -1,4 +1,6 @@
 import { getLocale, getTranslations } from "next-intl/server";
+import { NextIntlClientProvider } from "next-intl";
+import { clientMessages } from "@/i18n/client-messages";
 import { requireCompanyAdmin } from "@/lib/auth/guards";
 import { hasScope } from "@/lib/auth/context";
 import { AppShell, type NavItem, type NavSection } from "@/components/shell/app-shell";
@@ -51,19 +53,21 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const sections = allSections.filter((s) => s.items.length > 0);
 
   return (
-    <AppShell
-      sections={sections}
-      context={{ title: t("title"), subtitle: `${ctx.active.companyName} · ${tRoles(ctx.active.role)}` }}
-      user={{ name: ctx.profile.fullName, email: ctx.user.email, avatarUrl: ctx.profile.avatarUrl }}
-      menuLinks={[
-        { href: "/profile", label: t("profile"), icon: "profile" },
-        ...(ctx.isPlatformAdmin ? [{ href: "/platform", label: tNav("platformConsole"), icon: "console" as const }] : []),
-      ]}
-      footerLink={{ href: "/", label: t("backToApp"), icon: "back" }}
-      locale={(await getLocale()) as "fr" | "en"}
-      labels={await getShellLabels()}
-    >
-      {children}
-    </AppShell>
+    <NextIntlClientProvider messages={await clientMessages("admin")}>
+      <AppShell
+        sections={sections}
+        context={{ title: t("title"), subtitle: `${ctx.active.companyName} · ${tRoles(ctx.active.role)}` }}
+        user={{ name: ctx.profile.fullName, email: ctx.user.email, avatarUrl: ctx.profile.avatarUrl }}
+        menuLinks={[
+          { href: "/profile", label: t("profile"), icon: "profile" },
+          ...(ctx.isPlatformAdmin ? [{ href: "/platform", label: tNav("platformConsole"), icon: "console" as const }] : []),
+        ]}
+        footerLink={{ href: "/", label: t("backToApp"), icon: "back" }}
+        locale={(await getLocale()) as "fr" | "en"}
+        labels={await getShellLabels()}
+      >
+        {children}
+      </AppShell>
+    </NextIntlClientProvider>
   );
 }

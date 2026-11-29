@@ -29,6 +29,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { LiquidGlass } from "@/components/ui/liquid-glass";
 import { HoverPill } from "@/components/shell/hover-pill";
 import { useSidebarFold } from "@/components/shell/use-sidebar-fold";
+import { NavigationPending } from "@/components/shell/navigation-pending";
 import { cn } from "@/lib/utils";
 import { CommandMenu } from "./command";
 import { CreateDialog, type CreateKind, type CreateDefaults } from "./create";
@@ -143,7 +144,7 @@ export function StudioShell({ children }: { children: React.ReactNode }) {
             </div>
           </LiquidGlass>
           <main className="min-w-0 flex-1 animate-space-in" id="studio-main">
-            {children}
+            <NavigationPending variant="studio">{children}</NavigationPending>
           </main>
         </div>
         <StudioPanel />

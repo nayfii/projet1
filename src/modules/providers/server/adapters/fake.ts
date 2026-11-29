@@ -1,13 +1,19 @@
 import "server-only";
-import type { ChatEvent, ChatProvider, ChatRequest, ProviderErrorCode, ProviderId } from "../../types";
+import { createHash } from "node:crypto";
+import type { ChatEvent, ChatMessage, ChatProvider, ChatRequest, ProviderErrorCode, ProviderId } from "../../types";
 import { estimateTokens } from "../../tokens";
+
+/** First line of the workspace's per-turn context (`conversations/system-prompt.ts` TURN_CONTEXT_TITLE). */
+const TURN_CONTEXT = "[Context for this message, added by the workspace";
 
 /**
  * SIMULATED provider for automated tests (AI_FAKE_PROVIDER=true). It never calls a real API.
  * Its answers start with "[TEST]" so a simulated answer can never be mistaken for a real one.
  * Writing "[[fail:<code>]]" in a message simulates that provider error (e.g. [[fail:rate_limited]]);
- * "[[fail:<code>@<provider>]]" fails only with that provider (e.g. [[fail:unavailable@google]]).
+ * "[[fail:<code>@<provider>]]" fails only with that provider (e.g. [[fail:unavailable@google]]); several can be written.
  * "[[slow]]" writes the answer slowly (about 3 seconds), to test what happens mid-answer.
+ * Like a real model it stops at `maxOutputTokens` (finish reason "length"), and it simulates a provider's
+ * prompt cache (`simulatedCache`) so the cached tokens recorded can be tested: they are NOT a real provider's.
  */
 export function createFakeProvider(id: ProviderId): ChatProvider {
   return {
@@ -15,9 +21,13 @@ export function createFakeProvider(id: ProviderId): ChatProvider {
     isConfigured: () => true,
     async *stream(request: ChatRequest, signal: AbortSignal): AsyncIterable<ChatEvent> {
       const last = request.messages.at(-1);
-      const text = last?.content.map((p) => (p.type === "text" ? p.text : "[image]")).join(" ") ?? "";
-      const match = /\[\[fail:([a-z_]+)(?:@([a-z]+))?\]\]/.exec(text);
-      const failure = match && (!match[2] || match[2] === id) ? match[1] : null;
+      // The workspace's per-turn context comes before the person's words in their message (R7): it is read
+      // like the system prompt (passages, colleagues), and left out of "the last message".
+      const turnContext = last?.content.flatMap((p) => (p.type === "text" && p.text.startsWith(TURN_CONTEXT) ? [p.text] : [])).join("\n") ?? "";
+      const text = last?.content.filter((p) => !(p.type === "text" && p.text.startsWith(TURN_CONTEXT))).map((p) => (p.type === "text" ? p.text : "[image]")).join(" ") ?? "";
+      const prompt = turnContext ? `${request.system}\n\n${turnContext}` : request.system;
+      // Several may be written ("[[fail:unavailable@anthropic]] [[fail:unavailable@openai]]"): each fails its provider.
+      const failure = [...text.matchAll(/\[\[fail:([a-z_]+)(?:@([a-z]+))?\]\]/g)].find((m) => !m[2] || m[2] === id)?.[1] ?? null;
       if (failure) {
         yield { type: "error", error: { code: failure as ProviderErrorCode, retryable: failure === "rate_limited" } };
         return;
@@ -39,6 +49,12 @@ export function createFakeProvider(id: ProviderId): ChatProvider {
       // Knowledge import: a few sentences of each item stand in for a real model's selection.
       if (request.system.startsWith("Task: select knowledge from imported conversations.")) {
         yield* simulated(JSON.stringify({ items: simulatedImport(text) }));
+        return;
+      }
+      // The summary of a conversation's earlier part (Mission 10): the start of each message, in order.
+      if (request.system.startsWith("Task: summarise a conversation.")) {
+        const lines = text.replace(/<data\b[^>]*>\n?|\n?<\/data>/g, "").split("\n").filter((l) => /^(Person|Assistant|Earlier summary)\b/.test(l));
+        yield* simulated(`[TEST] Résumé : ${lines.map((l) => l.replace(/^[^:]+:\s*/, "").split(/\s+/).slice(0, 8).join(" ")).join(" / ").slice(0, 1500)}`);
         return;
       }
       // Memory tasks expect JSON.
@@ -107,10 +123,10 @@ export function createFakeProvider(id: ProviderId): ChatProvider {
       }
       const userTurns = request.messages.filter((m) => m.role === "user").length;
       // Memory passages are numbered "[S1] …" in the system prompt: cite the first one, like a real model would.
-      const passages = [...request.system.matchAll(/^\[S(\d+)\] /gm)].length;
+      const passages = [...prompt.matchAll(/^\[S(\d+)\] /gm)].length;
       const images = request.messages.flatMap((m) => m.content).filter((p) => p.type === "image").length;
       // Who Can Help: suggest a listed colleague whose declared expertise appears in the question.
-      const colleagues = request.system.split("## Colleagues who can help")[1] ?? "";
+      const colleagues = prompt.split("## Colleagues who can help")[1] ?? "";
       const helper = [...colleagues.matchAll(/^- (.+?): (.+)$/gm)].find((m) =>
         m[2].split(",").some((skill) => skill.trim().length >= 4 && text.toLowerCase().includes(skill.trim().toLowerCase())),
       );
@@ -150,16 +166,52 @@ export function createFakeProvider(id: ProviderId): ChatProvider {
         ...(/language is `hyperframes`/.test(request.system) ? ["", ...sampleComposition(text)] : []),
         ...(/language is `editplan`/.test(request.system) ? ["", ...sampleEditPlan(text)] : []),
       ].join("\n");
-      for (const word of answer.split(/(?<=\s)/)) {
+      // Like a real model: the answer stops at the output limit it was given.
+      const limitChars = Math.max(1, Math.floor(request.maxOutputTokens * 3.5));
+      const cut = answer.length > limitChars;
+      const written = cut ? answer.slice(0, limitChars) : answer;
+      for (const word of written.split(/(?<=\s)/)) {
         if (signal.aborted) return;
         await new Promise((resolve) => setTimeout(resolve, text.includes("[[slow]]") ? 80 : 8));
         yield { type: "text", delta: word };
       }
       const input = estimateTokens(request.system) + request.messages.reduce((sum, m) => sum + estimateTokens(m.content.map((p) => (p.type === "text" ? p.text : "")).join("")), 0);
-      yield { type: "usage", usage: { inputTokens: input, outputTokens: estimateTokens(answer), cachedInputTokens: 0 } };
-      yield { type: "done", finishReason: "stop" };
+      yield { type: "usage", usage: { inputTokens: input, outputTokens: estimateTokens(written), cachedInputTokens: Math.min(input, simulatedCache(id, request)) } };
+      yield { type: "done", finishReason: cut ? "length" : "stop" };
     },
   };
+}
+
+/**
+ * Test mode only: a provider's short-lived prompt cache, imitated. Anthropic keeps a prefix only where it was
+ * marked (`cacheSystem`, `cacheMark`); OpenAI and Gemini keep any prefix by themselves (here: at message
+ * boundaries). From 1,024 tokens, for 5 minutes, per provider. Returns the tokens read from it for this request.
+ */
+const CACHE = new Map<string, number>();
+const CACHE_MS = 5 * 60_000;
+const CACHE_MIN_TOKENS = 1024;
+function simulatedCache(provider: ProviderId, request: ChatRequest): number {
+  const now = Date.now();
+  const explicit = provider === "anthropic";
+  const boundaries: { chars: number; hash: string; marked: boolean }[] = [];
+  const hash = createHash("sha256");
+  hash.update(`${provider}\u0000${request.apiModelId}\u0000${request.system}`);
+  let chars = request.system.length;
+  boundaries.push({ chars, hash: hash.copy().digest("hex"), marked: Boolean(request.cacheSystem) });
+  request.messages.forEach((m: ChatMessage) => {
+    const body = m.content.map((p) => (p.type === "text" ? p.text : `[image ${p.data.length}]`)).join("\u0003");
+    hash.update(`\u0001${m.role}\u0002${body}`);
+    chars += body.length;
+    boundaries.push({ chars, hash: hash.copy().digest("hex"), marked: Boolean(m.cacheMark) });
+  });
+  let hit = 0;
+  for (const b of boundaries) {
+    const at = CACHE.get(b.hash);
+    if (at !== undefined && now - at < CACHE_MS && Math.ceil(b.chars / 3.5) >= CACHE_MIN_TOKENS) hit = Math.ceil(b.chars / 3.5);
+  }
+  for (const b of boundaries) if ((!explicit || b.marked) && Math.ceil(b.chars / 3.5) >= CACHE_MIN_TOKENS) CACHE.set(b.hash, now);
+  if (CACHE.size > 2000) for (const [key, at] of CACHE) if (now - at >= CACHE_MS || CACHE.size > 2000) CACHE.delete(key);
+  return hit;
 }
 
 const MONTHS: Record<string, string> = {

@@ -518,7 +518,15 @@
       "settings_apps": "changed the apps offered to every company",
       "settings_web_search_rate": "set the price of web search",
       "settings_avatar_rate": "set the price of 3D avatars",
-      "settings_image_rate": "set the price of images"
+      "settings_image_rate": "set the price of images",
+      "workflow_activated": "turned a workflow on",
+      "workflow_paused": "paused a workflow",
+      "workflow_deleted": "deleted a workflow",
+      "workflow_webhook_secret": "created or replaced a workflow's webhook secret",
+      "workflow_approval_requested": "a workflow asked for approval",
+      "workflow_approval_approved": "approved a workflow step",
+      "workflow_approval_refused": "refused a workflow step",
+      "workflow_approval_expired": "a workflow approval expired unanswered"
     },
     "filterCategory": "Type",
     "filterPerson": "Person",
@@ -533,7 +541,8 @@
       "conversations": "Shared conversations",
       "agents": "Agents and tools",
       "ai": "AI and quotas",
-      "video": "Video"
+      "video": "Video",
+      "workflows": "Workflows"
     },
     "periods": {
       "7": "Last 7 days",
@@ -786,7 +795,10 @@
       "quality": "quality first",
       "balance": "good quality / cost balance",
       "capacity": "large reading capacity",
-      "vision": "can read images"
+      "vision": "can read images",
+      "complex": "complex request, most capable model",
+      "long_history": "long conversation to read",
+      "retry": "new attempt with a more capable model"
     },
     "thinking": "Preparing the answer",
     "providerErrors": {
@@ -799,7 +811,8 @@
       "context_too_long": "The conversation is too long for this model. Try a model with more capacity or start a new conversation.",
       "content_filtered": "{model} declined to answer this request (provider content filter).",
       "invalid_request": "{model} could not process this request. Try rephrasing it or another model.",
-      "unknown": "Something unexpected went wrong. Please try again."
+      "unknown": "Something unexpected went wrong. Please try again.",
+      "budget_exceeded": "This answer exceeds the credit budget your company set for this app. Shorten the request or ask an administrator to raise the budget."
     },
     "stopped": "Answer stopped.",
     "inProgressElsewhere": "Answer in progress…",
@@ -935,7 +948,8 @@
     "earlierMessages": "{count, plural, one {Show the earlier message} other {Show earlier messages (#)}}",
     "olderNotLoaded": "{count, plural, one {The first message of this conversation is not shown here.} other {The first # messages of this conversation are not shown here.}}",
     "renameNotSaved": "The new name was not saved: the previous one is back.",
-    "changeNotSaved": "The change was not saved."
+    "changeNotSaved": "The change was not saved.",
+    "fallbackNote": "{from} was unavailable: answered by {to}."
   },
   "quota": {
     "warningUser": "You have used {percent}% of your AI credits this month.",
@@ -1004,7 +1018,8 @@
       "dictation": "Voice dictation",
       "title": "Conversation titles",
       "image": "Images",
-      "workflow": "Workflows"
+      "workflow": "Workflows",
+      "summary": "Summaries of long conversations"
     },
     "limitLabel": "Limit: {limit}",
     "noLimit": "No personal limit",
@@ -1115,7 +1130,9 @@
     "imageRateSaved": "Image rate saved.",
     "imageRateCredits": "Credits per image",
     "imageRateCost": "Estimated cost (USD)",
-    "imageRateSave": "Save"
+    "imageRateSave": "Save",
+    "sortOrder": "Order",
+    "sortOrderHint": "Order in the lists; at equal fit, Auto prefers the lowest."
   },
   "memory": {
     "title": "Consciousness",
@@ -1939,7 +1956,11 @@
     "videoTooBig": "The video \"{name}\" is larger than 200 MB.",
     "uploadingFiles": "Sending files… {done}/{total}",
     "moreOptions": "{count, plural, one {# more option} other {# more options}}",
-    "missingFields": "Fill in to run: {fields}"
+    "missingFields": "Fill in to run: {fields}",
+    "adaptBudget": "Budget per answer (credits)",
+    "adaptBudgetHint": "Beyond it, the request is not sent or the answer stops, with an explanation. Empty: the quotas only.",
+    "adaptBudgetInvalid": "A number between 0 and 100,000.",
+    "adaptBudgetNone": "None"
   },
   "exports": {
     "defaultTitle": "Document",
@@ -2097,7 +2118,8 @@
       "context_too_long": "request too long",
       "content_filtered": "refused by the safety filter",
       "invalid_request": "request rejected",
-      "unknown": "unknown error"
+      "unknown": "unknown error",
+      "budget_exceeded": "app budget reached"
     },
     "renderTitle": "Video render engine",
     "render": {
@@ -2194,6 +2216,28 @@
         "total": "Total until the answer is written"
       },
       "stagesNote": "Measured by our server from the moment the request arrives, for each chat answer (durations only). The stages after the answer (Source Proof, credits, learning) are in the server logs (chat.turn)."
+    },
+    "models": {
+      "title": "By model (24 hours)",
+      "description": "Outages (provider unavailable, overloaded, out of credit…) make Auto and the automatic failover choose another model.",
+      "noTraffic": "No request to a model in the last 24 hours.",
+      "model": "Model",
+      "requests": "Requests",
+      "outages": "Outages",
+      "outagesValue": "{count} ({rate})",
+      "firstToken": "First character (median / 95%)",
+      "pair": "{a} / {b}",
+      "latency": "Median duration",
+      "cached": "Read from cache",
+      "status": "Status",
+      "milliseconds": "{ms} ms",
+      "seconds": "{s} s",
+      "state": {
+        "operational": "Operational",
+        "degraded": "Disturbed",
+        "down": "Down"
+      },
+      "note": "Counted from our own requests. \"Read from cache\": share of the tokens sent that the provider reported reading from its prompt cache."
     }
   },
   "avatar": {
@@ -2257,7 +2301,9 @@
     "webSearchTitle": "Web search",
     "webSearchBody": "ChatGPT, Claude and Gemini can search the web (news, prices, recent facts) and cite the pages they used. The search is run by the AI provider, from what it received (after Hide). Each search costs credits.",
     "imagesTitle": "Images",
-    "imagesBody": "Create or edit images in the chat with ChatGPT's image model. The description goes to OpenAI (masked by protection), attached photos as they are."
+    "imagesBody": "Create or edit images in the chat with ChatGPT's image model. The description goes to OpenAI (masked by protection), attached photos as they are.",
+    "fallbackTitle": "Stand-in when the chosen model is unavailable",
+    "fallbackBody": "When the provider of the model someone chose is down, another allowed model answers, with a note under the answer. Auto always switches models in that case."
   },
   "dictation": {
     "start": "Dictate",
@@ -3767,7 +3813,10 @@
       "action_canva_design": "Create a Canva design",
       "action_memory_entry": "Add to Consciousness",
       "action_run_workflow": "Start another workflow",
-      "action_crm_update": "Update the CRM"
+      "action_crm_update": "Update the CRM",
+      "logic_approval": "Ask for approval",
+      "logic_parallel": "In parallel",
+      "logic_join": "Join branches"
     },
     "desc": {
       "trigger_manual": "You start the workflow yourself, with a text or data.",
@@ -3802,7 +3851,10 @@
       "action_canva_design": "Creates a blank design to complete in Canva.",
       "action_memory_entry": "Adds an entry to a memory the author may write in.",
       "action_run_workflow": "Starts another active workflow (3 levels at most).",
-      "action_crm_update": "Coming soon."
+      "action_crm_update": "Coming soon.",
+      "logic_approval": "The workflow stops and shows you what comes next; it resumes when you approve, and stops if you refuse or nobody answers in time. You are notified in Cendr (Workflows → To approve), not by e-mail yet.",
+      "logic_parallel": "Runs up to three branches at the same time; \"Join branches\" gathers their results.",
+      "logic_join": "Waits for every branch, or only the first to arrive (the others stop), then goes on."
     },
     "field": {
       "sample": "Test data",
@@ -3846,7 +3898,10 @@
       "kind": "Type",
       "space": "Memory",
       "workflow": "Workflow",
-      "content": "Content"
+      "content": "Content",
+      "message": "Message for the person approving",
+      "expires": "Time to answer (hours, 24 by default)",
+      "mode": "Go on when"
     },
     "option": {
       "hourly": "Every hour",
@@ -3873,7 +3928,9 @@
       "hours": "hours",
       "presentation": "Presentation",
       "doc": "Document",
-      "whiteboard": "Whiteboard"
+      "whiteboard": "Whiteboard",
+      "all": "every branch has finished",
+      "any": "the first branch arrives"
     },
     "weekday": {
       "1": "Monday",
@@ -3889,7 +3946,11 @@
       "true": "Yes",
       "false": "No",
       "each": "Each",
-      "done": "Done"
+      "done": "Done",
+      "b1": "Branch 1",
+      "b2": "Branch 2",
+      "b3": "Branch 3",
+      "error": "Error"
     },
     "template": {
       "email_digest": {
@@ -3956,7 +4017,9 @@
       "dangling": "Link to a deleted step.",
       "soon": "Step not available yet.",
       "too_many": "Too many steps (50 at most).",
-      "bad_connection": "Connection unavailable for the workflow's author"
+      "bad_connection": "Connection unavailable for the workflow's author",
+      "few_branches": "Link at least two branches.",
+      "few_inputs": "Link at least two branches to this step."
     },
     "sensitivity": {
       "external_message": "Send messages outside (e-mails, invitations), for instance to your clients.",
@@ -3976,7 +4039,10 @@
       "succeeded": "Done",
       "failed": "Failed",
       "skipped": "Skipped",
-      "simulated": "Simulated (not sent)"
+      "simulated": "Simulated (not sent)",
+      "waiting": "Waiting",
+      "refused": "Refused",
+      "expired": "Expired"
     },
     "runError": {
       "owner_inactive": "The workflow's author is no longer active in the company: the workflow is paused.",
@@ -3999,7 +4065,13 @@
       "paused": "Cancelled (workflow paused).",
       "unsupported_file": "File unreadable as text.",
       "invalid_answer": "Unusable AI answer.",
-      "inactive": "App not set up yet."
+      "inactive": "App not set up yet.",
+      "approval_refused": "Approval refused: the workflow stopped, nothing was sent.",
+      "approval_expired": "Nobody approved in time: the workflow stopped, nothing was sent.",
+      "budget_exceeded": "This run's budget was reached: stopped before the next step.",
+      "max_steps": "Most steps for one run reached.",
+      "workflow_loop": "Loop avoided: this workflow was already started higher up in the chain.",
+      "chain_depth": "Too many workflows started one by another (3 levels at most)."
     },
     "batchError": {
       "quota_exceeded": "Credits used up.",
@@ -4019,7 +4091,6 @@
     "choose": "Choose…",
     "modelDefault": "Company's default model",
     "variables": "Variables",
-    "continueOnError": "On error, carry on with the workflow",
     "duplicate": "Duplicate",
     "remove": "Delete",
     "needsSettings": "Settings to complete",
@@ -4104,6 +4175,56 @@
     "closePanel": "Close the panel",
     "issuesTitle": "To fix before Play",
     "retry": "Try again",
-    "reload": "Reload"
+    "reload": "Reload",
+    "onError": {
+      "label": "If this step fails",
+      "stop": "Stop the workflow",
+      "continue": "Go on with the next step",
+      "branch": "Follow the \"Error\" branch",
+      "retryHint": "Reads and AI are retried twice when the service does not answer. An action never is: nothing is sent twice.",
+      "retryHintAction": "An action is never retried: nothing is sent twice."
+    },
+    "runSettings": {
+      "title": "Each run",
+      "budget": "Budget per run (credits)",
+      "budgetHint": "Empty: only your credits limit the run. Reached: it stops before the next step.",
+      "maxSteps": "Most steps",
+      "maxStepsHint": "400 at most. Protects against a loop or a list longer than expected.",
+      "approveSensitive": "Ask me to approve each sensitive action before it goes out",
+      "approveSensitiveHint": "Sending an e-mail, posting a message, writing to an app or to the Conscience: the workflow waits for your yes, showing what will go out.",
+      "open": "Limits and approval"
+    },
+    "approval": {
+      "title": "To approve",
+      "intro": "These workflows wait for your yes before going on.",
+      "waiting": "Waiting for approval",
+      "waitingOther": "Waiting for the approval of the person whose rights the workflow uses.",
+      "waitingUntil": "Waiting until {time}",
+      "before": "Before \"{step}\"",
+      "step": "Step \"{step}\"",
+      "requested": "asked {when}",
+      "expires": "expires {when}",
+      "whatHappens": "What will happen",
+      "noAction": "No action follows this approval: the workflow simply goes on.",
+      "later": "filled in later",
+      "sensitive": "{count, plural, =1 {Hide blurred 1 sensitive passage: click to see it.} other {Hide blurred # sensitive passages: click to see them.}}",
+      "reveal": "Show this passage ({category})",
+      "approve": "Approve",
+      "refuse": "Refuse",
+      "review": "Review",
+      "approved": "Approved: the workflow resumes.",
+      "refused": "Refused: the workflow stops, nothing is sent.",
+      "expiredNow": "Too late: the request expired and the workflow stopped.",
+      "alreadyDecided": "This request was already answered.",
+      "notice": "You are notified here and in the workflow's editor; not by e-mail yet.",
+      "simulated": "In a test nobody is asked: this is what would be asked.",
+      "count": "{count, plural, =1 {1 to approve} other {# to approve}}"
+    },
+    "confirmApproval": "Ask me to approve each sensitive action before it goes out",
+    "confirmApprovalOn": "Each sensitive action will wait for your approval (Workflows → To approve).",
+    "credits": "{credits, plural, =0 {0 credits} one {# credit} other {# credits}}",
+    "branchesRan": "{list} at the same time",
+    "branchesArrived": "Arrived: {list}",
+    "branchesFirst": "First to arrive: {first} (the others stopped)"
   }
 }

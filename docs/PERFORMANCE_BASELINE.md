@@ -270,6 +270,44 @@ No leak signal: after the first tour (code and the router's cache loaded) the he
 pages, with the same DOM nodes and listeners. Five streamed answers add 4.5–5.7 MB and ~600 nodes (ten new
 messages on screen): about 0.9 MB per answer, to watch on long sessions, not a leak by itself.
 
+### 3.8 Tokens and prompt caching (Missions 09–10, 2026-11-29)
+
+A fixed set of chat turns through the real turn (database, RLS, memory with 8 entries, Who Can Help) with the
+simulated provider, before (commit 58b20ce) and after Missions 09–10, same machine:
+`MEASURE_TOKENS=1 MEASURE_OUT=<file> npx vitest run --project integration tests/integration/token-measure.test.ts`
+(`MEASURE_SCENARIOS=new,30` to alternate quick runs). Scenarios: 8 new client-linked conversations (one question
+each); a conversation of 30 messages, then 8 questions; 600 and 1,200 messages (more than one turn reads: 500
+messages), then 8 questions. Input tokens are estimated like the simulated provider (3.5 characters a token).
+The simulated provider has **no real cache**: the harness computes two simulated ones from what was sent —
+"automatic" (OpenAI / Gemini: the longest prefix already sent by the same company, from 1,024 tokens, steps of
+128) and "marks" (Anthropic: a prefix ending at a cache mark of an earlier request). They measure how
+cache-friendly the order is, not a bill; real cached counts come from the providers (`cached_input_tokens`, our
+console's per-model card) once real keys are used. **Answer quality cannot be measured without real keys.**
+
+| 8 answers per scenario | Input tokens per answer (median) | Read from cache, automatic (% of input after the first answer) | Read from cache, Anthropic marks | Input not read from cache, total (marks; summaries included) | Summary calls (their input) |
+|---|---:|---:|---:|---:|---:|
+| New conversations — before → after | 2,324 → 2,469 | 91.6 → 91.4 % (across conversations) | 0 → 65 % | 18,555 → 8,508 | 0 |
+| 30 messages | 5,004 → 5,149 | 55.4 → 80.8 % | 0 → 82.7 % | 40,225 → 9,524 (−76 %) | 0 |
+| 600 messages | 40,718 → 32,459 | 5.2 → 86.1 % | 0 → 86.3 % | 325,695 → 88,628 (−73 %) | 0 → 1 (18,202) |
+| 1,200 messages | 40,919 → 34,292 | 5.2 → 37.0 % | 0 → 37.3 % | 327,303 → 260,484 (−20 %) | 0 → 4 (74,308) |
+
+- The stable system prompt is now cached from the second turn; before, the passages in it changed at every turn
+  and only its first ~2,000 tokens could be reused. Each answer carries ~145 tokens more (the section that says
+  what the turn's context is, and its title line). Output unchanged (simulated answers).
+- Long conversations: the summary folds the oldest 40 % of what was given, so the history after it fits with
+  room and the prompt's beginning stays the same for many turns. With 1,200 messages the summary first catches
+  up (4 background calls of ≤ 60,000 characters in these 8 turns), so the gain starts later; the summaries' input
+  is counted in the total above.
+- Time to first token, server side (`stages.first_token`), alternated runs (3 × new and 30, 2 × 600 and 1,200;
+  medians of the runs' medians), load average 2–3: new 169 → 157 ms, 30 messages 202 → 195 ms, 600 messages
+  714 → 717 ms, 1,200 messages 1,165 → 1,155 ms — unchanged within noise (the simulated provider has no
+  prefill time, so a real cache's speed-up does not show here). The 600 / 1,200-message times are the
+  `messages` RLS cost per row (R6, Mission 28), the same before and after.
+- In the browser (`e2e/perf-baseline.spec.ts`, "data:" and "streaming:", desktop, `PERF_RUNS=3`, alternated
+  twice; production builds of 58b20ce and of the whole tree with these missions — which also holds the parallel
+  front-end work, so only the time to first token is read here): new chat 196 / 232 → 213 / 245 ms, conversation
+  of 600 messages 400 / 364 → 378 / 345 ms — within noise and inside the budgets (≤ 300 ms; 600 messages ≤ 400 ms).
+
 ## 4. Top 10 hotspots (ranked), each with an incremental fix
 
 Ranked by what a person feels (frames lost on frequent actions first), then by how many pages it touches.
@@ -398,3 +436,178 @@ get a row in the spec (cold load, and the interactions and animations they add).
 Pass 1 and pass 2 results (every sample, the summaries, the load average per step) were written by the spec to
 the session's scratch folder and are not kept in the repository; running the commands of §2 writes the same
 JSON for any later comparison.
+
+## 7. After Mission 28 pass 1 (2026-11-29)
+
+Hotspots 1–7 of §4 fixed one by one, each measured with `e2e/perf-baseline.spec.ts` on this machine (4 vCPU,
+SwiftShader, shared with two other agents' builds and test runs: load average 1.3–9 during the runs, recorded
+per step in the JSON). Each step was a production build of **HEAD + the hotspots done so far** (cumulative),
+measured back to back with a build of HEAD on the same port (`next start` :3950, `AI_FAKE_PROVIDER=true`),
+5 runs, medians (p90 where noted). HEAD moved during the work (`fd79a71` → `58b20ce`, Mission 08: server-side
+only, none of these files): steps 1–3 are compared with `fd79a71`, steps 4–7 and the final pass with
+`58b20ce`. The final pass (§7.8) is the whole spec, after then before, alternated.
+
+### 7.1 Item 1 — composer menus (model picker, "+", Hide modes)
+
+*Change*: `modal={false}` on the three `DropdownMenu`s (`model-picker.tsx`, the "+" menu in `chat-view.tsx`,
+`hide-composer.tsx`). A modal Radix menu sets `pointer-events: none` on `<body>`, which restyled the whole
+conversation on open. Keyboard and focus are unchanged (focus moves into the menu, arrows, Escape gives it back
+to the trigger, Tab does not leave the menu); a click outside closes the menu and also reaches what it clicked.
+
+| Interactions, conversation of 30 messages (Event Timing max / input → next frame, median) | Before (`fd79a71`) | After step 1 |
+|---|---:|---:|
+| Model picker, desktop | 88 / 76 ms | **40 / 25 ms** |
+| "+" menu, desktop | 88 / 72 ms | **24 / 16 ms** |
+| Hide modes menu, desktop | 48 / 44 ms | **24 / 15 ms** |
+| Model picker, CPU 4× + Fast 3G | 304 / 298 ms | **80 / 77 ms** |
+| "+" menu, low-end | 224 / 227 ms | **80 / 105 ms** |
+| Hide modes menu, low-end | 248 / 246 ms | **72 / 80 ms** |
+
+Low-end long frame of the model picker's pointerdown: 336 ms (forced style + layout 228 ms) → 122 ms (25 ms).
+The other interactions (search dialog, sidebar fold, typing, tab switch, theme) did not move beyond noise.
+
+### 7.2 Item 2 — streaming
+
+*Change* (`chat-view.tsx`, `message-item.tsx`): (a) the answer's words are gathered and drawn at most once per
+animation frame, inside the frame (`flushSync` in `requestAnimationFrame`); a slow device gets as much free time
+again as a draw cost before the next one (the text still flows, the page stays responsive); any other event
+draws what is waiting first, so the text is complete before the answer changes state; (b) each message is a
+memoised `TimelineRow` with stable props (the message object is replaced only when it changes, the actions
+object never; the files list stays the same while only text changes), so only the live answer is drawn again;
+(c) "an answer is being written" reaches the Confronter buttons through a context (`TimelineBusyContext`), so
+the start and end of an answer redraw those buttons, not every message; (d) the stick-to-bottom no longer reads
+layout (item 5: the scroller is anchored by CSS). Finished answers' Markdown was already memoised: with (b) they
+are not even visited. Same text, same order, same look.
+
+| Streamed answer (~540 characters), median | HEAD | After step 2 (back to back, `fd79a71`) | After step 5 (+ item 5, `58b20ce`) |
+|---|---:|---:|---:|
+| Desktop, 30 messages: frames busy > 16.7 ms | 51.9 % (55.3 % on `58b20ce`) | **3.6 %** | **3.4 %** |
+| … frames busy > 8.33 ms | 53.1 % | 18.0 % | 29.8 % |
+| … main thread busy (script ms) | 79.7 % (712) | 45.4 % (283) | 48.6 % (288) |
+| … missed 60 Hz vsync / worst frame | 7.8 % / 66 ms | 2.2 % / 54 ms | 0 % / 30 ms |
+| Desktop, 600 messages: frames > 16.7 ms / missed vsync / worst | 45.1 % / 23.9 % / 100 ms | 2.3 % / 2.3 % / 51 ms | 5.4 % / 1.1 % / 49 ms |
+| Desktop, new chat: frames > 16.7 ms | 3.6 % | 0 % | 4.7 % |
+| Low-end, 30 messages: long tasks during the answer | 847 ms (901 on `58b20ce`) | 605 ms | **435 ms** |
+| … worst frame / long-frame blocking | 368 ms / 646 ms | 323 ms / 400 ms | 180 ms / — |
+| … visible text updates per second | 7.1 | 11.4 | 13.2 |
+| … frames busy > 16.7 ms | 18.9 % (22.8 %) | 26.5 % | 28.2 % |
+| Time to first token, desktop 30 messages | 309 ms | 307 ms | 277 ms (244 on `58b20ce`) |
+
+The low-end share of frames over 16.7 ms rises because frames that used to be skipped are now drawn (54 → 67
+frames per answer): each draw costs ~40 ms at 4× CPU; the long tasks, the worst frame and the clumped text are
+what improved. Target of the mission (desktop ≤ 25 % with 30 messages): met.
+
+### 7.3 Item 3 — the 300 ms wait on first visits
+
+*Change*: the five area `loading.tsx` (member app, chat, admin, our console, Studio) are gone; both shells
+(`app-shell.tsx`, Studio's `shell.tsx`) wrap their page in `NavigationPending`
+(`components/shell/navigation-pending.tsx`): after a click on a link to another page, the page that was there
+stays until the link has waited 150 ms (`--dur-micro`), then the same skeleton as before fades in (the old page
+stays mounted, hidden, until the new one arrives), so a slow network never looks frozen. Server time per route
+was measured first (full document, owner's session, median of 5, HEAD): member pages and admin 27–83 ms, Studio
+50–65 ms; conversations 175 ms (30 messages) and 257 ms (600, 1 MB of HTML), our console's home 174 ms,
+companies 194 ms, usage 160 ms. Those keep a narrow `loading.tsx` (`chat/[id]`, `platform/(home)` — the
+console home moved into a route group, same address —, `platform/companies`, `platform/usage`): without it
+their cold-load FCP rose to 304–492 ms (budget 300).
+
+| Desktop, click → content visible, first visit (median) | HEAD (`fd79a71`) | After step 3 | Final build |
+|---|---:|---:|---:|
+| Home → Conscience | 374 | 113 | 129 |
+| → Applis · → Plugins · → Workflows · → Clients | 352 · 338 · 344 · 330 | 89 · 69 · 71 · 51 | 109 · 71 · 72 · 61 |
+| → New chat | 354 | 110 | 92 |
+| → Conversation (30) · (600) | 476 · 430 | 353 · 333 (no loading file) | 419 · 366 (narrow loading file) |
+| Home → Admin overview · → Admin usage | 351 · 350 | 94 · 77 | 114 · 90 |
+| → Studio overview | 266 | 146 | 166 |
+| Revisits (< 30 s) | 30–50 | unchanged | unchanged |
+
+Skeleton seen on desktop first visits: 1 → 0 (fast pages no longer flash it); on the low-end profile it still
+shows on every first visit (the network takes > 150 ms), with content at about the same time (network-bound:
+Conscience 983 → 857 ms, conversation of 30: 1 785 → 1 500 ms). No full reload. Fewer prefetches: without a
+loading boundary Next.js no longer prefetches each linked dynamic page's loading state, so a cold load
+transfers less JavaScript (admin pages 380 → 286 KB, member pages −15 KB).
+
+### 7.4 Item 4 — page entrance and LCP
+
+*Change* (`globals.css`, docs/MOTION.md principle 6): the largest text of a page is never faded in. In
+`.motion-page`, the page's header (`<header>`, the block holding the `<h1>`, and a line set right under the
+header) only rises 6 px (`motion-rise`); the blocks below keep rise + fade; the member home's tiles (they hold
+its largest text) rise in turn without fading (`.motion-stagger-rise`).
+
+| Desktop cold load LCP (median; with reduced motion in brackets, HEAD) | HEAD (`58b20ce`) | After step 4 |
+|---|---:|---:|
+| Member home | 900 (248) | **212** |
+| Conscience | 1 020 (580) | **264** |
+| Clients | 648 (204) | **200** |
+| Workflows home | 444 | **212** |
+| Admin overview · Admin usage | 620 · 864 (188) | **200 · 216** |
+| Studio overview | 632 | **256** |
+| Applis | 716 (248) | 524 (then the hint line under the header joined the rule) |
+
+LCP now equals FCP on these pages, and the normal and reduced-motion loads give the same LCP. Not covered:
+Plugins (its LCP is the long footer note at the bottom, 656–688 ms) and our console's home (an alert in a block
+below the header, 960–1 000 ms): both under the 1.0 s budget, left for pass 2.
+
+### 7.5 Item 5 — a conversation opens on its newest message
+
+*Change* (`chat-view.tsx`): the scroller is `flex-direction: column-reverse` (its scroll origin is the end), so
+the server's HTML opens at the newest message, with no scroll after hydration; a short conversation still starts
+at the top (an auto margin); scrolled up, the browser's scroll anchoring keeps what the person reads in place
+while an answer grows (checked in Chromium; Safari has no scroll anchoring: a small layout effect does it there).
+A conversation received with a handover file still opens at the top (normal flow). "Jump to the latest" and the
+reading position kept per tab (now the distance from the newest message) follow. It opens on the latest 20
+messages instead of 40 ("Afficher les messages précédents" unchanged; `e2e/long-pages.spec.ts` updated). The
+messages the conversation opened with no longer fade in (only new ones do: principle 6).
+
+| Cold load, conversation of 30 messages (median) | HEAD (`58b20ce`) | After step 5 | Final build |
+|---|---:|---:|---:|
+| Low-end LCP | **7 964 ms** | **2 492 ms** | FINAL_LE_LCP30 |
+| Desktop LCP · TBT | 1 012 · 223 ms | 1 112 · 166 ms (messages still faded) | 656 · 122 ms |
+| 600 messages, desktop LCP · TBT | 1 196 · 264 ms | 900 · 159 ms | 528 · 148 ms |
+
+A variant without the conversation's `loading.tsx` gave FCP = LCP 268 ms (30 messages) and 400 ms (600), TBT 0,
+navigation 344 ms: better overall, but the 600-message FCP breaks the 300 ms budget, because the page sends all
+loaded messages (up to 1 000, ~1 MB of HTML for 600) to the browser although it draws 20. Next step (pass 2):
+send the newest ~100 to the page and fetch older ones on "Afficher les messages précédents"; then drop that
+`loading.tsx`.
+
+### 7.6 Item 6 — code loaded too early
+
+*Change*: the Supabase browser client is imported inside the effects that use it
+(`use-my-conversations-realtime.ts`, mounted by every member page; `use-conversation-realtime.ts`;
+`upload-video.ts`); zod is no longer in the chat's first load: the chart check is hand-written (same rules,
+`chart-spec.ts`), the Video Editor's plan and its zod check load with `React.lazy` when an answer holds one
+(`render/ui/edit-plan-block.tsx`), the render panel with `next/dynamic` (video agents only), the "Turn into a
+tool" dialog on its first opening, and the chat reads the tool-run key from `agents/ui/run-storage.ts` instead
+of importing the whole run form.
+
+| First-load JavaScript, build (raw / gzip KB) | HEAD (`58b20ce`) | After |
+|---|---:|---:|
+| Member home, Clients, Applis, Plugins, Workflows | 1 183–1 208 / 352–360 | 935–960 / **289–297** |
+| Conscience · a client's page · a workflow | 1 368 / 415 · 1 406 / 421 · 1 432 / 429 | 1 120 / 352 · 1 153 / 357 · 1 184 / 366 |
+| Chat (`/chat`, `/chat/[id]`) | 1 763 / 540 | 1 478 / **464** |
+| Profile (two-step set-up keeps Supabase) · admin · our console · Studio | — | +1–2 KB gzip (NavigationPending) |
+| Shared by all routes | 750 / 228 | 750 / 228 |
+
+The Supabase chunk is still downloaded on member pages, once they are usable (it is what real time needs), so
+the JavaScript transferred in a cold load drops less than the first load (chat 566 → 539 KB).
+
+### 7.7 Item 7 — the message catalogue in every page
+
+*Change*: each part of the app gives its client components only the namespaces they use
+(`src/i18n/client-namespaces.ts`, `clientMessages()` in each layout: root, sign-in frame, member app,
+administration, onboarding, our console, Studio; a nested provider replaces its parent's messages, so each list
+holds everything its part needs). `tests/unit/client-messages.test.ts` follows every page's and layout's imports
+(static and `import()`, not into server actions), collects `useTranslations("…")` in client code and fails when
+a part lacks a namespace (a missing translation) or gives one nobody uses; it also checks every screen is
+covered by a provider. Server components still read the whole catalogue (nothing of it is sent).
+
+| Messages given to client components (JSON characters, `fr.json` of this tree) | Before | After |
+|---|---:|---:|
+| Sign-in, invitation, two-step, password, "suspended" | 190 420 (the whole catalogue) | 8 383 |
+| Member app | 190 420 | 109 351 |
+| Administration · onboarding · our console · Studio | 190 420 | 52 712 · 35 130 · 70 880 · 14 356 |
+| Root (notifications, error page) | — | 339 |
+
+HTML_PLACEHOLDER
+
+FINAL_PLACEHOLDER

@@ -9,8 +9,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { memoryLabel } from "@/modules/memory/labels";
 import type { MemoryKind } from "@/modules/memory/types";
-import { type GraphIssue, type WfGraph, type WfNode } from "../graph";
-import { nodeDef, type FieldDef } from "../nodes";
+import { type GraphIssue, type WfGraph, type WfNode, type WfSettings } from "../graph";
+import { ERROR_POLICIES, errorPolicy, nodeDef, WORKFLOW_LIMITS, type FieldDef } from "../nodes";
 import { nodeKey } from "./step-node";
 
 export type EditorContext = {
@@ -33,6 +33,8 @@ const OUTPUTS: Record<string, string[]> = {
   "app.calendar_events": ["text", "items"],
   "logic.transform": ["text"],
   "logic.set": ["value"],
+  "logic.join": ["first", "arrived"],
+  "logic.approval": ["decision"],
 };
 
 const TRIGGER_FIELDS: Record<string, string[]> = {
@@ -60,6 +62,8 @@ function variablesFor(graph: WfGraph, nodeId: string): string[] {
     else if (n.type === "ai.extract") out.push(...(Array.isArray(n.config.fields) ? n.config.fields : []).map((f) => `{{steps.${n.id}.${String(f)}}}`));
     else if (n.type === "logic.loop") out.push("{{loop.item}}", "{{loop.index}}");
     else out.push(...(OUTPUTS[n.type] ?? []).map((f) => `{{steps.${n.id}.${f}}}`));
+    // A step that may fail without stopping the run says why in `error`.
+    if (nodeDef(n.type)?.canContinue && errorPolicy(n.config) !== "stop") out.push(`{{steps.${n.id}.error}}`);
     if (n.type === "logic.set" && typeof n.config.name === "string" && n.config.name) out.push(`{{vars.${n.config.name}}}`);
   }
   return out;
@@ -201,10 +205,30 @@ export function SettingsPanel({ graph, node, context, issues, readOnly, onChange
       {def.fields.length === 0 ? <p className="text-xs text-muted-foreground">{t("noSettings")}</p> : null}
       {def.fields.map(field)}
       {def.canContinue ? (
-        <label className="flex items-start gap-2 text-xs">
-          <input type="checkbox" disabled={readOnly} checked={node.config.continue_on_error === true} onChange={(e) => set("continue_on_error", e.target.checked)} className="mt-0.5" />
-          <span>{t("continueOnError")}</span>
-        </label>
+        <div className="space-y-1.5">
+          <Label htmlFor={`field-${node.id}-on_error`} className="text-xs">
+            {t("onError.label")}
+          </Label>
+          <select
+            id={`field-${node.id}-on_error`}
+            disabled={readOnly}
+            value={errorPolicy(node.config)}
+            onChange={(e) => {
+              // One setting from now on: the older checkbox's value goes.
+              const { continue_on_error: _old, ...rest } = node.config;
+              void _old;
+              onChange({ ...rest, on_error: e.target.value });
+            }}
+            className="h-9 w-full rounded-lg border bg-transparent px-2 text-sm"
+          >
+            {ERROR_POLICIES.map((p) => (
+              <option key={p} value={p}>
+                {t(`onError.${p}`)}
+              </option>
+            ))}
+          </select>
+          <p className="text-[11.5px] leading-4 text-muted-foreground">{def.category === "action" ? t("onError.retryHintAction") : t("onError.retryHint")}</p>
+        </div>
       ) : null}
       {def.sensitivity ? <p className="rounded-lg bg-warning-soft px-3 py-2 text-xs">{t(`sensitivity.${def.sensitivity}`)}</p> : null}
       {children}
@@ -221,5 +245,69 @@ export function SettingsPanel({ graph, node, context, issues, readOnly, onChange
         </div>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * "Chaque exécution", under the trigger's settings: the workflow's credit budget per run, its most
+ * steps, and whether each sensitive action waits for its author's yes. Frozen with the version at Play.
+ */
+export function RunSettingsPanel({ settings, readOnly, onChange }: { settings: WfSettings | undefined; readOnly: boolean; onChange: (patch: Partial<WfSettings>) => void }) {
+  const t = useTranslations("workflows");
+  // What the person types stays as typed ("0," on the way to "0,5"); the workflow keeps the number.
+  const [budget, setBudget] = React.useState(settings?.budget === undefined ? "" : String(settings.budget));
+  const [steps, setSteps] = React.useState(settings?.maxSteps === undefined ? "" : String(settings.maxSteps));
+  const positive = (value: string) => {
+    const n = Number(value.replace(",", "."));
+    return value.trim() !== "" && Number.isFinite(n) && n > 0 ? n : undefined;
+  };
+  return (
+    <section className="space-y-3 border-t pt-4" aria-labelledby="run-settings" data-testid="run-settings" id="run-settings-section">
+      <h4 id="run-settings" className="text-xs font-semibold">
+        {t("runSettings.title")}
+      </h4>
+      <div className="space-y-1.5">
+        <Label htmlFor="run-budget" className="text-xs">
+          {t("runSettings.budget")}
+        </Label>
+        <Input
+          id="run-budget"
+          inputMode="decimal"
+          disabled={readOnly}
+          value={budget}
+          onChange={(e) => {
+            setBudget(e.target.value);
+            const n = positive(e.target.value);
+            onChange({ budget: n === undefined ? undefined : Math.min(n, WORKFLOW_LIMITS.budgetMax) });
+          }}
+        />
+        <p className="text-[11.5px] leading-4 text-muted-foreground">{t("runSettings.budgetHint")}</p>
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="run-steps" className="text-xs">
+          {t("runSettings.maxSteps")}
+        </Label>
+        <Input
+          id="run-steps"
+          inputMode="numeric"
+          disabled={readOnly}
+          value={steps}
+          placeholder={String(WORKFLOW_LIMITS.steps)}
+          onChange={(e) => {
+            setSteps(e.target.value);
+            const n = positive(e.target.value);
+            onChange({ maxSteps: n === undefined ? undefined : Math.min(Math.max(1, Math.round(n)), WORKFLOW_LIMITS.steps) });
+          }}
+        />
+        <p className="text-[11.5px] leading-4 text-muted-foreground">{t("runSettings.maxStepsHint")}</p>
+      </div>
+      <label className="flex items-start gap-2 text-xs">
+        <input type="checkbox" disabled={readOnly} checked={settings?.approveSensitive === true} onChange={(e) => onChange({ approveSensitive: e.target.checked })} className="mt-0.5" data-testid="approve-sensitive" />
+        <span>
+          {t("runSettings.approveSensitive")}
+          <span className="mt-0.5 block text-[11.5px] leading-4 text-muted-foreground">{t("runSettings.approveSensitiveHint")}</span>
+        </span>
+      </label>
+    </section>
   );
 }

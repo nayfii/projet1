@@ -304,7 +304,8 @@ export function AutoSwitch({ state, disabled }: { state: HideComposerState; disa
           {state.on ? <ShieldCheckIcon className="size-[18px]" /> : <ShieldIcon className="size-[18px]" />}
         </button>
       </Tooltip>
-      <DropdownMenu>
+      {/* Not modal: opening it does not restyle the page (see ModelPicker). */}
+      <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
           <button
             type="button"

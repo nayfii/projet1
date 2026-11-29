@@ -13,8 +13,6 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { ATTACHMENT_ACCEPT, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS_PER_MESSAGE } from "@/modules/documents/file-types";
 import { MAX_VIDEO_BYTES, VIDEO_ACCEPT } from "@/modules/render/formats";
 import { uploadVideo } from "@/modules/render/ui/upload-video";
-import type { Span } from "@/modules/hide/categories";
-import type { AttachmentKind } from "@/modules/conversations/types";
 import { invalidRunFields, toolSchema, type ToolInput, type Visibility } from "../definitions";
 import { agentText, type DynamicT } from "../labels";
 import { AgentNotice } from "./agent-notice";
@@ -25,15 +23,9 @@ import type { ToolEditorContext } from "./turn-into-tool-dialog";
 import { DictationField } from "@/modules/dictation/ui/dictation-field";
 import { useActionTransition, runAction } from "@/lib/action-client";
 import { Swap } from "@/components/motion/swap";
+import { RUN_STORAGE_PREFIX, type PendingRun } from "./run-storage";
 
-/** Key under which the first message of a run waits for the conversation screen to send it. */
-export const RUN_STORAGE_PREFIX = "tool-run:";
-
-/** What waits for the conversation screen: the filled form and the files already uploaded with it. */
-export type PendingRun = {
-  message: string;
-  attachments: { id: string; filename: string; kind: AttachmentKind; truncated: boolean; text?: string; spans?: Span[] }[];
-};
+export { RUN_STORAGE_PREFIX, type PendingRun };
 
 const NO_CLIENT = "__none";
 

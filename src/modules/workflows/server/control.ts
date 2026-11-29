@@ -25,7 +25,7 @@ export async function setActive(workflowId: string, versionId: string, nextRunAt
   await createAdminClient().from("workflows").update({ status: "active", active_version_id: versionId, next_run_at: nextRunAt, trigger_state: {}, owner_id: ownerId }).eq("id", workflowId);
 }
 
-/** Pause: no new automatic run; queued and waiting runs are cancelled (an action already done stays done). */
+/** Pause: no new automatic run; queued and waiting runs are cancelled (an action already done stays done), and their approvals with them. */
 export async function setPaused(workflowId: string): Promise<number> {
   const admin = createAdminClient();
   await admin.from("workflows").update({ status: "paused", next_run_at: null }).eq("id", workflowId);
@@ -36,6 +36,7 @@ export async function setPaused(workflowId: string): Promise<number> {
     .eq("mode", "live")
     .in("status", ["queued", "waiting"])
     .select("id");
+  await admin.from("workflow_approvals").update({ status: "cancelled" }).eq("workflow_id", workflowId).eq("status", "pending");
   return data?.length ?? 0;
 }
 
@@ -62,7 +63,10 @@ export async function recentRunCount(workflowId: string, sinceMs: number): Promi
   return count ?? 0;
 }
 
-export async function logWorkflow(companyId: string, actorId: string | null, action: "workflow.activated" | "workflow.paused" | "workflow.deleted" | "workflow.webhook_secret", workflowId: string, metadata: Record<string, string | number | boolean | string[] | null> = {}) {
+export type WorkflowAuditAction = "workflow.activated" | "workflow.paused" | "workflow.deleted" | "workflow.webhook_secret" | "workflow.approval_requested" | "workflow.approval_expired";
+
+/** The company's activity log: ids, codes and counts only, never a run's content. */
+export async function logWorkflow(companyId: string, actorId: string | null, action: WorkflowAuditAction, workflowId: string, metadata: Record<string, string | number | boolean | string[] | null> = {}) {
   await createAdminClient().from("audit_log").insert({ scope: "company", company_id: companyId, actor_id: actorId, action, target_type: "workflow", target_id: workflowId, metadata });
 }
 
@@ -71,4 +75,72 @@ export async function versionTriggerType(versionId: string): Promise<string | nu
   const { data } = await createAdminClient().from("workflow_versions").select("graph").eq("id", versionId).maybeSingle();
   const nodes = ((data?.graph ?? {}) as { nodes?: { type?: string }[] }).nodes ?? [];
   return nodes.find((n) => typeof n.type === "string" && n.type.startsWith("trigger."))?.type ?? null;
+}
+
+// ─── Approvals (a person in the loop; the decision itself is `decide_workflow_approval`, with their session) ───
+
+export type ApprovalState = { id: string; status: "pending" | "approved" | "refused" | "expired" | "cancelled"; expires_at: string; decided_at: string | null };
+
+/** The approval a run's step asked for (one per run, step and loop item). */
+export async function approvalFor(runId: string, nodeId: string, iteration: number): Promise<ApprovalState | null> {
+  const { data } = await createAdminClient().from("workflow_approvals").select("id, status, expires_at, decided_at").eq("run_id", runId).eq("node_id", nodeId).eq("iteration", iteration).maybeSingle();
+  return (data as ApprovalState | null) ?? null;
+}
+
+/** Asks the run's actor for a yes or a no. Asked once: a run that resumes finds the same request. */
+export async function requestApproval(input: {
+  runId: string;
+  workflowId: string;
+  companyId: string;
+  nodeId: string;
+  iteration: number;
+  approverId: string;
+  message: string;
+  preview: unknown;
+  expiresAt: string;
+}): Promise<ApprovalState> {
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("workflow_approvals")
+    .insert({
+      run_id: input.runId,
+      workflow_id: input.workflowId,
+      company_id: input.companyId,
+      node_id: input.nodeId,
+      iteration: input.iteration,
+      approver_id: input.approverId,
+      message: input.message.slice(0, 2000),
+      preview: input.preview as never,
+      expires_at: input.expiresAt,
+    })
+    .select("id, status, expires_at, decided_at")
+    .single();
+  if (error?.code === "23505") {
+    const existing = await approvalFor(input.runId, input.nodeId, input.iteration);
+    if (existing) return existing;
+  }
+  if (error || !data) throw error ?? new Error("approval failed");
+  await logWorkflow(input.companyId, null, "workflow.approval_requested", input.workflowId, { run: input.runId, node: input.nodeId, expires_at: input.expiresAt });
+  return data as ApprovalState;
+}
+
+/** Nobody answered in time: the request is closed (the run stops). Returns false when it was answered meanwhile. */
+export async function expireApproval(id: string, companyId: string, workflowId: string, runId: string, nodeId: string): Promise<boolean> {
+  const { data } = await createAdminClient().from("workflow_approvals").update({ status: "expired" }).eq("id", id).eq("status", "pending").select("id").maybeSingle();
+  if (data) await logWorkflow(companyId, null, "workflow.approval_expired", workflowId, { run: runId, node: nodeId });
+  return Boolean(data);
+}
+
+/** A run that ends (or a branch the run no longer waits for) withdraws what it still asked. */
+export async function cancelApprovals(runId: string, only?: { nodeId: string; iteration: number }) {
+  let query = createAdminClient().from("workflow_approvals").update({ status: "cancelled" }).eq("run_id", runId).eq("status", "pending");
+  if (only) query = query.eq("node_id", only.nodeId).eq("iteration", only.iteration);
+  await query;
+}
+
+/** Whether a person already answered one of these requests (the run then goes on at once instead of waiting). */
+export async function anyDecided(ids: string[]): Promise<boolean> {
+  if (ids.length === 0) return false;
+  const { data } = await createAdminClient().from("workflow_approvals").select("id").in("id", ids).neq("status", "pending").limit(1);
+  return (data ?? []).length > 0;
 }

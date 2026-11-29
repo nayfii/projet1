@@ -1,9 +1,11 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { MODEL_CHOICE_AUTO, toCatalogModel, type CatalogModel } from "../catalog";
-import { routeRequest, type RouterInput, type RoutingDecision } from "../router";
+import type { ModelHealth } from "../health";
+import { nextTier, routeRequest, tierOf, type RouterInput, type RoutingDecision } from "../router";
 import type { ProviderId } from "../types";
 import { readCatalog } from "./catalog-store";
+import { modelHealth } from "./health";
 import { configuredProviders } from "./registry";
 
 export type CompanyModels = {
@@ -16,10 +18,17 @@ export type CompanyModels = {
   defaultModelId: string | null;
   /** Providers whose API key is present on the server. */
   configured: Set<ProviderId>;
+  /** An explicit choice may be answered by another allowed model when its provider is down (Auto always may). */
+  fallbackEnabled: boolean;
+  /** Which models are down or slow right now (Mission 09; read from memory, never waited for). */
+  health: ModelHealth;
 };
 
 /** The company's two rows of model rules, when the caller read them itself (a workflow run, `run-data.ts`). */
-export type CompanyModelRows = { allowedIds: readonly string[]; settings: { auto_enabled: boolean; default_model_id: string | null } | null };
+export type CompanyModelRows = {
+  allowedIds: readonly string[];
+  settings: { auto_enabled: boolean; default_model_id: string | null; model_fallback_enabled?: boolean | null } | null;
+};
 
 /**
  * The company's settings with the user's session (RLS); the catalogue and its prices from the server.
@@ -31,7 +40,7 @@ export async function getCompanyModels(companyId: string, rows?: CompanyModelRow
     const supabase = await createClient();
     const [allowedRes, settingsRes] = await Promise.all([
       supabase.from("company_allowed_models").select("model_id").eq("company_id", companyId),
-      supabase.from("company_ai_settings").select("auto_enabled, default_model_id").eq("company_id", companyId).maybeSingle(),
+      supabase.from("company_ai_settings").select("auto_enabled, default_model_id, model_fallback_enabled").eq("company_id", companyId).maybeSingle(),
     ]);
     return { allowedIds: (allowedRes.data ?? []).map((r) => r.model_id), settings: settingsRes.data ?? null };
   };
@@ -41,7 +50,7 @@ export async function getCompanyModels(companyId: string, rows?: CompanyModelRow
   const allowed = catalog.filter((m) => allowedIds.has(m.id));
   const autoEnabled = own.settings?.auto_enabled ?? true;
   const defaultModelId = own.settings?.default_model_id && allowedIds.has(own.settings.default_model_id) ? own.settings.default_model_id : null;
-  return { catalog, allowed, autoEnabled, defaultModelId, configured: configuredProviders() };
+  return { catalog, allowed, autoEnabled, defaultModelId, configured: configuredProviders(), fallbackEnabled: own.settings?.model_fallback_enabled === true, health: modelHealth() };
 }
 
 /** The choice preselected in a new conversation: the company default, else Auto, else the first usable model. */
@@ -60,7 +69,7 @@ export function resolveModel(choice: string, models: CompanyModels, input: Route
   if (choice === MODEL_CHOICE_AUTO) {
     if (!models.autoEnabled) return { ok: false, error: "auto_disabled" };
     const usable = models.allowed.filter((m) => models.configured.has(m.provider));
-    const decision = routeRequest(input, usable);
+    const decision = routeRequest(input, usable, models.health);
     if (!decision) return { ok: false, error: "no_model_available" };
     return { ok: true, model: usable.find((m) => m.id === decision.modelId)!, routing: decision };
   }
@@ -89,7 +98,42 @@ export function resolveModelAvoiding(choice: string, models: CompanyModels, inpu
   const resolution = resolveModel(choice, models, input);
   if (avoid.size === 0 || !resolution.ok || !avoid.has(resolution.model.provider)) return resolution;
   const permitted = models.allowed.filter((m) => models.configured.has(m.provider) && !avoid.has(m.provider));
-  const decision = routeRequest(input, permitted);
+  const decision = routeRequest(input, permitted, models.health);
   if (!decision) return { ok: false, error: "provider_restricted" };
   return { ok: true, model: permitted.find((m) => m.id === decision.modelId)!, routing: decision };
+}
+
+/** A model that had an outage during this call (`providers/health.ts` OUTAGE_CODES), and its code. */
+export type FailedAttempt = { model: CatalogModel; code: string };
+
+/** Outages that concern one model only: another model of the same provider may still answer. */
+const MODEL_ONLY = new Set(["model_not_found"]);
+
+/**
+ * Failover (Mission 09): who answers after `failed` had an outage before writing anything, or null.
+ *
+ * - Auto: routed again among the company's other allowed and configured models — one tier up after a light
+ *   model (escalation), never a provider that just failed (unless only that model was missing).
+ * - An explicit choice: the same, only when the company allows it (`fallbackEnabled`, Administration →
+ *   Modèles); its answer then has no Auto reason (routing null) — the note under it says who answered.
+ * - Never a provider in `blocked` (memory provider policy, docs/CONSCIOUSNESS.md §6, as `resolveModelAvoiding`).
+ */
+export function resolveFallback(
+  choice: string,
+  models: CompanyModels,
+  input: RouterInput,
+  failed: FailedAttempt[],
+  blocked: Iterable<string> = [],
+): { model: CatalogModel; routing: RoutingDecision | null } | null {
+  const auto = choice === MODEL_CHOICE_AUTO;
+  if (failed.length === 0 || (!auto && !models.fallbackEnabled)) return null;
+  const avoid = new Set<string>(blocked);
+  const failedIds = new Set(failed.map((f) => f.model.id));
+  const failedProviders = new Set(failed.filter((f) => !MODEL_ONLY.has(f.code)).map((f) => f.model.provider));
+  const usable = models.allowed.filter((m) => models.configured.has(m.provider) && !avoid.has(m.provider) && !failedIds.has(m.id) && !failedProviders.has(m.provider));
+  const last = failed[failed.length - 1].model;
+  const escalate = tierOf(last) === "light" ? nextTier("light") : input.escalate;
+  const decision = routeRequest({ ...input, escalate }, usable, models.health);
+  if (!decision) return null;
+  return { model: usable.find((m) => m.id === decision.modelId)!, routing: auto ? decision : null };
 }

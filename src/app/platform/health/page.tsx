@@ -10,6 +10,8 @@ import { getLastProviderTests, getOperationsHealth, getProviderHealth } from "@/
 import { OperationsPanel } from "@/modules/platform/ui/operations-panel";
 import { classifyProvider, classifyRenderQueue, type HealthStatus, type RenderStatus } from "@/modules/platform/health";
 import { ModelCheckPanel } from "@/modules/platform/ui/model-check-panel";
+import { ModelHealthPanel } from "@/modules/platform/ui/model-health-panel";
+import { readCatalog } from "@/modules/providers/server/catalog-store";
 import { providersWithKeys } from "@/modules/providers/server/registry";
 import { aiProviderKey, embeddingsConfig, fakeProviderEnabled } from "@/lib/env";
 import { embeddingModelName } from "@/modules/providers/server/embeddings";
@@ -42,7 +44,7 @@ export default async function PlatformHealthPage() {
   const t = await getTranslations("platformHealth");
   const format = await getFormatter();
   const now = new Date();
-  const [health, tests, ops] = await Promise.all([getProviderHealth(), getLastProviderTests(), getOperationsHealth()]);
+  const [health, tests, ops, catalog] = await Promise.all([getProviderHealth(), getLastProviderTests(), getOperationsHealth(), readCatalog()]);
   // Real keys only: in test mode the simulated AI would make every provider look connected.
   const configured = providersWithKeys();
   const testMode = fakeProviderEnabled();
@@ -113,6 +115,8 @@ export default async function PlatformHealthPage() {
           );
         })}
       </div>
+
+      <ModelHealthPanel models={health.models} labels={new Map(catalog.map((m) => [m.id, m.label]))} now={now.getTime()} />
 
       <ModelCheckPanel />
 

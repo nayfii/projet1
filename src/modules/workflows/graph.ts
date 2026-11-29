@@ -1,11 +1,16 @@
 import { z } from "zod";
 import { asData } from "@/modules/providers/untrusted";
-import { NODES, nodeDef, WORKFLOW_LIMITS, type Sensitivity } from "./nodes";
+import { handlesOf, NODES, nodeDef, WORKFLOW_LIMITS, type Sensitivity } from "./nodes";
 
 /** A workflow as stored (draft or version) and edited: nodes with settings, and the links between them. */
 export type WfNode = { id: string; type: string; position: { x: number; y: number }; config: Record<string, unknown> };
 export type WfEdge = { id: string; source: string; target: string; handle: string };
-export type WfGraph = { nodes: WfNode[]; edges: WfEdge[] };
+/**
+ * What every run of the workflow keeps to (frozen with the version at Play): a credit budget per run, the
+ * most steps a run may take, and whether each action that writes outside waits for its author's yes.
+ */
+export type WfSettings = { budget?: number; maxSteps?: number; approveSensitive?: boolean };
+export type WfGraph = { nodes: WfNode[]; edges: WfEdge[]; settings?: WfSettings };
 
 const nodeTypes = NODES.map((n) => n.type) as [string, ...string[]];
 export const graphSchema = z.object({
@@ -22,14 +27,30 @@ export const graphSchema = z.object({
   edges: z
     .array(z.object({ id: z.string().max(100), source: z.string().max(40), target: z.string().max(40), handle: z.string().max(10).default("out") }))
     .max(WORKFLOW_LIMITS.nodes * 3),
+  // A setting out of range is dropped, never a reason to refuse the whole workflow.
+  settings: z
+    .object({
+      budget: z.number().positive().max(WORKFLOW_LIMITS.budgetMax).optional(),
+      maxSteps: z.number().int().min(1).max(WORKFLOW_LIMITS.steps).optional(),
+      approveSensitive: z.boolean().optional(),
+    })
+    .optional()
+    .catch(undefined),
 });
+
+/** The steps a run may take: the workflow's own limit, never above the engine's. */
+export const maxStepsOf = (graph: WfGraph) => Math.min(graph.settings?.maxSteps ?? WORKFLOW_LIMITS.steps, WORKFLOW_LIMITS.steps);
 
 export const EMPTY_GRAPH: WfGraph = { nodes: [], edges: [] };
 
 /** The canvas grid: one row per step down the path, one column per branch (steps are 240 × ~80 px). */
 export const GRID = { row: 140, column: 300 } as const;
 
-export type GraphIssue = { node: string | null; code: "no_trigger" | "two_triggers" | "into_trigger" | "unreachable" | "cycle" | "missing_field" | "bad_handle" | "dangling" | "soon" | "too_many" | "bad_connection"; field?: string };
+export type GraphIssue = {
+  node: string | null;
+  code: "no_trigger" | "two_triggers" | "into_trigger" | "unreachable" | "cycle" | "missing_field" | "bad_handle" | "dangling" | "soon" | "too_many" | "bad_connection" | "few_branches" | "few_inputs";
+  field?: string;
+};
 
 /**
  * Checks a graph before it can run: one trigger, every node reached from it, no cycle, links leaving
@@ -50,7 +71,7 @@ export function validateGraph(graph: WfGraph, connectionOk: (nodeType: string, c
     }
     const source = graph.nodes.find((n) => n.id === e.source)!;
     const target = graph.nodes.find((n) => n.id === e.target)!;
-    if (!nodeDef(source.type)?.handles.includes(e.handle)) issues.push({ node: source.id, code: "bad_handle" });
+    if (!handlesOf(source).includes(e.handle)) issues.push({ node: source.id, code: "bad_handle" });
     if (nodeDef(target.type)?.category === "trigger") issues.push({ node: target.id, code: "into_trigger" });
   }
 
@@ -64,6 +85,9 @@ export function validateGraph(graph: WfGraph, connectionOk: (nodeType: string, c
       if (f.required && empty) issues.push({ node: n.id, code: "missing_field", field: f.key });
       if (f.kind === "connection" && !empty && !connectionOk(n.type, String(value))) issues.push({ node: n.id, code: "bad_connection", field: f.key });
     }
+    // Parallel branches: a split needs two branches to be one; a join gathers at least two paths.
+    if (n.type === "logic.parallel" && new Set(graph.edges.filter((e) => e.source === n.id).map((e) => e.handle)).size < 2) issues.push({ node: n.id, code: "few_branches" });
+    if (n.type === "logic.join" && graph.edges.filter((e) => e.target === n.id).length < 2) issues.push({ node: n.id, code: "few_inputs" });
   }
 
   if (hasCycle(graph)) issues.push({ node: null, code: "cycle" });
@@ -133,6 +157,19 @@ export function fill(template: unknown, scope: RunScope): unknown {
 
 export function fillText(template: unknown, scope: RunScope): string {
   return asText(fill(template, scope));
+}
+
+/**
+ * A text as far as the run knows it now (an approval's preview): values already there are put in; a
+ * variable from a step that has not run yet stays written `{{steps.n5.text}}`, to show it comes later.
+ */
+export function fillKnown(template: unknown, scope: RunScope): string {
+  if (typeof template !== "string") return asText(template);
+  return template.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (whole, path: string) => {
+    const [root, id] = path.split(".");
+    if (root === "steps" && id && !(id in scope.steps)) return whole;
+    return asText(lookup(scope, path));
+  });
 }
 
 /**

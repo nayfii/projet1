@@ -35,9 +35,16 @@ export type NodeDef = {
   /** Capability per connected app (gmail → gmail.send…), for nodes that act through a connection. */
   capabilities?: Record<string, string>;
   sensitivity?: Sensitivity;
-  /** Can fail without stopping the run ("continue on error"). */
+  /**
+   * Has an error policy (`on_error`): stop the run (default), continue, or follow an extra "error" exit.
+   * Reads and AI steps are also retried twice on provider errors; actions never are.
+   */
   canContinue?: boolean;
 };
+
+/** What happens when a step that can fail does fail (`config.on_error`). */
+export const ERROR_POLICIES = ["stop", "continue", "branch"] as const;
+export type ErrorPolicy = (typeof ERROR_POLICIES)[number];
 
 const OUT = ["out"] as const;
 const BRANCH = ["true", "false"] as const;
@@ -87,6 +94,11 @@ export const NODES: NodeDef[] = [
   { type: "logic.transform", category: "logic", status: "available", handles: OUT, fields: [{ key: "template", kind: "textarea", required: true, template: true }, { key: "operation", kind: "select", options: ["none", "uppercase", "lowercase", "trim", "first_line"] }] },
   { type: "logic.loop", category: "logic", status: "available", handles: ["each", "done"], fields: [{ key: "items", kind: "text", required: true, template: true }, { key: "max", kind: "number", min: 1, max: 50 }] },
   { type: "logic.delay", category: "logic", status: "available", handles: OUT, fields: [{ key: "amount", kind: "number", required: true, min: 1, max: 1440 }, { key: "unit", kind: "select", options: ["minutes", "hours"] }] },
+  // A person in the loop: the run waits (in the queue) for a yes or a no, shown what comes next.
+  { type: "logic.approval", category: "logic", status: "available", handles: OUT, fields: [{ key: "message", kind: "textarea", template: true }, { key: "expires", kind: "number", min: 1, max: 168 }] },
+  // Parallel branches: up to three exits run at the same time; "Rejoindre" waits for all of them or the first.
+  { type: "logic.parallel", category: "logic", status: "available", handles: ["b1", "b2", "b3"], fields: [] },
+  { type: "logic.join", category: "logic", status: "available", handles: OUT, fields: [{ key: "mode", kind: "select", options: ["all", "any"] }] },
 
   // ─── Actions ───
   { type: "action.email_draft", category: "action", status: "available", handles: OUT, canContinue: true, fields: [{ key: "connection", kind: "connection", required: true, apps: MAIL_APPS }, { key: "to", kind: "text", required: true, template: true }, { key: "subject", kind: "text", required: true, template: true }, { key: "body", kind: "textarea", required: true, template: true }], capabilities: { gmail: "gmail.draft", outlook: "outlook.draft" } },
@@ -108,5 +120,37 @@ export function nodeDef(type: string): NodeDef | undefined {
   return NODE_BY_TYPE.get(type);
 }
 
-/** Limits that keep a run bounded: nodes per workflow, loop items, run length. */
-export const WORKFLOW_LIMITS = { nodes: 50, loopItems: 50, steps: 400, delayMinutes: 1440, chainDepth: 3, stepTimeoutMs: 60_000 } as const;
+/**
+ * The exits of a step as configured: its type's exits, plus "error" when it follows an error branch.
+ * Every rule about links (validation, drawing, the copilot's changes, the canvas) goes through this.
+ */
+export function handlesOf(node: { type: string; config?: Record<string, unknown> }): readonly string[] {
+  const def = nodeDef(node.type);
+  if (!def) return ["out"];
+  return def.canContinue && errorPolicy(node.config ?? {}) === "branch" ? [...def.handles, "error"] : def.handles;
+}
+
+/** A step's error policy; `continue_on_error` (before 2026-11-29) reads as "continue". */
+export function errorPolicy(config: Record<string, unknown>): ErrorPolicy {
+  if (typeof config.on_error === "string" && (ERROR_POLICIES as readonly string[]).includes(config.on_error)) return config.on_error as ErrorPolicy;
+  return config.continue_on_error === true ? "continue" : "stop";
+}
+
+/**
+ * Limits that keep a run bounded: nodes per workflow, loop items, steps per run (a workflow may set
+ * fewer), delays, chains of workflows, a step's time, parallel branches (per split, and steps running at
+ * once in a run), how long an approval waits, the largest credit budget a workflow may set per run.
+ */
+export const WORKFLOW_LIMITS = {
+  nodes: 50,
+  loopItems: 50,
+  steps: 400,
+  delayMinutes: 1440,
+  chainDepth: 3,
+  stepTimeoutMs: 60_000,
+  branches: 3,
+  parallelSteps: 3,
+  approvalHours: 168,
+  defaultApprovalHours: 24,
+  budgetMax: 100_000,
+} as const;

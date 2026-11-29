@@ -34,12 +34,15 @@ export async function saveModelSettingsAction(input: {
   return { ok: true };
 }
 
-/** Company admin ("models" scope): automatic client memory, voice dictation, web search and images on or off (CLAUDE.md §11). */
-export async function saveAiFeaturesAction(input: { autoClientMemory?: boolean; dictation?: boolean; webSearch?: boolean; images?: boolean }): Promise<ActionResult> {
+/**
+ * Company admin ("models" scope): automatic client memory, voice dictation, web search and images on or off
+ * (CLAUDE.md §11), and failover for an explicit model choice (Mission 09).
+ */
+export async function saveAiFeaturesAction(input: { autoClientMemory?: boolean; dictation?: boolean; webSearch?: boolean; images?: boolean; fallback?: boolean }): Promise<ActionResult> {
   const ctx = await memberOrNull("models");
   if (!ctx) return { ok: false, error: "forbidden" };
   const parsed = z
-    .object({ autoClientMemory: z.boolean().optional(), dictation: z.boolean().optional(), webSearch: z.boolean().optional(), images: z.boolean().optional() })
+    .object({ autoClientMemory: z.boolean().optional(), dictation: z.boolean().optional(), webSearch: z.boolean().optional(), images: z.boolean().optional(), fallback: z.boolean().optional() })
     .safeParse(input);
   if (!parsed.success) return { ok: false, error: "validation" };
   const { error } = await (await createClient()).rpc("admin_set_ai_features", {
@@ -48,6 +51,7 @@ export async function saveAiFeaturesAction(input: { autoClientMemory?: boolean; 
     p_dictation_enabled: parsed.data.dictation,
     p_web_search: parsed.data.webSearch,
     p_image_generation: parsed.data.images,
+    p_model_fallback: parsed.data.fallback,
   });
   if (error) return { ok: false, error: toErrorCode(error) };
   revalidatePath("/admin/models");
@@ -66,6 +70,8 @@ const platformModelSchema = z.object({
   tier: z.enum(["fast", "balanced", "advanced"]),
   contextWindow: z.coerce.number().int().min(8000).max(10_000_000),
   maxOutputTokens: z.coerce.number().int().min(256).max(200_000),
+  // Order in the lists and, at equal fit, Auto's preference (Mission 09); absent from older forms: kept.
+  sortOrder: z.coerce.number().int().min(0).max(10_000).optional(),
   strengths: z.array(z.enum(["writing", "reasoning", "code", "long_context", "speed", "vision"])),
   supportsImages: z.boolean(),
   inputUsd: num,
@@ -90,6 +96,7 @@ export async function savePlatformModelAction(_: unknown, formData: FormData): P
     tier: formData.get("tier"),
     contextWindow: formData.get("contextWindow"),
     maxOutputTokens: formData.get("maxOutputTokens"),
+    sortOrder: formData.get("sortOrder") ?? undefined,
     strengths: formData.getAll("strengths").map(String),
     supportsImages: formData.get("supportsImages") === "on",
     inputUsd: formData.get("inputUsd"),
@@ -120,10 +127,11 @@ export async function savePlatformModelAction(_: unknown, formData: FormData): P
     cached_input_credits_per_mtok: d.cachedCredits,
     is_enabled: d.isEnabled,
     default_allowed: d.defaultAllowed,
+    ...(d.sortOrder !== undefined ? { sort_order: d.sortOrder } : {}),
   };
   const supabase = await createClient();
   const { error } = d.isNew
-    ? await supabase.from("ai_models").insert({ id: d.id, ...row, sort_order: 100 })
+    ? await supabase.from("ai_models").insert({ id: d.id, sort_order: 100, ...row })
     : await supabase.from("ai_models").update(row).eq("id", d.id);
   if (error) return { ok: false, error: error.code === "23505" ? "validation" : toErrorCode(error) };
   revalidatePath("/platform/models");

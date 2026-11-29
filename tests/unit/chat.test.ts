@@ -7,7 +7,7 @@ import { classifyTask, routeRequest } from "@/modules/providers/router";
 import { resolveModel, resolveModelAvoiding, type CompanyModels } from "@/modules/providers/server/models";
 import { normalizeProviderError } from "@/modules/providers/errors";
 import { buildChatContext, contextBudget, CHAT_CONTEXT_CAP } from "@/modules/conversations/context";
-import { buildSystemPrompt, CLARIFICATION_RULES } from "@/modules/conversations/system-prompt";
+import { buildSystemPrompt, buildTurnContext, CLARIFICATION_RULES } from "@/modules/conversations/system-prompt";
 import { splitNdjson } from "@/modules/conversations/ndjson";
 import { computeCharge } from "@/modules/usage/credits";
 import { evaluateQuota } from "@/modules/usage/quota";
@@ -84,6 +84,7 @@ describe("Smart Router (Auto mode)", () => {
       modelId: "claude-sonnet-5-5",
       task: "writing",
       basis: "quality",
+      tier: "medium",
     });
     expect(routeRequest(input("Combien font 12 % de 340 ?"), CATALOGUE)?.basis).toBe("speed");
     expect(CATALOGUE.find((m) => m.id === routeRequest(input("Combien font 12 % de 340 ?"), CATALOGUE)?.modelId)?.tier).toBe("fast");
@@ -114,6 +115,8 @@ describe("provider policy of memories (resolveModelAvoiding, Mission 06 R1)", ()
     allowed,
     autoEnabled: true,
     defaultModelId: null,
+    fallbackEnabled: false,
+    health: new Map(),
     configured: new Set(["openai", "anthropic", "google"]),
     ...extra,
   });
@@ -177,7 +180,7 @@ describe("AI Clarification and system prompt", () => {
   });
 
   it("Who Can Help: declared expertise and the company memory entries a colleague wrote", () => {
-    const prompt = buildSystemPrompt({
+    const prompt = buildTurnContext({
       ...base,
       colleagues: [
         { name: "Nathalie Petit", expertise: ["finance"], wrote: [] },
@@ -228,9 +231,11 @@ describe("single context builder (model-independent knowledge)", () => {
     const context = buildChatContext({ system, history: long, budgetTokens: 3_000 });
     expect(context.omittedMessages).toBeGreaterThan(0);
     expect(context.messages[0].role).toBe("user");
-    expect(context.system).toMatch(/oldest message\(s\).*left out/);
+    // Said with the newest message (Mission 10, R7: the system prompt stays the same from one turn to the next).
+    expect(context.system).toBe(system);
     const last = context.messages.at(-1)!;
-    expect((last.content[0] as { text: string }).text).toBe("dernière question");
+    expect((last.content[0] as { text: string }).text).toMatch(/oldest message\(s\).*left out/);
+    expect((last.content.at(-1) as { text: string }).text).toBe("dernière question");
     expect(context.estimatedTokens).toBeLessThanOrEqual(3_000);
   });
 

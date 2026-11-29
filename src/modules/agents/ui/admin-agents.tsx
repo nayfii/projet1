@@ -159,6 +159,7 @@ const DEFAULT_SETTINGS = (a: AgentDetail): AgentSettings => ({
   tone: "",
   defaultModel: null,
   memoryScope: null,
+  creditBudget: null,
 });
 
 /** One built-in agent: on/off and roles in the row, the rest ("Adapter") in a dialog. */
@@ -181,7 +182,7 @@ function BuiltinRow({ agent, models, autoEnabled }: { agent: AgentDetail; models
       toast.success(done);
       setEditing(false);
     });
-  const adapted = Boolean(settings.instructionsAddition || settings.tone || settings.defaultModel || settings.memoryScope);
+  const adapted = Boolean(settings.instructionsAddition || settings.tone || settings.defaultModel || settings.memoryScope || settings.creditBudget);
 
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
@@ -252,6 +253,10 @@ function AdaptDialog({
   const t = useTranslations("tools");
   const tCommon = useTranslations("common");
   const [draft, setDraft] = React.useState(settings);
+  // The budget is typed as text and read as a number when saved (empty: no budget beyond the quotas).
+  const [budget, setBudget] = React.useState(settings.creditBudget === null ? "" : String(settings.creditBudget));
+  const budgetValue = budget.trim() === "" ? null : Number(budget.replace(",", "."));
+  const budgetValid = budgetValue === null || (Number.isFinite(budgetValue) && budgetValue > 0 && budgetValue <= 100_000);
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-lg" closeLabel={tCommon("close")}>
@@ -305,12 +310,15 @@ function AdaptDialog({
               </Select>
             </Field>
           </div>
+          <Field label={t("adaptBudget")} htmlFor="adapt-budget" hint={t("adaptBudgetHint")} error={budgetValid ? undefined : t("adaptBudgetInvalid")}>
+            <Input id="adapt-budget" inputMode="decimal" placeholder={t("adaptBudgetNone")} value={budget} onChange={(e) => setBudget(e.target.value)} className="max-w-40" />
+          </Field>
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>
             {tCommon("cancel")}
           </Button>
-          <Button disabled={busy} onClick={() => onSave(draft)}>
+          <Button disabled={busy || !budgetValid} onClick={() => onSave({ ...draft, creditBudget: budgetValue })}>
             {busy ? <Spinner /> : null}
             {tCommon("save")}
           </Button>

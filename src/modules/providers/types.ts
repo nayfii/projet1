@@ -11,7 +11,16 @@ export type ContentPart =
   | { type: "text"; text: string }
   | { type: "image"; data: Uint8Array; mediaType: string };
 
-export type ChatMessage = { role: "user" | "assistant"; content: ContentPart[] };
+export type ChatMessage = {
+  role: "user" | "assistant";
+  content: ContentPart[];
+  /**
+   * The prompt up to the end of this message is the same at the next turn (the history before the new
+   * question): a provider that caches prompts only at explicit marks (Anthropic) puts one here. Providers
+   * that cache prefixes on their own (OpenAI, Gemini) ignore it (Mission 10, R7).
+   */
+  cacheMark?: boolean;
+};
 
 export type ChatRequest = {
   /** Model name sent to the provider API (ai_models.api_model_id). */
@@ -21,6 +30,8 @@ export type ChatRequest = {
   maxOutputTokens: number;
   /** The model may search the web (news, prices, recent facts) with its provider's own search tool. */
   webSearch?: boolean;
+  /** `system` is the same from one turn to the next (no per-turn context in it): marked for explicit caches. */
+  cacheSystem?: boolean;
 };
 
 /** Token counts returned by the provider. */
@@ -29,6 +40,11 @@ export type ChatUsage = {
   outputTokens: number;
   /** Part of inputTokens read from the provider's short-lived prompt cache. */
   cachedInputTokens: number;
+  /**
+   * Part of inputTokens written to the provider's cache (Anthropic bills them a little above ordinary input).
+   * Logged only: our price table has no rate for it, so they are charged as ordinary input (an estimate).
+   */
+  cacheWriteInputTokens?: number;
 };
 
 export const PROVIDER_ERROR_CODES = [
@@ -43,6 +59,11 @@ export const PROVIDER_ERROR_CODES = [
   "content_filtered",
   "invalid_request",
   "unknown",
+  /**
+   * Ours, not a provider's: the answer would exceed (or reached) the credit budget of the app or run that
+   * asked for it (`usage/budget.ts`). Listed here so an answer can explain it like any other failure.
+   */
+  "budget_exceeded",
 ] as const;
 export type ProviderErrorCode = (typeof PROVIDER_ERROR_CODES)[number];
 
@@ -57,6 +78,7 @@ export type ProviderError = {
 export type ChatEvent =
   | { type: "text"; delta: string }
   | { type: "usage"; usage: ChatUsage }
+  /** `finishReason` "length": the answer stopped at `maxOutputTokens`. */
   | { type: "done"; finishReason: string }
   /** The model ran a web search (counted in credits). */
   | { type: "web_search" }

@@ -346,7 +346,8 @@ describe("platform admin: account metadata, never conversation content", () => {
   });
 
   it("sees credits and estimated cost per company, as numbers only", async () => {
-    const { data, error } = await platform.client.rpc("platform_company_credits");
+    // Our company may be past the first 1,000 rows of a busy database: the result is filtered by it.
+    const { data, error } = await platform.client.rpc("platform_company_credits").eq("company_id", companyA);
     expect(error).toBeNull();
     const a = data!.find((c) => c.company_id === companyA)!;
     expect(Number(a.credits_used)).toBeGreaterThan(0);

@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { isProviderId, PROVIDERS } from "@/modules/integrations/providers";
 import { classifyClock, classifyWorkflowQueue, type ClockStatus, type OperationsHealth, type QueueStatus } from "../health";
 
-const FEATURES = ["agent", "avatar", "chat", "client_summary", "confronter", "dictation", "embedding", "handover", "image", "memory", "render", "router", "title", "workflow"] as const;
+const FEATURES = ["agent", "avatar", "chat", "client_summary", "confronter", "dictation", "embedding", "handover", "image", "memory", "render", "router", "summary", "title", "workflow"] as const;
 /** Chat turn stages, in the order the turn runs them (docs/OBSERVABILITY.md "Stage timings"). */
 const STAGES = ["scope", "intent", "model", "context", "tools", "first_token", "execution", "total"] as const;
 const RUN_ERRORS = ["owner_inactive", "quota_exceeded", "no_model_available", "provider_error", "rate_limited", "timeout", "interrupted", "limit", "invalid", "not_found", "forbidden", "expired", "not_granted", "connection_unavailable", "validation", "cancelled", "paused", "unsupported_file", "invalid_answer", "inactive"] as const;

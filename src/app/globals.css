@@ -464,6 +464,12 @@
     transform: translateY(var(--rise));
   }
 }
+/* The same rise without the fade: for the largest text of a page, visible from the first frame. */
+@keyframes motion-rise {
+  from {
+    transform: translateY(var(--rise));
+  }
+}
 @keyframes motion-pop {
   from {
     opacity: 0;
@@ -508,11 +514,21 @@
   /*
    * A page (PageContainer, Studio's pages): its blocks come in one after another, the title first.
    * A block that has its own entrance (or holds one) is left to it, so nothing enters twice; it only
-   * inherits its place in the page's rhythm (--motion-offset). A skeleton page only fades in, late.
+   * inherits its place in the page's rhythm (--motion-offset). A skeleton page only fades in.
    */
-  .motion-page:not(.motion-fade-late)
+  .motion-page:not(.motion-fade-late, .motion-fade)
     > :where(:not(.motion-enter, .motion-stagger, .motion-stagger-pop, .motion-fade, .motion-pop, :has(.motion-enter, .motion-stagger, .motion-stagger-pop))) {
     animation: motion-enter var(--dur-entrance) var(--ease-out) backwards;
+  }
+  /*
+   * The page's header (its title and description) is never faded in: it is the largest text when the page
+   * opens, and the browser counts the page as drawn (LCP) only once that text is visible. It is there from
+   * the first frame and settles from 6 px, first in the page's rhythm (PERFORMANCE_BASELINE §4 item 4).
+   * A line set right under the header (Applis' hint) belongs to it.
+   */
+  .motion-page:not(.motion-fade-late, .motion-fade)
+    > :where(header, :has(> h1), header + p):not(.motion-enter, .motion-stagger, .motion-stagger-pop, .motion-fade, .motion-pop) {
+    animation-name: motion-rise;
   }
 
   /* Children coming in one after another (cards of a grid, rows of a short list): rise, or pop for chips. */
@@ -521,6 +537,10 @@
   }
   .motion-stagger-pop > * {
     animation: motion-pop var(--dur-standard) var(--ease-out) backwards;
+  }
+  /* The same wave without the fade, for a grid that holds the page's largest text (the member home's tiles). */
+  .motion-stagger-rise > * {
+    animation-name: motion-rise;
   }
 
   /*

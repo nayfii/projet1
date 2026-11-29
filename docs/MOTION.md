@@ -20,6 +20,10 @@ the shared components themselves.
 5. **Only `transform` and `opacity` move.** Exceptions: the height of a part that opens in place, the stroke of a
    line being drawn.
 6. **Never hide content while waiting for JavaScript.** Entrances are CSS, play from the first paint and end visible.
+   **The largest text of a page is never faded in**: the browser counts a page as drawn (LCP) only once its largest
+   text is visible, so a fade on it made pages look ready 400–600 ms later than they were (PERFORMANCE_BASELINE
+   §4 item 4). A page's header (its title and description) is there from the first frame and only settles from
+   6 px (`motion-rise`); the blocks below keep the fade.
 7. **One entrance per container.** A page brings its blocks in; a block with its own entrance is left to it.
 8. **Tokens only.** No duration, curve or spring written by hand in a component.
 
@@ -72,13 +76,15 @@ backwards`: they hold their first frame only while they wait their turn, then re
 
 | Class | What it does | Use it on |
 |---|---|---|
-| `.motion-page` | Its direct children come in one after another (rise + fade, 420 ms, shrinking gaps). Children that have their own entrance, or hold one (`:has(.motion-stagger…)`), are left to it and only inherit their place in the rhythm (`--motion-offset`). | `PageContainer` (every console, admin and member page has it), Studio's pages, a wrapper whose blocks should keep the page's rhythm |
+| `.motion-page` | Its direct children come in one after another (rise + fade, 420 ms, shrinking gaps). Its header (a `<header>`, the block holding the `<h1>`, and a line set right under the header) only rises, without the fade (principle 6). Children that have their own entrance, or hold one (`:has(.motion-stagger…)`), are left to it and only inherit their place in the rhythm (`--motion-offset`). | `PageContainer` (every console, admin and member page has it), Studio's pages, a wrapper whose blocks should keep the page's rhythm |
 | `.motion-enter` | One block rises and fades in, once. | a block outside a page, sign-in, onboarding steps |
 | `.motion-stagger` | Its children rise in one after another. | a short grid of cards or KPI tiles whose children do not change through interaction |
 | `.motion-stagger-pop` | Its children pop in one after another (scale 0.97 + fade, 200 ms). | chips and small results that arrive together: Source Proof, web sources, generated images |
+| `.motion-stagger-rise` | With `.motion-stagger`: the same wave, rise only (no fade). | a grid that holds the page's largest text (the member home's tiles), principle 6 |
 | `.motion-pop` | Pops in where it was asked for. | a chip, a check after "Copy", a card just created |
 | `.motion-fade` | Fades in (200 ms). | content replacing content: empty states, a panel's body |
 | `.motion-fade-late` | Fades in only after 150 ms. | loading skeletons: a fast page never flashes them |
+| `motion-rise` (keyframe) | Rises 6 px, no fade. | the page header inside `.motion-page` (automatic); the largest text of a page |
 | `.motion-lift` | Lifts by 1 px under the mouse (gated to devices that hover), presses to 0.99 when clicked. | clickable cards (the link or button itself) |
 | `.motion-shimmer` | A soft light passes over the shape. | anything being prepared (`Skeleton` uses it; a file being read) |
 | `.motion-meter` | A fill slides in from its start a beat after its card, then glides to each new value (transform). | `Meter` |
@@ -108,6 +114,7 @@ Use motion/react only for what CSS cannot do: exits, layout moves, springs, a se
 | `GlideGroup` + `GlideIndicator` (`components/motion/glide.tsx`) | A tab or segmented selection that glides to its option (`layoutId`, `SPRING.glide`). The options' container takes `isolate`, each option `relative`; render the indicator inside the selected option. Only where the label keeps its colour family when selected (an inverted pill, white on black, would show the label before the pill arrives). |
 | `Meter` (`components/ui/meter.tsx`) | Every thin bar: credits used, shares, progress. Transform-only (`translateX`), the rounded end keeps its shape, a value above 0 shows a sliver. |
 | `Skeleton`, `PageSkeleton`, `ChatSkeleton` | Loading states (shimmer; the page skeletons fade in late). |
+| `NavigationPending` (`components/shell/navigation-pending.tsx`) | Between pages, in both shells: the page that was there stays until the link has waited 150 ms (`--dur-micro`), then the skeleton fades in. Replaces route `loading.tsx` (a Suspense fallback makes React hold the next page ≥ 300 ms, PERFORMANCE_BASELINE §4 item 3). |
 | `EmptyState` | Fades in (`.motion-fade`). |
 | `Button`, `DropdownMenu`, `Select`, `Tooltip`, `Dialog`, `Sheet`, `Checkbox` | Already on the tokens: press, origin-aware pop from the trigger, dialogs from the centre. |
 

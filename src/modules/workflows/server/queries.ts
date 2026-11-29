@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { integrationsPageData } from "@/modules/integrations/server/queries";
 import { listMemorySpaces } from "@/modules/memory/server/queries";
 import { getCompanyModels } from "@/modules/providers/server/models";
+import { readPreview, type ApprovalView } from "../approval";
 import { graphSchema, EMPTY_GRAPH } from "../graph";
 
 export type WorkflowSummary = { id: string; name: string; scope: "personal" | "company"; status: "active" | "paused"; templateKey: string | null; lastRunAt: string | null; updatedAt: string; mine: boolean; lastRunStatus: string | null };
@@ -85,4 +86,31 @@ export async function workflowForEditor(ctx: MemberContext, id: string) {
     hasWebhookSecret: Boolean(data.webhook_secret_hash),
     runs: (runs ?? []).map((r) => ({ id: r.id, mode: r.mode, trigger: r.trigger, status: r.status, errorCode: r.error_code, createdAt: r.created_at, finishedAt: r.finished_at })),
   };
+}
+
+/**
+ * What waits for this person's yes or no ("À valider"): live requests only, newest first. Read with
+ * their own session: the database shows a request to the person asked and nobody else.
+ */
+export async function pendingApprovals(ctx: MemberContext): Promise<ApprovalView[]> {
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("workflow_approvals")
+    .select("id, run_id, workflow_id, node_id, message, preview, expires_at, created_at, workflow:workflows(name)")
+    .eq("company_id", ctx.active.companyId)
+    .eq("status", "pending")
+    .gt("expires_at", new Date().toISOString())
+    .order("created_at", { ascending: false })
+    .limit(50);
+  return (data ?? []).map((a) => ({
+    id: a.id,
+    runId: a.run_id,
+    workflowId: a.workflow_id,
+    workflowName: (a.workflow as { name?: string } | null)?.name ?? "",
+    nodeId: a.node_id,
+    message: a.message,
+    preview: readPreview(a.preview),
+    expiresAt: a.expires_at,
+    createdAt: a.created_at,
+  }));
 }

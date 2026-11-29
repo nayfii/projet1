@@ -4,7 +4,7 @@ import { runCapability, usableConnection, type RunError } from "@/modules/integr
 import { asData, DATA_RULE } from "@/modules/providers/untrusted";
 import { compare, fill, fillForModel, fillText, type RunScope, type WfNode } from "../graph";
 import { nodeDef, WORKFLOW_LIMITS } from "../nodes";
-import { addMemoryEntry, runAI, searchMemory, type Actor } from "./runtime";
+import { addMemoryEntry, runAI, searchMemory, type Actor, type RunBudget } from "./runtime";
 
 /**
  * What each step does (docs/WORKFLOWS.md). A step reaches data only through its run's actor: the data
@@ -22,9 +22,14 @@ export class StepError extends Error {
 
 /** What a step may use of its run: no database client. */
 export type StepContext = {
-  run: { id: string; company_id: string; input: Record<string, unknown> };
+  /** `chain`: the workflows above this run, oldest first (written by our server when a run starts another). */
+  run: { id: string; company_id: string; input: Record<string, unknown>; chain: string[] };
   actor: Actor;
   workflowId: string;
+  /** The loop iteration this step runs in (0 outside a loop). */
+  iteration: number;
+  /** The run's credits and its budget per run (checked before each AI step and memory search). */
+  budget: RunBudget;
   /** Providers kept away from the memories this run has read (later AI steps avoid them). */
   blockedProviders: Set<string>;
   /** Runs started by this one ("Déclencher un autre workflow"), executed after it if there is time. */
@@ -69,7 +74,7 @@ export async function executeStep(ctx: StepContext, node: WfNode, scope: RunScop
   const forModel = (key: string) => fillForModel(c[key], scope);
   const model = typeof c.model === "string" && c.model ? c.model : null;
   // Every AI step: the chosen model, unless memories read by this run are kept away from its provider.
-  const ai = (system: string, user: string) => runAI(ctx.actor, { system, user, model, blockedProviders: [...ctx.blockedProviders] });
+  const ai = (system: string, user: string) => runAI(ctx.actor, { system, user, model, blockedProviders: [...ctx.blockedProviders] }, ctx.budget);
   switch (node.type) {
     case "ai.generate":
       return { text: await ai(AI_SYSTEM("generate", "Write only what is asked, ready to use, in the language of the request."), forModel("prompt")) };
@@ -99,7 +104,7 @@ export async function executeStep(ctx: StepContext, node: WfNode, scope: RunScop
       return { answer: /^\s*(yes|oui)\b/i.test(answer), reason: answer.split("\n").slice(1).join(" ").trim().slice(0, 300) };
     }
     case "ai.memory": {
-      const { passages, blockedProviders } = await searchMemory(ctx.actor, text("query"), Math.min(Number(c.limit ?? 5), 10));
+      const { passages, blockedProviders } = await searchMemory(ctx.actor, text("query"), Math.min(Number(c.limit ?? 5), 10), ctx.budget);
       for (const p of blockedProviders) ctx.blockedProviders.add(p);
       // The providers are kept with the step (ids only), so a resumed run still avoids them.
       return { passages, text: passages.map((p) => `${p.title}: ${p.content}`).join("\n\n"), count: passages.length, ...(blockedProviders.length ? { blocked_providers: blockedProviders } : {}) };
@@ -164,15 +169,23 @@ export async function executeStep(ctx: StepContext, node: WfNode, scope: RunScop
     case "action.canva_design":
       return await callApp(ctx, node, { title: text("title"), type: String(c.kind ?? "presentation") });
     case "action.memory_entry":
-      return await addMemoryEntry(ctx.actor, String(c.space ?? ""), { title: text("title"), content: text("content"), workflowId: ctx.workflowId, runId: ctx.run.id });
+      return await addMemoryEntry(ctx.actor, String(c.space ?? ""), { title: text("title"), content: text("content"), workflowId: ctx.workflowId, runId: ctx.run.id }, ctx.budget);
     case "action.run_workflow": {
-      const depth = Number((ctx.run.input as { __depth?: number }).__depth ?? 0);
-      if (depth >= WORKFLOW_LIMITS.chainDepth) throw new StepError("limit");
-      const queued = await ctx.actor.data.startWorkflow(String(c.workflow ?? ""), {
+      // Loop protection: the chain of workflows above this run is the server's (`workflow_runs.chain`),
+      // never the run's input (a webhook caller writes that). A workflow already in the chain — this one
+      // included — is never started again (A → B → A), and a chain stops at three levels.
+      const target = String(c.workflow ?? "");
+      const chain = [...ctx.run.chain, ctx.workflowId];
+      if (chain.includes(target)) throw new StepError("workflow_loop");
+      if (chain.length > WORKFLOW_LIMITS.chainDepth) throw new StepError("chain_depth");
+      const queued = await ctx.actor.data.startWorkflow(target, {
         triggeredBy: ctx.actor.ctx.user.id,
         // The data may hold memory this run read: the started run keeps it away from the same providers.
-        input: { data: text("input"), from_run: ctx.run.id, __depth: depth + 1, ...(ctx.blockedProviders.size ? { __blocked_providers: [...ctx.blockedProviders] } : {}) },
-        idempotencyKey: `from:${ctx.run.id}:${node.id}`,
+        input: { data: text("input"), from_run: ctx.run.id, ...(ctx.blockedProviders.size ? { __blocked_providers: [...ctx.blockedProviders] } : {}) },
+        // One run per step and loop item (a loop starting a workflow for each item starts it for each).
+        idempotencyKey: `from:${ctx.run.id}:${node.id}${ctx.iteration ? `:${ctx.iteration}` : ""}`,
+        parentRunId: ctx.run.id,
+        chain,
       });
       if (!queued) throw new StepError("forbidden");
       if (!queued.duplicate) ctx.follow.push(queued.id);

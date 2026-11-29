@@ -10,4 +10,7 @@ export const anthropicProvider = createAiSdkProvider({
   // Explicit base URL: an ANTHROPIC_BASE_URL variable on the host must never redirect customer data.
   model: (apiModelId, apiKey) => createAnthropic({ apiKey, baseURL: "https://api.anthropic.com/v1" })(apiModelId),
   webSearchTools: (apiKey) => ({ web_search: createAnthropic({ apiKey, baseURL: "https://api.anthropic.com/v1" }).tools.webSearch_20250305({ maxUses: 3 }) }),
+  // Prompt caching (R7): Anthropic caches only up to explicit marks — on the stable system prompt and the end
+  // of the history (the default 5-minute lifetime). Below the model's minimum length a mark is simply ignored.
+  cacheMark: { anthropic: { cacheControl: { type: "ephemeral" } } },
 });

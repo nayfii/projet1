@@ -1,6 +1,8 @@
 "use client";
 
 import * as React from "react";
+import { flushSync } from "react-dom";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
@@ -63,7 +65,7 @@ import {
 import { titleFromMessage, useChatList } from "./chat-list";
 import { EditableTitle } from "./editable-title";
 import { refreshTitleAction } from "../server/title-actions";
-import { AttachmentChip, MessageItem, type PeopleLookup } from "./message-item";
+import { AttachmentChip, MessageItem, TimelineBusyContext, type PeopleLookup } from "./message-item";
 import { ModelPicker, type PickerModel } from "./model-picker";
 import { ConversationSuggestions } from "@/modules/memory/ui/conversation-suggestions";
 import { AutoSwitch, FilePreview, HideBar, HideOverlay, useHideComposer, type HidePayload } from "@/modules/hide/ui/hide-composer";
@@ -85,8 +87,8 @@ import { useConversationRealtime } from "@/modules/collaboration/ui/use-conversa
 import { ConfrontDialog } from "@/modules/confronter/ui/confront-dialog";
 import type { ConfrontEstimate } from "@/modules/confronter/server/actions";
 import type { Confrontation, ConfrontationProgress } from "@/modules/confronter/types";
-import { TurnIntoToolDialog, type ToolEditorContext } from "@/modules/agents/ui/turn-into-tool-dialog";
-import { RUN_STORAGE_PREFIX, type PendingRun } from "@/modules/agents/ui/run-form";
+import type { ToolEditorContext } from "@/modules/agents/ui/turn-into-tool-dialog";
+import { RUN_STORAGE_PREFIX, type PendingRun } from "@/modules/agents/ui/run-storage";
 import { AgentNotice } from "@/modules/agents/ui/agent-notice";
 import { LiquidGlass } from "@/components/ui/liquid-glass";
 import type { AgentNotice as AgentNoticeKind } from "@/modules/agents/builtins";
@@ -95,6 +97,9 @@ import { ArtifactsContext, type ArtifactsApi } from "@/modules/artifacts/ui/arti
 import { ArtifactPanel } from "@/modules/artifacts/ui/artifact-panel";
 import { ArtifactWorkspace, useStoredWidth } from "@/modules/artifacts/ui/artifact-workspace";
 import { isNetworkError, runAction } from "@/lib/action-client";
+
+// Loaded the first time it opens: the tool editor and its checks are not part of the chat's first load.
+const TurnIntoToolDialog = dynamic(() => import("@/modules/agents/ui/turn-into-tool-dialog").then((m) => m.TurnIntoToolDialog), { ssr: false });
 
 type PendingAttachment = {
   key: string;
@@ -188,12 +193,18 @@ export function ChatView(props: Props) {
   const [transferring, setTransferring] = React.useState(false);
   const [leaving, setLeaving] = React.useState(false);
   const [turning, setTurning] = React.useState(false);
+  // Mounted from its first opening on (then it stays, so it can animate closed).
+  const [turningOpened, setTurningOpened] = React.useState(false);
+  if (turning && !turningOpened) setTurningOpened(true);
   // A tool's models only, when it is limited to some.
   const pickerModels = props.agent?.allowedModels.length ? props.models.filter((m) => props.agent!.allowedModels.includes(m.id)) : props.models;
   const canAttach = !props.agent || props.agent.attachments;
   // Video agents: the files of the conversation a composition or an edit plan may use.
   const renderKind = props.agent?.renderKind ?? null;
-  const conversationFiles = React.useMemo(() => messages.flatMap((m) => m.attachments), [messages]);
+  // Kept the same while only text changes (a streamed answer): the timeline is not drawn again for it.
+  const filesKey = messages.map((m) => m.attachments.map((a) => a.id).join(",")).join(";");
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- recomputed when the files change (filesKey), not on every word
+  const conversationFiles = React.useMemo(() => messages.flatMap((m) => m.attachments), [filesKey]);
   const [caret, setCaret] = React.useState(0);
   const [mentionIndex, setMentionIndex] = React.useState(0);
   const [mentionDismissed, setMentionDismissed] = React.useState<number | null>(null);
@@ -223,6 +234,15 @@ export function ChatView(props: Props) {
   const scrollRef = React.useRef<HTMLDivElement>(null);
   // A conversation received with a handover file opens at the top, on the file.
   const stickToBottom = React.useRef(!props.handover);
+  // Every other conversation is anchored to its newest message by CSS: a column-reverse scroller starts at
+  // its end and keeps the end in view while an answer grows (and, scrolled up, keeps what the person reads
+  // in place). It opens there from the server's HTML, with no scroll after loading and no measuring on
+  // each word (PERFORMANCE_BASELINE §4 items 2 and 5).
+  const anchoredToEnd = !props.handover;
+  // The view is exactly at the newest message (known from the last scroll, so nothing is measured).
+  const atEnd = React.useRef(true);
+  // Without scroll anchoring: where the person reads, from the top of the conversation.
+  const readFrom = React.useRef<number | null>(null);
   // "Jump to the latest message" appears once the person scrolled up.
   const [awayFromBottom, setAwayFromBottom] = React.useState(false);
   const scrollSave = React.useRef<number | undefined>(undefined);
@@ -274,11 +294,25 @@ export function ChatView(props: Props) {
   const pendingElsewhere = !group && (props.conversation?.messages.some((m) => m.status === "streaming") ?? false);
   const canSend = !busy && !pendingElsewhere && !inputBlocked && !uploading && (input.trim().length > 0 || attachments.some((a) => a.id));
 
-  // Keep the newest message in view while the answer streams, unless the user scrolled up.
-  React.useEffect(() => {
+  // Keep the newest message in view while the answer streams, unless the person scrolled up. Anchored to
+  // the end, the browser does it; the view is only brought back when it is near the end but not on it
+  // (the person scrolled a little, or sent a message from higher up). Done before the frame is drawn.
+  React.useLayoutEffect(() => {
     const el = scrollRef.current;
-    if (el && stickToBottom.current) el.scrollTop = el.scrollHeight;
-  }, [messages]);
+    if (!el) return;
+    if (!anchoredToEnd) {
+      if (stickToBottom.current) el.scrollTop = el.scrollHeight;
+    } else if (stickToBottom.current) {
+      if (!atEnd.current) {
+        el.scrollTop = 0;
+        atEnd.current = true;
+      }
+    } else if (!SCROLL_ANCHORING && readFrom.current !== null) {
+      // Browsers without scroll anchoring (Safari): what the person reads stays where it was.
+      const target = -(el.scrollHeight - el.clientHeight - readFrom.current);
+      if (Math.abs(el.scrollTop - target) >= 1) el.scrollTop = target;
+    }
+  }, [messages, anchoredToEnd]);
 
   // The input grows with its text. Browsers that size a field to its content do it in CSS
   // (field-sizing), with no measuring: measuring here made the whole page lay itself out twice per key.
@@ -289,13 +323,15 @@ export function ChatView(props: Props) {
     el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
   }, [input]);
 
-  // Coming back to a conversation: the reading position of this tab, if the person had scrolled up.
+  // Coming back to a conversation: the reading position of this tab, if the person had scrolled up
+  // (kept as the distance from the newest message).
   React.useLayoutEffect(() => {
     const el = scrollRef.current;
-    const saved = conversationId ? readSession(`${SCROLL_KEY}${conversationId}`) : null;
-    if (!el || saved === null) return;
+    const saved = conversationId ? Number(readSession(`${SCROLL_KEY}${conversationId}`) ?? NaN) : NaN;
+    if (!el || !Number.isFinite(saved) || saved <= 0) return;
     stickToBottom.current = false;
-    el.scrollTop = Number(saved);
+    atEnd.current = false;
+    el.scrollTop = anchoredToEnd ? -saved : el.scrollHeight - el.clientHeight - saved;
     // Mount only: later scrolls are the person's.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -663,6 +699,35 @@ export function ChatView(props: Props) {
     stopPending.current = false;
     let currentLive: string | null = null;
     let restoreReplaced = options.replaced ?? null;
+    // The answer's words arrive every few milliseconds: they are gathered here and drawn at most once per
+    // frame (drawing the conversation for each one kept the main thread busy, PERFORMANCE_BASELINE §4 item 2).
+    // Any other event first draws what is waiting, so the text is complete before the answer changes state.
+    let pendingText = "";
+    let frame = 0;
+    // When the last draw ended and what it cost: a slow device gets as much free time again before the next
+    // one (the page stays responsive and the text still flows); a fast one draws every frame.
+    let drawnAt = 0;
+    let drawCost = 0;
+    const drawPending = () => {
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+      if (!pendingText) return;
+      const id = currentLive;
+      const text = pendingText;
+      pendingText = "";
+      setMessages((list) => list.map((m) => (m.id === id ? { ...m, content: m.content + text } : m)));
+    };
+    // Drawn in the frame itself (not a task after it): one render and one layout per frame.
+    const scheduleDraw = () => {
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (performance.now() - drawnAt < drawCost) return scheduleDraw();
+        const start = performance.now();
+        flushSync(drawPending);
+        drawnAt = performance.now();
+        drawCost = drawnAt - start;
+      });
+    };
     // The sidebar shows that this conversation is being answered, even after leaving it.
     const streamingId = typeof payload.conversationId === "string" ? payload.conversationId : null;
     if (streamingId) chatList.setGenerating(streamingId, true);
@@ -697,6 +762,12 @@ export function ChatView(props: Props) {
         buffer = rest;
         for (const line of lines) {
           const event = JSON.parse(line) as ChatStreamEvent;
+          if (event.type === "delta") {
+            pendingText += event.text;
+            if (!frame) scheduleDraw();
+            continue;
+          }
+          drawPending();
           if (event.type === "confront") {
             const id = currentLive;
             if (!id) continue;
@@ -757,9 +828,6 @@ export function ChatView(props: Props) {
           } else if (event.type === "searching") {
             const id = currentLive;
             setMessages((list) => list.map((m) => (m.id === id ? { ...m, searching: true } : m)));
-          } else if (event.type === "delta") {
-            const id = currentLive;
-            setMessages((list) => list.map((m) => (m.id === id ? { ...m, content: m.content + event.text } : m)));
           } else if (event.type === "done") {
             const id = currentLive;
             restoreReplaced = null;
@@ -803,6 +871,7 @@ export function ChatView(props: Props) {
         }
       }
     } catch {
+      drawPending();
       if (controller.signal.aborted) {
         const id = currentLive;
         setMessages((list) => list.map((m) => (m.id === id && m.status === "streaming" ? { ...m, status: "stopped" } : m)));
@@ -810,6 +879,7 @@ export function ChatView(props: Props) {
         setRequestError("server_error");
       }
     } finally {
+      drawPending();
       if (streamingId) chatList.setGenerating(streamingId, false);
       setBusy(false);
       liveRef.current = null;
@@ -1335,23 +1405,28 @@ export function ChatView(props: Props) {
 
       <div
         ref={scrollRef}
-        // A new conversation: its question sits just above the message box, both in the middle.
-        className={cn("min-h-0 flex-1 overflow-y-auto", fresh && "flex flex-col justify-end")}
+        // Anchored to the newest message (column-reverse, see anchoredToEnd); a new conversation's question
+        // sits just above the message box, both in the middle.
+        className={cn("min-h-0 flex-1 overflow-y-auto", anchoredToEnd ? "flex flex-col-reverse" : fresh && "flex flex-col justify-end")}
         onScroll={(e) => {
           const el = e.currentTarget;
-          stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+          const fromEnd = anchoredToEnd ? Math.max(0, -el.scrollTop) : el.scrollHeight - el.scrollTop - el.clientHeight;
+          atEnd.current = fromEnd < 1;
+          stickToBottom.current = fromEnd < 80;
+          readFrom.current = anchoredToEnd && !SCROLL_ANCHORING ? el.scrollHeight - el.clientHeight + el.scrollTop : null;
           if (awayFromBottom === stickToBottom.current) setAwayFromBottom(!stickToBottom.current);
           // Reading position kept for this tab: coming back to the conversation reopens it there.
           // Written once the scrolling pauses, not on every scrolled pixel.
           if (conversationId) {
             window.clearTimeout(scrollSave.current);
             const key = `${SCROLL_KEY}${conversationId}`;
-            const value = stickToBottom.current ? null : String(Math.round(el.scrollTop));
+            const value = stickToBottom.current ? null : String(Math.round(fromEnd));
             scrollSave.current = window.setTimeout(() => writeSession(key, value), 150);
           }
         }}
       >
-        <div className="w-full">
+        {/* Anchored: a short conversation still starts at the top (the auto margin takes the free space). */}
+        <div className={cn("w-full", anchoredToEnd && !fresh && "mb-auto")}>
         <div className={cn("mx-auto w-full max-w-3xl px-4 sm:px-6", fresh ? "pt-8" : "py-8")}>
           {props.conversation?.copyOf ? <CopyBanner copyOf={props.conversation.copyOf} /> : null}
           {props.handover ? <HandoverCard handover={props.handover} className="mb-8" /> : null}
@@ -1408,7 +1483,7 @@ export function ChatView(props: Props) {
                   const el = scrollRef.current;
                   stickToBottom.current = true;
                   setAwayFromBottom(false);
-                  el?.scrollTo({ top: el.scrollHeight, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+                  el?.scrollTo({ top: anchoredToEnd ? 0 : el.scrollHeight, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
                 }}
                 className="pointer-events-auto absolute -top-14 left-1/2 flex size-9 -translate-x-1/2 items-center justify-center rounded-full border bg-card text-muted-foreground shadow-md transition-colors hover:text-foreground animate-message-in"
               >
@@ -1549,8 +1624,9 @@ export function ChatView(props: Props) {
             </div>
             {/* A container: in a narrow composer (workspace open, small window) labels give way to icons. */}
             <div className="@container flex min-w-0 items-center gap-1 px-2.5 pb-2.5">
-              {/* "+": attach a file, call an app, create an image (the tools stay one click away). */}
-              <DropdownMenu>
+              {/* "+": attach a file, call an app, create an image (the tools stay one click away). Not modal:
+                  opening it does not restyle the page (see ModelPicker). */}
+              <DropdownMenu modal={false}>
                 <DropdownMenuTrigger asChild>
                   <Button variant="ghost" size="icon" aria-label={t("moreActions")} title={t("moreActions")} disabled={inputBlocked} className="size-9 rounded-full text-foreground/80">
                     <PlusIcon className="size-5" />
@@ -1693,7 +1769,7 @@ export function ChatView(props: Props) {
       <ConfrontDialog target={confrontTarget} onOpenChange={(open) => !open && setConfrontTarget(null)} onRun={confront} />
       <FilePreview file={hide.files.find((f) => f.key === previewKey) ?? null} state={hide} onClose={() => setPreviewKey(null)} />
       {conversationId ? <ConversationSuggestions open={suggesting} onOpenChange={setSuggesting} conversationId={conversationId} /> : null}
-      {conversationId ? <TurnIntoToolDialog conversationId={conversationId} open={turning} onOpenChange={setTurning} editor={props.toolEditor} /> : null}
+      {conversationId && turningOpened ? <TurnIntoToolDialog conversationId={conversationId} open={turning} onOpenChange={setTurning} editor={props.toolEditor} /> : null}
       <AddPeopleDialog
         open={adding !== null}
         onOpenChange={(open) => {
@@ -1969,7 +2045,10 @@ function readSession(key: string): string | null {
   }
 }
 
-const SCROLL_KEY = "cendr-scroll:";
+// The distance from the newest message (the earlier key held a distance from the top).
+const SCROLL_KEY = "cendr-scroll-end:";
+/** Scroll anchoring keeps what is read in place when content grows below it (not in Safari). */
+const SCROLL_ANCHORING = typeof CSS !== "undefined" && CSS.supports("overflow-anchor", "auto");
 const DRAFT_KEY = "cendr-draft:";
 
 /** Session storage write (null removes); storage can be refused (private mode). */
@@ -2007,8 +2086,11 @@ type TimelineActions = {
   edit: (message: TimelineMessage, text: string) => void;
 };
 
-/** A long conversation first draws its latest messages, then this many more each time the person asks. */
-const TIMELINE_WINDOW = 40;
+/**
+ * A long conversation first draws its latest messages (enough to fill a screen or two: drawing more made the
+ * page's first task long, PERFORMANCE_BASELINE §4 item 5), then this many more each time the person asks.
+ */
+const TIMELINE_WINDOW = 20;
 const TIMELINE_STEP = 60;
 
 /**
@@ -2053,9 +2135,10 @@ const ChatTimeline = React.memo(function ChatTimeline({
   olderNotLoaded: number;
 }) {
   const t = useTranslations("chat");
-  const participantIds = new Set(participantKey ? participantKey.split(",") : []);
   const lastAnswerId = [...messages].reverse().find((m) => m.role === "assistant")?.id;
   const lastIsAnswer = messages.at(-1)?.role === "assistant";
+  // The messages the conversation opened with are there at once; the ones added afterwards come in.
+  const [openedWith] = React.useState(() => new Set(messages.map((m) => m.id)));
   // A long conversation opens on its latest messages; earlier ones are drawn when the person asks
   // (they are already loaded: nothing is fetched again). New messages always show.
   const [shownFrom, setShownFrom] = React.useState(() => Math.max(0, messages.length - TIMELINE_WINDOW));
@@ -2068,52 +2151,124 @@ const ChatTimeline = React.memo(function ChatTimeline({
     questions.push(lastQuestion);
   }
   return (
-    <div className="space-y-8">
-      {start === 0 && olderNotLoaded > 0 ? (
-        <p className="text-center text-xs text-muted-foreground" data-testid="older-not-loaded">
-          {t("olderNotLoaded", { count: olderNotLoaded })}
-        </p>
-      ) : null}
-      {start > 0 ? (
-        <div className="flex justify-center">
-          <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setShownFrom(Math.max(0, start - TIMELINE_STEP))}>
-            {t("earlierMessages", { count: start })}
-          </Button>
-        </div>
-      ) : null}
-      {messages.slice(start).map((m, offset) => {
-        const index = start + offset;
-        const question = questions[index];
-        const canConfront = conversationId && question && question.id !== "pending-user" && question.content.trim() && !busy;
-        return (
-          <MessageItem
+    <TimelineBusyContext.Provider value={busy}>
+      <div className="space-y-8">
+        {start === 0 && olderNotLoaded > 0 ? (
+          <p className="text-center text-xs text-muted-foreground" data-testid="older-not-loaded">
+            {t("olderNotLoaded", { count: olderNotLoaded })}
+          </p>
+        ) : null}
+        {start > 0 ? (
+          <div className="flex justify-center">
+            <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setShownFrom(Math.max(0, start - TIMELINE_STEP))}>
+              {t("earlierMessages", { count: start })}
+            </Button>
+          </div>
+        ) : null}
+        {messages.slice(start).map((m, offset) => (
+          <TimelineRow
             key={m.id}
             message={m}
+            entrance={!openedWith.has(m.id)}
+            question={questions[start + offset]}
             live={m.id === liveId}
             isLastAnswer={m.id === lastAnswerId && lastIsAnswer}
-            busy={busy}
+            // Only the last answer's buttons depend on it (Regenerate); the others read the context.
+            busy={busy && m.id === lastAnswerId}
             models={models}
-            onRegenerate={(choice) => actions.regenerate(m, choice)}
             memoryTargets={memoryTargets}
             conversationId={conversationId}
             meId={meId}
-            // Who Can Help: colleagues not here yet who may join (access to the linked client).
-            invitable={m.suggestedColleagues.filter((c) => !participantIds.has(c.userId) && colleagues.some((x) => x.userId === c.userId))}
-            onInvite={(userId) => actions.invite(userId)}
-            onConfront={canConfront ? () => actions.confront(question) : undefined}
+            participantKey={participantKey}
+            colleagues={colleagues}
             confrontProgress={confrontProgress[m.id]}
-            onLearning={(state) => actions.learning(m.id, state)}
-            onEdit={
-              editable && m.role === "user" && (!m.author || m.author.id === meId) && !m.id.startsWith("pending") ? (text) => actions.edit(m, text) : undefined
-            }
-            render={renderInfo}
+            renderInfo={renderInfo}
             people={people}
             group={group}
             myToken={myToken}
-            pdfAsked={m.role === "assistant" && /\bpdf\b/i.test(question?.content ?? "")}
+            editable={editable}
+            actions={actions}
           />
-        );
-      })}
-    </div>
+        ))}
+      </div>
+    </TimelineBusyContext.Provider>
+  );
+});
+
+/**
+ * One message of the timeline. Memoised with stable props (the message object is replaced only when it
+ * changes, the actions object never is): while an answer streams, only that answer is drawn again, not
+ * the 20–60 messages above it (PERFORMANCE_BASELINE §4 item 2).
+ */
+const TimelineRow = React.memo(function TimelineRow({
+  message: m,
+  entrance,
+  question,
+  live,
+  isLastAnswer,
+  busy,
+  models,
+  memoryTargets,
+  conversationId,
+  meId,
+  participantKey,
+  colleagues,
+  confrontProgress,
+  renderInfo,
+  people,
+  group,
+  myToken,
+  editable,
+  actions,
+}: {
+  message: TimelineMessage;
+  entrance: boolean;
+  /** The question a "Confronter" button refers to: the message itself, or the latest question before it. */
+  question: TimelineMessage | undefined;
+  live: boolean;
+  isLastAnswer: boolean;
+  busy: boolean;
+  models: PickerModel[];
+  memoryTargets: Props["memoryTargets"];
+  conversationId: string | null;
+  meId: string;
+  participantKey: string;
+  colleagues: Colleague[];
+  confrontProgress: ConfrontationProgress | undefined;
+  renderInfo: { kind: RenderKind; attachments: TimelineMessage["attachments"] } | null;
+  people: PeopleLookup;
+  group: boolean;
+  myToken: PersonToken | null;
+  editable: boolean;
+  actions: TimelineActions;
+}) {
+  // Hidden while an answer is written (TimelineBusyContext), without drawing the message again.
+  const canConfront = conversationId && question && question.id !== "pending-user" && question.content.trim();
+  // Who Can Help: colleagues not here yet who may join (access to the linked client).
+  const participantIds = new Set(participantKey ? participantKey.split(",") : []);
+  return (
+    <MessageItem
+      message={m}
+      entrance={entrance}
+      live={live}
+      isLastAnswer={isLastAnswer}
+      busy={busy}
+      models={models}
+      onRegenerate={(choice) => actions.regenerate(m, choice)}
+      memoryTargets={memoryTargets}
+      conversationId={conversationId}
+      meId={meId}
+      invitable={m.suggestedColleagues.filter((c) => !participantIds.has(c.userId) && colleagues.some((x) => x.userId === c.userId))}
+      onInvite={(userId) => actions.invite(userId)}
+      onConfront={canConfront ? () => actions.confront(question) : undefined}
+      confrontProgress={confrontProgress}
+      onLearning={(state) => actions.learning(m.id, state)}
+      onEdit={editable && m.role === "user" && (!m.author || m.author.id === meId) && !m.id.startsWith("pending") ? (text) => actions.edit(m, text) : undefined}
+      render={renderInfo}
+      people={people}
+      group={group}
+      myToken={myToken}
+      pdfAsked={m.role === "assistant" && /\bpdf\b/i.test(question?.content ?? "")}
+    />
   );
 });

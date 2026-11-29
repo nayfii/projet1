@@ -1,6 +1,5 @@
 "use client";
 
-import { createBrowserSupabase } from "@/lib/supabase/client";
 import { VIDEO_TYPES, videoExtensionOf, type VideoMedia } from "../formats";
 import { readMp4Media } from "../mp4-info";
 
@@ -44,6 +43,8 @@ export async function uploadVideo(conversationId: string, file: File): Promise<{
   if (!ext) return null;
   const media = await videoMedia(file);
   const path = `${conversationId}/${crypto.randomUUID()}.${ext}`;
+  // Loaded when a clip is sent, not with the pages that can send one (the chat imports this module).
+  const { createBrowserSupabase } = await import("@/lib/supabase/client");
   const { error } = await createBrowserSupabase().storage.from("render-media").upload(path, file, { contentType: VIDEO_TYPES[ext].mime, upsert: false });
   if (error) return null;
   const response = await fetch(`/api/conversations/${conversationId}/videos`, {

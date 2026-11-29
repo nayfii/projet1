@@ -100,7 +100,7 @@ export async function openRunData(companyId: string, userId: string) {
      * "Déclencher un autre workflow": an active workflow of THIS company that the actor owns or that is
      * shared with the company, queued in this company (the company comes from the run, never the target).
      */
-    async startWorkflow(target: string, run: { input: Record<string, unknown>; idempotencyKey: string; triggeredBy: string }): Promise<{ id: string; duplicate: boolean } | null> {
+    async startWorkflow(target: string, run: { input: Record<string, unknown>; idempotencyKey: string; triggeredBy: string; parentRunId: string; chain: string[] }): Promise<{ id: string; duplicate: boolean } | null> {
       const { data: wf } = await admin
         .from("workflows")
         .select("id, owner_id, scope, status, active_version_id")
@@ -108,7 +108,7 @@ export async function openRunData(companyId: string, userId: string) {
         .eq("company_id", companyId)
         .maybeSingle();
       if (!wf || wf.status !== "active" || !wf.active_version_id || (wf.owner_id !== userId && wf.scope !== "company")) return null;
-      return enqueueRun({ workflowId: wf.id, companyId, mode: "live", trigger: "workflow", triggeredBy: run.triggeredBy, input: run.input, idempotencyKey: run.idempotencyKey, versionId: wf.active_version_id });
+      return enqueueRun({ workflowId: wf.id, companyId, mode: "live", trigger: "workflow", triggeredBy: run.triggeredBy, input: run.input, idempotencyKey: run.idempotencyKey, versionId: wf.active_version_id, parentRunId: run.parentRunId, chain: run.chain });
     },
   };
   return { role: member.role, adminScopes: member.admin_scopes ?? [], companyName: company.name, data };
@@ -128,6 +128,9 @@ export async function enqueueRun(input: {
   idempotencyKey?: string | null;
   versionId?: string | null;
   graph?: WfGraph | null;
+  /** A run started by another ("Lancer un autre workflow"): that run, and the workflows above this one. */
+  parentRunId?: string | null;
+  chain?: string[];
 }): Promise<{ id: string; duplicate: boolean }> {
   const admin = db();
   const { data, error } = await admin
@@ -142,6 +145,8 @@ export async function enqueueRun(input: {
       idempotency_key: input.idempotencyKey ?? null,
       version_id: input.versionId ?? null,
       graph: (input.graph ?? null) as never,
+      parent_run_id: input.parentRunId ?? null,
+      chain: input.chain ?? [],
     })
     .select("id")
     .single();

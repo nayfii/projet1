@@ -171,6 +171,9 @@ function ModelForm({ model, onSaved }: { model: PlatformModel | null; onSaved: (
         <Field label={t("maxOutput")} htmlFor="m-out">
           <Input id="m-out" name="maxOutputTokens" type="number" min={256} required defaultValue={model?.maxOutputTokens ?? 16000} />
         </Field>
+        <Field label={t("sortOrder")} htmlFor="m-order" hint={t("sortOrderHint")}>
+          <Input id="m-order" name="sortOrder" type="number" min={0} max={10000} step={1} required defaultValue={model?.sortOrder ?? 100} />
+        </Field>
       </div>
 
       <fieldset className="space-y-2">

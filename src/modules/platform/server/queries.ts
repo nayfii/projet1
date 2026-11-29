@@ -1,12 +1,15 @@
 import "server-only";
+import { readPages } from "@/lib/supabase/pages";
 import { createClient } from "@/lib/supabase/server";
-import type { OperationsHealth, ProviderTest, ProviderTraffic, RenderQueue } from "../health";
+import type { ModelTraffic, OperationsHealth, ProviderTest, ProviderTraffic, RenderQueue } from "../health";
 
 /** Company metadata only (name, plan, seats, owner email). Never content. */
 export async function listCompaniesForPlatform() {
   const supabase = await createClient();
-  const { data } = await supabase.rpc("platform_list_companies");
-  return data ?? [];
+  // Read page by page past the API's 1,000-row limit (newest first, as the function orders them; the id breaks ties).
+  return readPages((start, end) =>
+    supabase.rpc("platform_list_companies").order("created_at", { ascending: false }).order("id").range(start, end),
+  );
 }
 
 export async function listPlans() {
@@ -25,8 +28,11 @@ const num = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
 /** Usage, estimated AI cost and plan price per company over a period (our margin view). Never content. */
 export async function getUsageOverview(from: Date, to: Date) {
   const supabase = await createClient();
-  const { data } = await supabase.rpc("platform_usage_overview", { p_from: from.toISOString(), p_to: to.toISOString() });
-  return (data ?? []).map((r) => ({
+  // One row per company: read page by page past the API's 1,000-row limit (ordered on the company id).
+  const data = await readPages((start, end) =>
+    supabase.rpc("platform_usage_overview", { p_from: from.toISOString(), p_to: to.toISOString() }).order("company_id").range(start, end),
+  );
+  return data.map((r) => ({
     companyId: r.company_id,
     name: r.name,
     status: r.status,
@@ -69,14 +75,16 @@ export async function getCompanyUsageForPlatform(companyId: string, from: Date, 
   };
 }
 
-/** Requests, errors and speed per provider over the last day, and the render queue. Metadata only. */
+/** Requests, errors and speed per provider and per model over the last day, and the render queue. Metadata only. */
 export async function getProviderHealth() {
   const supabase = await createClient();
   const { data } = await supabase.rpc("platform_provider_health", { p_hours: 24 });
-  const raw = (data ?? { providers: [], render: {} }) as { providers: Row[]; render: Row };
+  const raw = (data ?? { providers: [], render: {} }) as { providers: Row[]; models?: Row[]; render: Row };
   const r = raw.render;
   return {
     providers: numbers(raw.providers) as unknown as ProviderTraffic[],
+    // Absent before the Mission 09 migration: an empty list.
+    models: (numbers(raw.models ?? []) as unknown as ModelTraffic[]).map((m) => ({ ...m, cached_input_tokens: num(m.cached_input_tokens), input_tokens: num(m.input_tokens) })),
     render: {
       queued: num(r.queued),
       running: num(r.running),

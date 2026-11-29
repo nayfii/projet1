@@ -8,7 +8,7 @@ import { runMemoryTask, type MemoryTaskError } from "@/modules/memory/server/ai-
 import { getCompanyModels } from "@/modules/providers/server/models";
 import { rateLimitedResult, takeRateLimit } from "@/modules/usage/server/rate-limit";
 import { graphSchema, type WfGraph } from "../graph";
-import { NODES } from "../nodes";
+import { ERROR_POLICIES, NODES } from "../nodes";
 import { applyOps, compactGraph, opSchema, opsAreSensitive, type GraphOp } from "../ops";
 import { editorContext } from "./queries";
 
@@ -26,6 +26,7 @@ const SYSTEM = [
   "Answer ONLY with JSON: {\"reply\": \"one or two short sentences to the person, in their language\", \"ops\": [...]}.",
   'Ops: {"op":"add_node","type":"<node type>","config":{...},"after":"<node id it follows>","handle":"<exit of that node, e.g. out, true, false, each, done>"} · {"op":"update_node","id":"<id>","config":{...},"type":"<optional new type of the same family>"} · {"op":"remove_node","id":"<id>"} · {"op":"connect","source":"<id>","target":"<id>","handle":"<exit>"} · {"op":"disconnect","source":"<id>","target":"<id>"}.',
   "Use only node types and setting keys from the context. Settings may use variables: {{trigger.<field>}}, {{steps.<node id>.<field>}} (text, label, items, answer…), {{vars.<name>}}, {{loop.item}}.",
+  'Steps with an "on_error" setting may fail without stopping the run: "stop" (default), "continue", or "branch" (adds an exit "error"; {{steps.<id>.error}} says why). "logic.parallel" runs its exits b1, b2, b3 at the same time; link each branch into one "logic.join" (mode "all" waits for every branch, "any" for the first). "logic.approval" makes the run wait for its author\'s yes before the next action; put it right before an action that writes outside when the person asks to check before sending.',
   "For a connection setting, use the id of one of the person's connections that has a suitable app; if none fits, leave it empty and say which app to connect in Intégrations.",
   "selected_step, when present, is the id of the step the person has selected on the canvas: \"this step\" means that one.",
   "To explain or answer a question without changing anything, return \"ops\": [].",
@@ -59,7 +60,10 @@ export async function copilotAction(input: { workflowId: string; graph: unknown;
   const catalog = NODES.filter((n) => n.status === "available").map((n) => ({
     type: n.type,
     exits: n.handles,
-    settings: n.fields.map((f) => ({ key: f.key, kind: f.kind, required: Boolean(f.required), ...(f.options ? { options: f.options } : {}), ...(f.apps ? { apps: f.apps } : {}) })),
+    settings: [
+      ...n.fields.map((f) => ({ key: f.key, kind: f.kind, required: Boolean(f.required), ...(f.options ? { options: f.options } : {}), ...(f.apps ? { apps: f.apps } : {}) })),
+      ...(n.canContinue ? [{ key: "on_error", kind: "select", required: false, options: ERROR_POLICIES }] : []),
+    ],
   }));
   const user = JSON.stringify({
     workflow: compactGraph(parsed.data.graph),

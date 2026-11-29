@@ -1,14 +1,15 @@
+import { cn } from "@/lib/utils";
 import { Skeleton } from "./skeleton";
 import { PageContainer } from "./page-header";
 
 /**
- * Shown the instant a link is clicked, while the next page is prepared on the server (loading.tsx):
- * the navigation feels immediate instead of waiting on a frozen screen. It fades in only if the wait
- * lasts (`.motion-fade-late`), so a fast page never flashes it.
+ * Shown while the next page is prepared on the server, so a slow navigation never looks frozen. It fades
+ * in only if the wait lasts (`.motion-fade-late`), so a fast page never flashes it; `fade="now"` when the
+ * wait was already counted (shell/navigation-pending.tsx shows it after 150 ms).
  */
-export function PageSkeleton({ cards = 4 }: { cards?: number }) {
+export function PageSkeleton({ cards = 4, fade = "late" }: { cards?: number; fade?: "late" | "now" }) {
   return (
-    <PageContainer aria-busy className="motion-fade-late max-w-5xl">
+    <PageContainer aria-busy className={cn(fade === "late" ? "motion-fade-late" : "motion-fade", "max-w-5xl")}>
       <div className="space-y-2 pb-8">
         <Skeleton className="h-7 w-56" />
         <Skeleton className="h-4 w-80 max-w-full" />
@@ -23,9 +24,9 @@ export function PageSkeleton({ cards = 4 }: { cards?: number }) {
 }
 
 /** A conversation being opened: a few message shapes and the message box. */
-export function ChatSkeleton() {
+export function ChatSkeleton({ fade = "late" }: { fade?: "late" | "now" }) {
   return (
-    <div aria-busy className="motion-fade-late flex h-full min-h-0 flex-col">
+    <div aria-busy className={cn(fade === "late" ? "motion-fade-late" : "motion-fade", "flex h-full min-h-0 flex-col")}>
       <div className="flex-1 overflow-hidden">
         <div className="mx-auto w-full max-w-3xl space-y-8 px-4 py-10 sm:px-6">
           <div className="flex justify-end">
