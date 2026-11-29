@@ -30,7 +30,7 @@ interface is reused (CLAUDE.md §13).
 
 ## Summary
 
-48 capabilities compared: **19 Done** (2 of them blocked by keys or credit), **11 Partial**, **18 Missing** (after steps 14.1, 14.2, 16.1, 15.1 and 15.2, 2026-11-29; 11 / 13 / 24 when written).
+48 capabilities compared: **20 Done** (2 of them blocked by keys or credit), **10 Partial**, **18 Missing** (after steps 14.1, 14.2, 16.1, 15.1, 15.2 and 16.2, 2026-11-29; 11 / 13 / 24 when written).
 Already at parity: answers in Markdown with tables and code, documents in the right panel with versions and
 downloads, ready-to-send cards, image analysis, file text analysis, dictation, downloads in PDF / Word / Excel / CSV,
 creating a reusable tool from a conversation, custom assistants and project spaces; image creation and web search are
@@ -84,7 +84,7 @@ Sources are numbered `[O…]` OpenAI (ChatGPT), `[A…]` Anthropic (Claude), `[G
 | CP-19 | Spreadsheets: edit cells, Excel / CSV; formulas | Sheets [A1] and `.xlsx` files [A3]; sheets [O10]; spreadsheets [P1] | **Partial**: Markdown tables, cell editor, XLSX and CSV (`SheetEditor` in `artifact-panel.tsx`, `exports/server/render.ts`); no formulas | Simple formulas (`=SUM(B2:B9)`, arithmetic) computed in the view by CP-14's parser and written as real Excel formulas by exceljs (MIT, already used) · server CPU | P2 | 16 | — |
 | CP-20 | Apps, sites, dashboards, prototypes (live HTML) | Single-page websites, dashboards, interactive tools [A1]; HTML / React rendered in a sandbox [O2]; web pages [G1]; apps and dashboards [P1]; Sites [O10] | **Done** (16.1, 2026-11-29): kind `html` of the artifact engine (`artifacts/parse.ts`), Preview / Code tabs and HTML download (`artifacts/ui/artifact-panel.tsx`), frame `artifacts/ui/html-frame.tsx` (`sandbox="allow-scripts"` only) served by `src/app/api/messages/[id]/artifacts/[index]/frame/route.ts` with its own policy (`artifactFramePolicy`, `src/lib/csp.ts`); one preparation with Motion Design (`render/untrusted-html.ts`); e2e `chat-ux`, `csp`. Libraries for apps not offered yet | New kind `artifact-html` in the artifact engine; Preview / Code tabs; the document is served to a sandboxed frame (`sandbox="allow-scripts"` only) with its own policy: no network, no outside resources; HTML download; libraries, if offered, served from our own vendor route (as `/api/render/vendor/[name]`) · no server cost | P0 | 16 | — |
 | CP-21 | React components preview | React rendered in a sandbox [O2] | **Missing** | Later: JSX compiled inside the frame (sucrase, MIT) with React served from our vendor route | P2 | 16 | after CP-20 |
-| CP-22 | Asking in the chat changes the open artifact; select a passage and ask | Highlight a section to focus the edit [O1]; "Edit with Claude" on highlighted text [A1] | **Partial**: the "same id" rule in `conversations/system-prompt.ts` (`FILES_RULES`); the chat does not tell the model which artifact is open; no selection | The open artifact's key and the selected passage go with the message; one line in the per-turn context (`buildTurnContext`, so the cached system prompt is unchanged); a "Modifier avec l'IA" control on a selection in the panel | P0 | 16 | — |
+| CP-22 | Asking in the chat changes the open artifact; select a passage and ask | Highlight a section to focus the edit [O1]; "Edit with Claude" on highlighted text [A1] | **Done** (16.2, 2026-11-29): the chat sends the shown version by where it is written (`artifact: { messageId, index, selection? }`); our server finds it in the history this person sees (`artifacts/edit.ts` `openArtifactIn`, `artifacts/server/chat-turn.ts`) and says so in the per-turn context (`buildTurnContext` "## Open in the workspace", `OPEN_ARTIFACT_RULES`); "Modifier ce passage" on a selection in the page or the code (`artifacts/ui/passage-edit.tsx`): the passage is written into the person's message (```` ````artifact-selection ````, masked by Hide, read as data), the model returns only ```` ````artifact-passage ````, our server puts it back (`composeEdit`) and stores the artifact in full as a new version; u:artifact-edit; i:chat "CHAT_PARITY 16.2"; e:artifact-edit | The open artifact's key and the selected passage go with the message; one line in the per-turn context (`buildTurnContext`, so the cached system prompt is unchanged); a "Modifier avec l'IA" control on a selection in the panel | P0 | 16 | — |
 | CP-23 | Restore an earlier version (undo) and compare versions | — (the references handle versions unevenly: branches from earlier messages [A1]); founder's scenario D | **Partial**: version picker and "show latest" (`artifact-panel.tsx`) | "Restaurer" posts the old content as a new version (the existing save path); a comparison view with jsdiff (BSD-3-Clause), on demand, by word (documents), line (code) or cell (sheets) · no server cost | P0 | 16 | — |
 | CP-24 | Presentations: view, present, PowerPoint | Slides to PowerPoint / PDF [A1], `.pptx` files [A3]; slides [O10]; PowerPoint [L2] | **Partial**: slide view, PDF and Markdown (`SlidesView`; the download route allows `pdf`, `md` for slides) | `toPptx` in `exports/server/render.ts` with pptxgenjs (MIT); a full-screen present mode in the panel · server CPU | P1 | 16 | — |
 | CP-25 | Writing and coding shortcuts (length, reading level, tone, fix, translate) | Canvas shortcuts [O1] | **Missing** | A menu in the panel that posts a predefined instruction through CP-22 | P2 | 16 | — |
@@ -370,6 +370,38 @@ frame of 16.1 (CP-10); maps on a static base map (CP-16).
 ### Mission 16 — Artifacts and the right panel (continued)
 
 **16.2 — The chat edits the open artifact; selection edit** · CP-22 · P0
+- *State*: **done 2026-11-29** (14.3, the chat page split, is not done: the changes went into `chat-view.tsx` as small
+  functions). While the panel is open each message carries `artifact: { messageId, index }` (the version shown, by where
+  it is written; no text); our server looks it up in the history this person reads (`artifacts/edit.ts`
+  `openArtifactIn` through `artifacts/server/chat-turn.ts`: their session's rows, a group's shared starting point,
+  anything else ignored) and adds "## Open in the workspace" to the per-turn context (`buildTurnContext`, after the app
+  list of Mission 18 in the same per-turn part): the kind, the `id` line and title as the model already read them in
+  that message (masked, protected again), latest or earlier version, and the rule — rewrite it under the same id when
+  the message asks for a change, answer normally otherwise. "Modifier ce passage" (`artifacts/ui/passage-edit.tsx`):
+  on a selection in the document page (found again in the Markdown by `locatePassage`: letters and digits compared,
+  list numbers and link addresses left out, the page's text before the selection telling a repeated passage apart) or
+  in the code view (the place itself, `trimRange`); a small request at the bottom of the panel (Enter sends, Shift+Enter
+  a line, Escape closes; keyboard reachable). The request carries `selection: { start, end }` (≤ 8,000 characters);
+  our server takes the passage from the stored artifact and writes it into the person's message as
+  ```` ````artifact-selection ```` (id, where, range, passage) — Hide masks that message as a whole, models read it
+  through `textForModel` as one line and the passage in `<data source="artifact" part="selection">`, never the
+  address; a selection edit asks the AI even in a group. The model answers with ```` ````artifact-passage ```` only;
+  `runTurn` (one call, `compose`) puts it back (`composeEdit`: values restored for people; for models the `id` line as
+  they read it and the surroundings protected again) and stores the artifact in full: a new version for every reader
+  (downloads, exports, next model); the `done` event carries the stored `content`. No finished passage block: the
+  answer is kept as written (a card says the document could not be updated). Regenerate reads the passage from the
+  stored question again, only while the artifact is unchanged. The person's message shows the passage quoted (as its
+  page shows it) and opens the document. Simulated provider: "Open artifact received", a passage comes back followed
+  by " [TEST] revu", `[[change]]` writes the open artifact again with one line. **Tokens** (simulated provider,
+  `MEASURE_SCENARIOS=artifact`, a 30-message conversation): the section adds ≈ 130 input tokens per turn while the
+  panel is open, ≈ 226 with a passage; the cached system prompt is unchanged (same text every turn). A full rewrite
+  writes the whole artifact again; a passage edit only the passage (the patch format the plan kept for costly rewrites,
+  used for selections). **Bundle**: chat first load 474.8 → 478.0 KB gzip (+3.2, on the merged tree with Missions 18
+  and 20), shared chunk 228.0 KB unchanged. Tests: u:artifact-edit (18), i:chat "CHAT_PARITY 16.2" (5: open artifact
+  named per turn and rewritten under its id; a passage masked like a typed message — client name —, read as data,
+  only its replacement written, put back as version 3, masked again; Regenerate; another conversation's, an unknown
+  and a wrong index ignored; schema), e:artifact-edit (16.2: change asked in the chat, passage by keyboard, Escape,
+  reload).
 - *Extends*: `chat-view.tsx` (after 14.3: the composer sends `{ artifact: key, version, selection? }`), the request
   schema and the context stage of `chat-service.ts` (the key must exist in this conversation and be visible to the
   person), `buildTurnContext` in `system-prompt.ts` (one line: which artifact is open, which passage to change, keep

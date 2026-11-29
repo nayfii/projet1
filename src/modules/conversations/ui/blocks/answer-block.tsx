@@ -1,8 +1,10 @@
 "use client";
 
-import type * as React from "react";
+import * as React from "react";
 import { useTranslations } from "next-intl";
-import { ArtifactCard } from "@/modules/artifacts/ui/artifact-card";
+import { TextQuoteIcon } from "lucide-react";
+import { Spinner } from "@/components/ui/form";
+import { ArtifactCard, ArtifactMessageContext } from "@/modules/artifacts/ui/artifact-card";
 import { estimateDiagramHeight, type Diagram } from "../../blocks/diagram";
 import { readBlock, type BlockData, type BlockId } from "../../blocks/registry";
 import { Chart } from "../chart";
@@ -49,10 +51,32 @@ const VIEWS: { [K in BlockId]: React.ComponentType<BlockViewProps<BlockData[K]>>
   // A block's result is posted by a person (their messages are not drawn as Markdown); one written in an answer
   // stays code. Its own card comes with the blocks that post results (CHAT_PARITY 15.2).
   result: ResultView,
+  // A selected passage is in a person's message (`message-item.tsx` draws it); one written in an answer stays code.
+  selection: ResultView,
+  // The new passage of a selection edit (16.2): while it is written, then the artifact in full replaces it.
+  passage: PassageView,
 };
 
-function ResultView({ children }: BlockViewProps<BlockData["result"]>) {
+function ResultView({ children }: BlockViewProps<BlockData["result"] | BlockData["selection"]>) {
   return <CodeBlock>{children}</CodeBlock>;
+}
+
+/**
+ * The new passage a model writes for a selected one (16.2). Once the answer is finished our server puts it back in
+ * its artifact (a new version, shown as the artifact's card); it stays shown here only when that could not be done.
+ */
+function PassageView({ data }: BlockViewProps<BlockData["passage"]>) {
+  const t = useTranslations("artifacts");
+  const live = React.useContext(ArtifactMessageContext)?.live === true;
+  return (
+    <div data-testid="artifact-passage" className="not-prose my-3 max-w-md rounded-xl border bg-card px-3 py-2.5">
+      <p className="flex items-center gap-2 text-xs text-muted-foreground">
+        {live ? <Spinner className="size-3.5" /> : <TextQuoteIcon className="size-3.5" />}
+        {live ? t("passageWriting") : t("passageKept")}
+      </p>
+      <p className="mt-1.5 line-clamp-6 text-sm whitespace-pre-wrap">{data.text}</p>
+    </div>
+  );
 }
 
 function ChartView({ data }: BlockViewProps<BlockData["chart"]>) {

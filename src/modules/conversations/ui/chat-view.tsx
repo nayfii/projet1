@@ -93,6 +93,7 @@ import { AgentNotice } from "@/modules/agents/ui/agent-notice";
 import { LiquidGlass } from "@/components/ui/liquid-glass";
 import type { AgentNotice as AgentNoticeKind } from "@/modules/agents/builtins";
 import { artifactsIn, collectArtifacts, editMessage, hasOpenArtifact, type ArtifactVersion } from "@/modules/artifacts/parse";
+import { withSelection, type PassageRange } from "@/modules/artifacts/edit";
 import { ArtifactsContext, type ArtifactsApi } from "@/modules/artifacts/ui/artifact-card";
 import { postedResult } from "../blocks/result";
 import { BlockResultsContext, latestResults, type BlockResultsApi, type ResultToPost } from "./blocks/block-results";
@@ -651,6 +652,18 @@ export function ChatView(props: Props) {
   }
 
   /**
+   * "Modifier ce passage" in the workspace (CHAT_PARITY 16.2): the request goes with the passage's place in the shown
+   * version; our server checks it, writes the passage into the person's message (Hide masks it like their text) and
+   * puts the AI's new passage back in place as a new version.
+   */
+  async function editPassage(version: ArtifactVersion, range: PassageRange, request: string): Promise<boolean> {
+    if (!conversationId || busy || pendingElsewhere || inputBlocked || readOnly || !request.trim()) return false;
+    let ok = true;
+    await send(undefined, request, false, { version, range, onRefused: () => (ok = false) });
+    return ok;
+  }
+
+  /**
    * A block's result (a quiz's answers and score, flashcards reviewed: CHAT_PARITY 15.2), posted as the person's own
    * message without an AI answer: our server writes the ```result block after their line, Hide masks it like anything
    * they type, and the next model reads it whichever it is.
@@ -862,6 +875,8 @@ export function ChatView(props: Props) {
                 m.id === id
                   ? {
                       ...m,
+                      // A new passage put back into its artifact by our server (16.2): the answer as stored.
+                      content: event.content ?? m.content,
                       status: "complete",
                       searching: false,
                       imaging: false,
@@ -925,9 +940,10 @@ export function ChatView(props: Props) {
   /** `hidePayload`: given once the person answered the confirmation ("Protéger et envoyer" / "Envoyer tel quel"). */
   /**
    * `override`: text sent instead of the input (an edited prompt, or dictation sent with the arrow);
-   * `withComposer`: the input's files go with it and the input is emptied (dictation).
+   * `withComposer`: the input's files go with it and the input is emptied (dictation);
+   * `passage`: a passage selected in the workspace, to change (16.2: `override` is the request).
    */
-  async function send(hidePayload?: HidePayload, override?: string, withComposer = false) {
+  async function send(hidePayload?: HidePayload, override?: string, withComposer = false, passage?: { version: ArtifactVersion; range: PassageRange; onRefused: () => void }) {
     if (override === undefined ? !canSend : busy || pendingElsewhere || inputBlocked) return;
     // Without "Masquage auto", items still in red are confirmed before anything is sent.
     if (!hidePayload && override === undefined) {
@@ -958,6 +974,13 @@ export function ChatView(props: Props) {
     const ready = override === undefined || withComposer ? attachments.filter((a) => a.id) : [];
     const id = await ensureConversation();
     if (!id) return;
+    // The artifact shown in the workspace goes with the message (CHAT_PARITY 16.2): the model is told it is open; a
+    // selected passage goes with its place (our server writes it into the message: `content` shows it at once).
+    const shown = passage?.version ?? (workspace ? (workspace.versions.find((v) => v.version === workspace.version) ?? workspace.versions.at(-1)) : undefined);
+    const artifact = shown && !imageMode ? { messageId: shown.messageId, index: shown.index, ...(passage ? { selection: passage.range } : {}) } : undefined;
+    const content = passage
+      ? withSelection(text, { key: passage.version.key, ref: { messageId: passage.version.messageId, index: passage.version.index }, range: passage.range, passage: passage.version.body.slice(passage.range.start, passage.range.end) })
+      : text;
 
     if (override === undefined || withComposer) {
       setInput("");
@@ -974,7 +997,7 @@ export function ChatView(props: Props) {
         id: "pending-user",
         seq: Number.MAX_SAFE_INTEGER,
         role: "user",
-        content: text,
+        content,
         status: "complete",
         errorCode: null,
         createdAt: new Date().toISOString(),
@@ -1011,12 +1034,14 @@ export function ChatView(props: Props) {
         message: { content: text, attachmentIds: ready.map((a) => a.id) },
         hide: hideChoices,
         ...(imageMode ? { image: true } : {}),
+        ...(artifact ? { artifact } : {}),
       },
       {
-        // Refused before anything was saved: give the user their text and files back.
+        // Refused before anything was saved: give the user their text and files back (a passage's request stays in the workspace).
         onRefused: () => {
           provisionalTitle.current = null;
           setMessages((list) => list.filter((m) => m.id !== "pending-user"));
+          if (passage) return passage.onRefused();
           setInput(text);
           setAttachments(ready);
         },
@@ -1936,6 +1961,7 @@ export function ChatView(props: Props) {
             onVersion={(version) => setWorkspace((w) => (w ? { ...w, version } : w))}
             onClose={() => setWorkspace(null)}
             onSave={saveArtifactEdit}
+            onEditPassage={editPassage}
             canEdit={Boolean(conversationId) && !readOnly && !busy}
             updating={workspaceUpdating}
           />

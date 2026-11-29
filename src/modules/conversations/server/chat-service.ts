@@ -58,6 +58,8 @@ import { assistantMention } from "@/modules/agents/named-assistants";
 import { appendTurnSection, planChatPlugins, readChatConnections, type ChatConnection, type ChatPluginTurn } from "@/modules/integrations/server/chat-tools";
 import type { AppActivity, PluginSource } from "@/modules/integrations/chat";
 import type { AutoCategory } from "@/modules/hide/categories";
+import { MAX_PASSAGE_CHARS, withSelection } from "@/modules/artifacts/edit";
+import { openedArtifact, passageComposer, selectionTurn, turnArtifact, type ArtifactTurn } from "@/modules/artifacts/server/chat-turn";
 
 const MODEL_CHOICE = /^[a-z0-9][a-z0-9._-]{1,62}$/;
 
@@ -93,6 +95,19 @@ export const chatRequestSchema = z
         state: z.string().regex(RESULT_STATE).optional(),
       })
       .optional(),
+    // The artifact open in the workspace (CHAT_PARITY 16.2): the version shown, by where it is written (the n-th
+    // artifact of a message); a passage selected in it by its place in the artifact's text. Checked against the
+    // history this person sees (`artifacts/server/chat-turn.ts`); ignored when it is not there.
+    artifact: z
+      .object({
+        messageId: z.uuid(),
+        index: z.number().int().min(0).max(50),
+        selection: z
+          .object({ start: z.number().int().min(0), end: z.number().int().min(1) })
+          .refine((s) => s.end > s.start && s.end - s.start <= MAX_PASSAGE_CHARS)
+          .optional(),
+      })
+      .optional(),
     // Hide: modes for this message and, in Manual mode, the values blurred or left visible.
     hide: z
       .object({
@@ -104,7 +119,8 @@ export const chatRequestSchema = z
   })
   .refine((v) => [v.message, v.regenerate, v.confront].filter(Boolean).length === 1)
   .refine((v) => !v.silent || Boolean(v.message))
-  .refine((v) => !v.result || (v.silent === true && Boolean(v.message)));
+  .refine((v) => !v.result || (v.silent === true && Boolean(v.message)))
+  .refine((v) => !v.artifact || (Boolean(v.message) && !v.silent));
 
 export type ChatRequestInput = z.infer<typeof chatRequestSchema>;
 
@@ -191,12 +207,17 @@ export async function prepareChatTurn(ctx: MemberContext, request: ChatRequestIn
   const clock = options.clock ?? startStageClock();
   // A block's result is posted as the person's message: its block is written here from the checked fields, so the
   // stored text is always one the parts reader accepts. From here on it is an ordinary message (Hide included).
-  const input: ChatRequestInput =
+  let input: ChatRequestInput =
     request.result && request.message ? { ...request, message: { ...request.message, content: postedResult(request.message.content, request.result) } } : request;
 
   const scope = await turnScope(ctx, input);
   clock.end("scope");
   if (!scope.ok) return scope;
+
+  // CHAT_PARITY 16.2 — the artifact open in the workspace, when this person sees it here; a passage selected in it is
+  // written into their message (our server's block), so Hide masks it with what they typed. Regenerate reads it there.
+  let workspace: ArtifactTurn | null = input.message && input.artifact ? openedArtifact(scope.latest.rows, scope.contextFrom, input.artifact) : null;
+  if (workspace?.selection && input.message) input = { ...input, message: { ...input.message, content: withSelection(input.message.content, workspace.selection) } };
 
   const intent = await turnIntent(input, scope);
   clock.end("intent");
@@ -214,7 +235,8 @@ export async function prepareChatTurn(ctx: MemberContext, request: ChatRequestIn
   }
   clock.end("context");
 
-  const prepared = await turnTools(ctx, scope, intent, model, context, clock);
+  if (input.regenerate) workspace = selectionTurn(scope.latest.rows, scope.contextFrom, model.lastUser?.content);
+  const prepared = await turnTools(ctx, scope, intent, model, context, clock, workspace);
   clock.end("tools");
   return prepared;
 }
@@ -422,7 +444,8 @@ async function turnIntent(input: ChatRequestInput, scope: TurnScope): Promise<Tu
   // an explicit request too. Otherwise the message is simply posted for the others. Alone with the AI,
   // naming an assistant ("Coucou @Claude, …") hands that turn to it.
   const mention = input.message ? parseMention(newText) : null;
-  const aiRequested = !input.silent && (!group || Boolean(input.regenerate) || Boolean(input.confront) || mention !== null || named !== null);
+  // "Modifier ce passage" in the workspace (16.2) asks the AI too.
+  const aiRequested = !input.silent && (!group || Boolean(input.regenerate) || Boolean(input.confront) || mention !== null || named !== null || Boolean(input.artifact?.selection));
 
   // Images: a request for an image (or the "Image" button) goes to ChatGPT's image model. A change
   // ("ajoute un chapeau") applies to the photo attached, else to the conversation's last image.
@@ -936,7 +959,15 @@ async function turnContext(
  * Tools: the provider's own web search (on unless the company switched it off) and an app's instructions
  * and output format. Then the system prompt and the history within the smallest allowed context window.
  */
-async function turnTools(ctx: MemberContext, scope: TurnScope, intent: TurnIntent, model: TurnModel, context: TurnContext, clock: StageClock): Promise<Prepared> {
+async function turnTools(
+  ctx: MemberContext,
+  scope: TurnScope,
+  intent: TurnIntent,
+  model: TurnModel,
+  context: TurnContext,
+  clock: StageClock,
+  workspace: ArtifactTurn | null,
+): Promise<Prepared> {
   const { supabase, conversation, agent, group } = scope;
   const { target } = intent;
   const { models, lastUser, resolution, confrontation } = model;
@@ -978,6 +1009,9 @@ async function turnTools(ctx: MemberContext, scope: TurnScope, intent: TurnInten
   // R7: the system prompt holds only what stays the same from one turn to the next; this turn's passages,
   // colleagues and "left out" note go with the person's new message, after the history (`context.ts`).
   const system = buildSystemPrompt(promptInput);
+  // 16.2: the artifact open in the workspace, in this turn's context; a selected passage comes back alone and is put in place.
+  const protect = masker ? (text: string) => masker.protect(text) : null;
+  const openArtifact = workspace && !confrontation ? turnArtifact(workspace, protect) : null;
   // Older messages than the window read are left out like those the budget drops, and counted the same way.
   const [omittedBefore] = await Promise.all([scope.unreadCount, model.choiceSaved]);
   const built = buildChatContext({
@@ -986,7 +1020,8 @@ async function turnTools(ctx: MemberContext, scope: TurnScope, intent: TurnInten
     budgetTokens: contextBudget(models.allowed),
     omittedBefore,
     summary: context.summary?.content ?? null,
-    turn: (omittedMessages) => appendTurnSection(buildTurnContext({ ...promptInput, omittedMessages, summarised: Boolean(context.summary) }), plugins?.section ?? null),
+    turn: (omittedMessages) =>
+      appendTurnSection(buildTurnContext({ ...promptInput, omittedMessages, summarised: Boolean(context.summary), artifact: openArtifact }), plugins?.section ?? null),
   });
   // In a group, only values the model was shown are put back: a placeholder it invents can never
   // reveal a value from history that some participants cannot see.
@@ -1085,6 +1120,7 @@ async function turnTools(ctx: MemberContext, scope: TurnScope, intent: TurnInten
         clock,
         fallback,
         budget,
+        compose: workspace ? passageComposer(workspace, protect) : null,
       }),
   };
 }
@@ -1128,6 +1164,8 @@ async function* runTurn(p: {
   fallback: ModelFallback | null;
   /** The app's credit budget for this answer (Mission 10); null: none. */
   budget: CreditBudget | null;
+  /** A selected passage the answer rewrote, put back into its artifact (16.2): the answer as stored then; null: as written. */
+  compose: ((shown: string, model: string) => { shown: string; model: string } | null) | null;
 }): AsyncGenerator<ChatStreamEvent> {
   const started = Date.now();
   // Execution: the answer row, then the model's stream through the engine.
@@ -1275,7 +1313,11 @@ async function* runTurn(p: {
     yield { type: "delta", text: rest };
   }
   // In a group, placeholders the model was not shown are stored inert too, so a later turn cannot revive them.
-  const modelText = p.shownPlaceholders ? neutralizePlaceholders(text, p.shownPlaceholders) : text;
+  const written = p.shownPlaceholders ? neutralizePlaceholders(text, p.shownPlaceholders) : text;
+  // 16.2: a rewritten passage goes back into its artifact, written in full — a new version like any other.
+  const composed = !providerError && p.compose ? p.compose(shown, written) : null;
+  if (composed) shown = composed.shown;
+  const modelText = composed?.model ?? written;
   const masked = p.restorer && shown !== modelText ? modelText : null;
   const suggested = suggestedColleagues(shown, p.colleagues).map((c) => ({ userId: c.userId, name: c.name }));
 
@@ -1333,6 +1375,7 @@ async function* runTurn(p: {
     learningJobId: learningJob,
     ...(pluginSources.length ? { pluginSources } : {}),
     ...(pluginActions.length ? { pluginActions } : {}),
+    ...(composed ? { content: shown } : {}),
   };
   // The answer is kept (what was written), and says it stopped at the app's budget.
   if (overBudget) yield { type: "error", code: "budget_exceeded", retryable: false };

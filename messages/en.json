@@ -3173,7 +3173,18 @@
     },
     "frameTitle": "Preview: {title}",
     "htmlTooLarge": "Too large to preview: download it to open it.",
-    "htmlIsolated": "Runs on its own: no internet access, no access to the rest of Cendr."
+    "htmlIsolated": "Runs on its own: no internet access, no access to the rest of Cendr.",
+    "editPassage": "Edit this passage",
+    "passageAsk": "What should change in this passage?",
+    "passagePlaceholder": "E.g. shorter, more formal, fix the amount…",
+    "passageSend": "Send",
+    "passageNotFound": "This passage could not be found in the document: select it again.",
+    "passageTooLong": "Passage too long ({max} characters at most): ask for the change in the conversation.",
+    "passageWriting": "Rewriting the passage…",
+    "passageKept": "Suggested passage: the document could not be updated.",
+    "selectedPassage": "Selected passage",
+    "passageOf": "Passage of “{title}”",
+    "openPassage": "Open “{title}” in the workspace"
   },
   "studio": {
     "spaces": {

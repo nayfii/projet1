@@ -69,6 +69,8 @@ export type ChatStreamEvent =
       pluginSources?: PluginSource[];
       /** Writes the answer proposed: cards the person confirms (shown to them only). */
       pluginActions?: PluginActionView[];
+      /** The answer as stored when our server rewrote it (a new passage put back into its artifact: CHAT_PARITY 16.2). */
+      content?: string;
     }
   /** An image is being made (shown while it waits). */
   | { type: "imaging" }

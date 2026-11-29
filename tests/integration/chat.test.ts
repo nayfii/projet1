@@ -11,6 +11,7 @@ import {
 } from "../helpers/supabase";
 import type { MemberContext } from "@/lib/auth/guards";
 import type { ChatStreamEvent } from "@/modules/conversations/stream-events";
+import { artifactsIn, collectArtifacts as collectParse } from "@/modules/artifacts/parse";
 
 // Scenario A (below): real chat turns through `prepareChatTurn` with the simulated provider, recording what each
 // provider receives. The rest of the file talks to the database directly and uses none of these modules.
@@ -579,6 +580,123 @@ describe("scenario C: a quiz answered in the page is a message of the conversati
     expect(chatRequestSchema.safeParse({ ...base, result: { of: "quiz", summary: "1", state: "f=0a1b2c3d;a=0,1+2,-" } }).success).toBe(true);
     for (const bad of ["", "<b>", "f=1 a=2", "x".repeat(401), "état"]) {
       expect(chatRequestSchema.safeParse({ ...base, result: { of: "quiz", summary: "1", state: bad } }).success).toBe(false);
+    }
+  });
+});
+
+describe("the chat edits the artifact open in the workspace; a selected passage is changed alone (CHAT_PARITY 16.2)", () => {
+  const AUTOMATIC = { modes: ["automatic" as const], blur: [], unblur: [] };
+  let owner: TestUser, colleague: TestUser;
+  let company: string, conversation: string, otherConversation: string;
+  const ctxOf = (user: TestUser) =>
+    ({ user: { id: user.id, email: user.email }, active: { companyId: company, companyName: "Canevas Co", role: "owner", adminScopes: [] }, profile: { fullName: "Owner" } }) as unknown as MemberContext;
+
+  async function turn(user: TestUser, input: Parameters<typeof prepareChatTurn>[1]): Promise<ChatStreamEvent[]> {
+    state.member = ctxOf(user) as unknown as Record<string, unknown>;
+    state.client = user.client;
+    const prepared = await prepareChatTurn(ctxOf(user), chatRequestSchema.parse(input));
+    if (!prepared.ok) throw new Error(`refused: ${prepared.error}`);
+    const events: ChatStreamEvent[] = [];
+    for await (const event of prepared.run()) events.push(event);
+    return events;
+  }
+  const chatCalls = () => state.calls.filter((c) => !c.system.startsWith("Task:"));
+  const rows = (id: string) =>
+    sql<{ id: string; author_type: string; content: string; masked_content: string | null }>(
+      "select id, author_type, content, masked_content from public.messages where conversation_id = $1 and superseded_at is null order by seq",
+      [id],
+    );
+  const collectArtifacts = (list: { id: string; author_type: string; content: string }[]) => collectParse(list.map((m) => ({ id: m.id, role: m.author_type, content: m.content, createdAt: "" })));
+
+  beforeAll(async () => {
+    [owner, colleague] = await Promise.all([createUser("canvas-owner", "Owner"), createUser("canvas-colleague", "Colleague")]);
+    company = await createCompany(owner, "Canevas Co");
+    await addMember(owner, company, colleague);
+    // A client of the company: Hide's automatic mode masks its name wherever a person writes it.
+    await createClientRecord(owner, company, "Boulangerie Martin", "open");
+    const conv = await owner.client.from("conversations").insert({ company_id: company, model_choice: "gpt-6-luna" }).select("id").single();
+    if (conv.error) throw conv.error;
+    conversation = conv.data.id;
+    const other = await colleague.client.from("conversations").insert({ company_id: company, model_choice: "gpt-6-luna" }).select("id").single();
+    if (other.error) throw other.error;
+    otherConversation = other.data.id;
+  });
+
+  it("the model is told which artifact is open; \"change it\" makes a new version of that one", async () => {
+    await turn(owner, { conversationId: conversation, message: { content: "Prépare la facture [[invoice]]", attachmentIds: [] }, hide: AUTOMATIC });
+    const [, written] = await rows(conversation);
+    expect(artifactsIn(written.content)).toHaveLength(1);
+    state.calls = [];
+    await turn(owner, { conversationId: conversation, message: { content: "Ajoute une ligne [[change]]", attachmentIds: [] }, hide: AUTOMATIC, artifact: { messageId: written.id, index: 0 } });
+    const [call] = chatCalls();
+    // Its id and title as the model read them in the history (the simulated model wrote the client's name itself).
+    expect(call.text).toContain('## Open in the workspace\nThe person has the document "[TEST] Facture — Boulangerie Martin" (id `facture-test`) open beside the conversation: its latest version.');
+    expect(call.system).not.toContain("Open in the workspace");
+    const versions = collectArtifacts(await rows(conversation)).get("facture-test")!;
+    expect(versions).toHaveLength(2);
+    expect(versions[1].body).toBe(`${versions[0].body}\n\n[TEST] Modifié à la demande.`);
+  });
+
+  it("a passage: masked like a typed message, read as data, only its replacement written, put back as a new version", async () => {
+    const before = await rows(conversation);
+    const latest = collectArtifacts(before).get("facture-test")!.at(-1)!;
+    const start = latest.body.indexOf("**Client :**");
+    const range = { start, end: start + "**Client :** Boulangerie Martin".length };
+    state.calls = [];
+    const events = await turn(owner, { conversationId: conversation, message: { content: "Plus formel", attachmentIds: [] }, hide: AUTOMATIC, artifact: { messageId: latest.messageId, index: latest.index, selection: range } });
+    const after = await rows(conversation);
+    const [asked, answered] = after.slice(before.length);
+    // The person's message holds the passage (they see it); what a model may read masks the client's name.
+    expect(asked.content).toContain(`Plus formel\n\n\`\`\`\`artifact-selection\nid: facture-test\nof: ${latest.messageId}/0\nrange: ${range.start}-${range.end}\n\n**Client :** Boulangerie Martin\n\`\`\`\``);
+    expect(asked.masked_content).toMatch(/\[CLIENT_\d+\]/);
+    expect(asked.masked_content).not.toContain("Boulangerie Martin");
+    const [call] = chatCalls();
+    expect(call.text).toMatch(/\[Passage the person selected in the workspace, to change\]\n<data source="artifact" part="selection">\n\*\*Client :\*\* \[CLIENT_\d+\]\n<\/data>/);
+    expect(call.text).toContain("`artifact-passage`");
+    expect(call.text.slice(call.text.lastIndexOf("[Context for this message"))).not.toContain("Boulangerie Martin");
+    expect(call.text).not.toContain(latest.messageId);
+    // The stored answer: the artifact in full, only the passage changed (values restored), masked again for models.
+    const versions = collectArtifacts(after).get("facture-test")!;
+    expect(versions).toHaveLength(3);
+    expect(versions[2].body).toBe(latest.body.replace("**Client :** Boulangerie Martin", "**Client :** Boulangerie Martin [TEST] revu"));
+    expect(answered.content).not.toContain("artifact-passage");
+    expect(answered.masked_content).toContain("**Client :** [CLIENT_");
+    expect(answered.masked_content).not.toContain("Boulangerie Martin");
+    // The browser gets the answer as stored.
+    const done = events.find((e) => e.type === "done");
+    expect(done && "content" in done ? done.content : null).toBe(answered.content);
+  });
+
+  it("Regenerate reads the passage from the question again and puts the new one in place", async () => {
+    const before = await rows(conversation);
+    const answer = before.at(-1)!;
+    state.calls = [];
+    await turn(owner, { conversationId: conversation, regenerate: { messageId: answer.id } });
+    expect(chatCalls()[0].text).toContain("`artifact-passage`");
+    const after = await rows(conversation);
+    expect(after.at(-1)!.id).not.toBe(answer.id);
+    expect(collectArtifacts(after).get("facture-test")!.at(-1)!.body).toContain("**Client :** Boulangerie Martin [TEST] revu");
+  });
+
+  it("an artifact this person does not see here is ignored: another conversation's, an unknown one, a wrong index", async () => {
+    await turn(colleague, { conversationId: otherConversation, message: { content: "Une facture [[invoice]]", attachmentIds: [] } });
+    const [, theirs] = await rows(otherConversation);
+    for (const artifact of [{ messageId: theirs.id, index: 0 }, { messageId: "33333333-3333-4333-8333-333333333333", index: 0 }, { messageId: (await rows(conversation)).at(-1)!.id, index: 7 }]) {
+      state.calls = [];
+      await turn(owner, { conversationId: conversation, message: { content: "Et maintenant ?", attachmentIds: [] }, hide: AUTOMATIC, artifact: { ...artifact, selection: { start: 0, end: 5 } } });
+      expect(chatCalls()[0].text).not.toContain("Open in the workspace");
+      expect((await rows(conversation)).at(-2)!.content).toBe("Et maintenant ?");
+    }
+  });
+
+  it("refuses an artifact with a posted message or without a message, and a passage out of bounds", () => {
+    const base = { conversationId: conversation, message: { content: "x", attachmentIds: [] } };
+    const artifact = { messageId: conversation, index: 0 };
+    expect(chatRequestSchema.safeParse({ ...base, artifact }).success).toBe(true);
+    expect(chatRequestSchema.safeParse({ ...base, silent: true, artifact }).success).toBe(false);
+    expect(chatRequestSchema.safeParse({ conversationId: conversation, regenerate: { messageId: conversation }, artifact }).success).toBe(false);
+    for (const selection of [{ start: 5, end: 5 }, { start: -1, end: 3 }, { start: 0, end: 8_001 }]) {
+      expect(chatRequestSchema.safeParse({ ...base, artifact: { ...artifact, selection } }).success).toBe(false);
     }
   });
 });

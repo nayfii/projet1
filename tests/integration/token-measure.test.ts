@@ -4,6 +4,7 @@ import { addMember, createClientRecord, createCompany, createUser, sql, type Tes
 import type { MemberContext } from "@/lib/auth/guards";
 import type { UserClient } from "@/lib/supabase/server";
 import type { ChatRequest } from "@/modules/providers/types";
+import { artifactsIn } from "@/modules/artifacts/parse";
 
 /**
  * Missions 09–10 measurement (docs/PERFORMANCE_BASELINE.md "Tokens and prompt caching"): a fixed set of chat
@@ -139,10 +140,10 @@ const ctxOf = (user: TestUser) =>
   ({ user: { id: user.id, email: user.email }, active: { companyId: company, companyName: "Mesure Co", role: "owner", adminScopes: [] }, profile: { fullName: "Owner" } }) as unknown as MemberContext;
 const NO_HIDE = { modes: [] as never[], blur: [], unblur: [] };
 
-async function answer(user: TestUser, conversationId: string, content: string) {
+async function answer(user: TestUser, conversationId: string, content: string, extra: Partial<Parameters<typeof prepareChatTurn>[1]> = {}) {
   state.member = ctxOf(user) as unknown as Record<string, unknown>;
   state.client = user.client;
-  const prepared = await prepareChatTurn(ctxOf(user), { conversationId, message: { content, attachmentIds: [] }, hide: NO_HIDE });
+  const prepared = await prepareChatTurn(ctxOf(user), { conversationId, message: { content, attachmentIds: [] }, hide: NO_HIDE, ...extra });
   if (!prepared.ok) throw new Error(`refused: ${prepared.error}`);
   let assistantId = "";
   for await (const event of prepared.run()) if (event.type === "meta") assistantId = event.assistantMessage.id;
@@ -248,6 +249,52 @@ describe.skipIf(!enabled)("token and cache measurement (fixed set, simulated pro
     const earlier: { text: string; marks: number[] }[] = [];
     for (let i = 0; i < QUESTIONS.length; i++) await measureTurn("1200", i + 1, conversation, QUESTIONS[i], earlier);
   }, 900_000);
+
+  // CHAT_PARITY 16.2: what the open artifact adds to a turn's input (its section of the per-turn context, the cached
+  // system prompt unchanged), and what an edit makes the model write: the artifact in full, or one passage.
+  it.skipIf(!wanted("artifact"))("an artifact open in the workspace: the per-turn section, a full rewrite, a passage", async () => {
+    const conversation = await newConversation(atlas);
+    await seed(conversation, 30);
+    await answer(owner, conversation, "Prépare la facture [[invoice]]");
+    const [doc] = await sql<{ id: string; content: string }>(
+      "select id, content from public.messages where conversation_id = $1 and author_type = 'assistant' order by seq desc limit 1",
+      [conversation],
+    );
+    const ref = { messageId: doc.id, index: 0 };
+    const results: { label: string; input: number; section: number; output: number; systemSame: boolean }[] = [];
+    let system: string | null = null;
+    const measure = async (label: string, content: string, extra: Partial<Parameters<typeof prepareChatTurn>[1]>) => {
+      state.requests = [];
+      const id = await answer(owner, conversation, content, extra);
+      const request = state.requests.filter((r) => !r.system.startsWith("Task:")).at(-1)!.request as ChatRequest;
+      const last = request.messages.at(-1)!.content.map((p) => (p.type === "text" ? p.text : "")).join("");
+      const section = /## Open in the workspace[\s\S]*?(?=\n\n## |\n*$)/.exec(last)?.[0] ?? "";
+      const [row] = await sql<{ output_tokens: number }>("select output_tokens from public.usage_events where message_id = $1 and feature = 'chat' limit 1", [id]);
+      results.push({
+        label,
+        input: tokens(request.system.length) + request.messages.reduce((n, m) => n + tokens(m.content.map((p) => (p.type === "text" ? p.text : "")).join("").length), 0),
+        section: tokens(section.length),
+        output: row?.output_tokens ?? 0,
+        systemSame: system === null || system === request.system,
+      });
+      system = request.system;
+    };
+    await measure("question, panel closed", "Quel est le délai de paiement ?", {});
+    await measure("question, panel open", "Quel est le délai de paiement ?", { artifact: ref });
+    await measure("change asked in the chat (full rewrite)", "Ajoute une mention [[change]]", { artifact: ref });
+    const [latest] = await sql<{ id: string; content: string }>(
+      "select id, content from public.messages where conversation_id = $1 and author_type = 'assistant' order by seq desc limit 1",
+      [conversation],
+    );
+    const body = artifactsIn(latest.content)[0].body;
+    const start = body.indexOf("**Client");
+    await measure("selected passage (replacement only)", "Plus formel", { artifact: { messageId: latest.id, index: 0, selection: { start, end: start + "**Client :** Boulangerie Martin".length } } });
+    console.log(JSON.stringify({ artifact: results }, null, 2));
+    if (process.env.MEASURE_OUT) writeFileSync(process.env.MEASURE_OUT.replace(/\.json$/, "-artifact.json"), JSON.stringify(results, null, 2));
+    expect(results[0].section).toBe(0);
+    expect(results[1].section).toBeGreaterThan(0);
+    expect(results.every((r) => r.systemSame)).toBe(true);
+  }, 300_000);
 
   it("writes the results", () => {
     const summary = Object.fromEntries(

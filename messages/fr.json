@@ -3173,7 +3173,18 @@
     },
     "frameTitle": "Aperçu : {title}",
     "htmlTooLarge": "Trop grande pour l'aperçu : téléchargez-la pour l'ouvrir.",
-    "htmlIsolated": "Exécutée à part : sans accès à internet ni au reste de Cendr."
+    "htmlIsolated": "Exécutée à part : sans accès à internet ni au reste de Cendr.",
+    "editPassage": "Modifier ce passage",
+    "passageAsk": "Que faut-il changer dans ce passage ?",
+    "passagePlaceholder": "Ex. : plus court, plus formel, corrige le montant…",
+    "passageSend": "Envoyer",
+    "passageNotFound": "Ce passage n'a pas été retrouvé dans le document : sélectionnez-le à nouveau.",
+    "passageTooLong": "Passage trop long ({max} caractères au plus) : demandez la modification dans la conversation.",
+    "passageWriting": "Réécriture du passage…",
+    "passageKept": "Passage proposé : le document n'a pas pu être mis à jour.",
+    "selectedPassage": "Passage sélectionné",
+    "passageOf": "Passage de « {title} »",
+    "openPassage": "Ouvrir « {title} » dans l'espace de travail"
   },
   "studio": {
     "spaces": {
