@@ -3,6 +3,9 @@
 Newest first. One entry per significant piece of work: what, why, files, tests, performance, problems, next.
 Details stay in the domain docs and docs/STATUS.md; this is the chronological trail.
 
+
+## 2026-11-29 — Founder decision: Cendr Meeting in steps
+- A first version first (record in person or import audio/video/transcript → transcription → summary, decisions, tasks → client link → chat about the meeting), then speaker separation, templates per meeting type, Consciousness/e-mail/tasks/CRM links, retention and consent, and online meetings (Meet/Teams/Zoom) once the external access exists. Written in docs/MASTER_PLAN.md (Missions 24–25, steps A, B, C) so nothing is dropped.
 ## 2026-11-28 — Mission 06 (part 1): security foundations, risks R1 and R8
 - **R1 (high), provider policy of memories on every path**: one shared rule, `resolveModelAvoiding` (`providers/server/models.ts`), used by `runMemoryTask` (`blockedProviders`) and the workflows' `runAI`; client brief, client handover, promotion and workflow AI steps after a memory search (and the runs they start) now avoid providers a memory is kept away from, or refuse with `provider_restricted` (FR/EN messages) and send nothing; unchanged when nothing is blocked. Superseded and expired facts no longer reach the brief, the handover or the promotion (`currentFacts`, `memory/server/retrieval.ts`).
 - **R8 (medium), integration tokens**: one refresh at a time per connection (lease, additive migration `20261128000002_integration_refresh_lock.sql`; `refreshOnce` in `integrations/server/access.ts`); only a provider refusal marks "expired"; every outbound token and app request bounded in time (`integrations/server/http.ts`: 10 s / 20 s); a revoked connection stays revoked.

@@ -114,8 +114,25 @@ feature. Mission 07 absorbs R2 (1,000-message truncation: a correctness bug) and
 ### 23 — Agent engine
 - **Plan**: agents = apps + tools + memory scope + budget + autonomy level (Observe/Recommend/Draft/Execute with approval/Execute) on the engine of 08 and the registry of 18; approval inbox. **Acceptance**: scenario H and L (loop stopped by budget).
 
-### 24–25 — Cendr Meeting
-- **Plan**: new top-level section reusing dictation's capture and transcription; in-person recording (start/pause/resume/end, visible indicator, recovery), import of audio/video/transcripts; then summary/decisions/tasks (reuse Meeting Minutes), meeting workspace with its chat linked to transcript passages, link to client/project, follow-up email draft; diarization via a provider (dependency), manual speaker correction; consent and retention rules. **Acceptance**: scenario F, then O.
+### 24–25 — Cendr Meeting (founder's decision 2026-11-29: a first version, then the rest — nothing dropped)
+Reuses dictation's capture and transcription, the Meeting Minutes app, clients/projects, memory and the chat.
+- **Step A — first version (≈1 day)**: new top-level section "Réunions"; record an in-person meeting (start / pause /
+  resume / end, visible recording indicator, audio sent in parts as it goes so nothing is lost if the network drops or
+  the tab closes) or import an audio or video file (FFmpeg extracts the audio) or an existing transcript; transcription
+  in the background (never blocks navigation); summary, decisions, action items, open questions; link to a client or
+  project; ask questions about the meeting in the chat with links to the transcript passages; access rights and
+  deletion. Acceptance: scenario F with the fake provider; a 60-minute recording survives a network drop.
+- **Step B — must follow (do not forget)**:
+  1. Speaker separation ("Personne 1 / Personne 2") with manual correction and participant names (no voice biometrics).
+  2. Report templates per meeting type (sales, client, internal, brainstorming, interview, strategy, project follow-up).
+  3. Enrich Consciousness from meetings in the right scope (confidential meetings never feed collective memory), follow-up e-mail draft, prepare the next meeting, compare meetings, turn decisions into tasks (Home, Mission 26), CRM update and workflows from a meeting (Missions 18–22).
+  4. Retention policy, consent information for participants, encryption at rest of recordings, audit of access.
+- **Step C — online meetings (blocked by external services, keep in the plan)**: Google Meet, Microsoft Teams, Zoom —
+  first the official APIs (transcripts and recordings after the call, through the Plugins framework), then a
+  meeting-bot service only if needed (e.g. Recall.ai; consent and platform rules checked first). Needs the founder's
+  OAuth apps / service account (docs/DEPENDENCIES_AND_BLOCKERS.md, "Needed later").
+- Acceptance of the whole: scenario O (meeting → transcript → decisions → tasks → memory → client → follow-up e-mail
+  → dashboard → proposal in the panel).
 
 ### 26 — Daily intelligence & home
 - **Plan**: keep the home's checklist and tiles; add Today (manual tasks + tasks from meetings/workflows/agents with their source), Attention Center (approvals, blocked workflows, expired connections), Continue Working; briefing from real sources only (calendar/mail once connected); snapshots computed in the background, never LLM calls on open. **Acceptance**: scenario G (needs integrations).
