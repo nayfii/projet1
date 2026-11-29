@@ -5,6 +5,7 @@ import { DOCUMENT_EXTENSIONS, type AttachmentExtension } from "@/modules/documen
 import { processDocument } from "@/modules/memory/server/indexer";
 import { PENDING_DAYS } from "@/modules/knowledge-import/server/queries";
 import { STATE_TTL_MS } from "@/modules/integrations/server/store";
+import { sweepMeetings } from "@/modules/meetings/server/job-data";
 import { DOCUMENT_LEASE_MINUTES, INTERRUPTED_ANSWER_MINUTES, SWEEP_BATCH } from "../rules";
 
 /**
@@ -24,6 +25,10 @@ export type MaintenanceResult = {
   proposals: number;
   /** Connection sign-in states past their lifetime, deleted. */
   oauthStates: number;
+  /** Meeting audio files left without their meeting (a removal that failed), removed. */
+  meetingFiles: number;
+  /** Meeting imports whose file never arrived, marked failed. */
+  meetingUploads: number;
 };
 
 /**
@@ -99,11 +104,12 @@ export async function runMaintenance(): Promise<MaintenanceResult> {
       return 0;
     }
   };
-  const [answers, proposals, oauthStates] = await Promise.all([
+  const [answers, proposals, oauthStates, meetings] = await Promise.all([
     settle(() => sweep("lifecycle_stop_interrupted_answers", { p_minutes: INTERRUPTED_ANSWER_MINUTES, p_limit: SWEEP_BATCH })),
     settle(() => sweep("lifecycle_purge_import_proposals", { p_days: PENDING_DAYS, p_limit: SWEEP_BATCH })),
     settle(() => sweep("lifecycle_purge_oauth_states", { p_minutes: STATE_TTL_MS / 60_000, p_limit: SWEEP_BATCH })),
+    sweepMeetings().catch(() => ({ orphanFiles: 0, abandoned: 0 })),
   ]);
   const documents = await settle(() => recoverStuckDocuments({ limit: 3 }));
-  return { documents, answers, proposals, oauthStates };
+  return { documents, answers, proposals, oauthStates, meetingFiles: meetings.orphanFiles, meetingUploads: meetings.abandoned };
 }

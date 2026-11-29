@@ -354,12 +354,12 @@ describe("a document whose reading was interrupted (R3)", () => {
     const response = await cron(new Request("http://localhost/api/cron/workflows", { headers: { authorization: "Bearer test-cron-secret" } }));
     expect(response.status).toBe(200);
     const body = (await response.json()) as { lifecycle: Record<string, number> };
-    expect(Object.keys(body.lifecycle).sort()).toEqual(["answers", "documents", "oauthStates", "proposals"]);
+    expect(Object.keys(body.lifecycle).sort()).toEqual(["answers", "documents", "meetingFiles", "meetingUploads", "oauthStates", "proposals"]);
     // Other tests' documents may be in the batch: run until ours is done (each pass is bounded).
     for (let i = 0; i < 5 && (await doc(stale)).status === "processing"; i++) await runMaintenance();
     expect(await doc(stale)).toMatchObject({ status: "ready" });
     const [beat] = await sql<{ detail: Record<string, number> }>("select detail from public.platform_heartbeats where name = 'lifecycle.sweep'");
-    expect(Object.keys(beat.detail).sort()).toEqual(["answers", "documents", "ms", "oauthStates", "proposals"]);
+    expect(Object.keys(beat.detail).sort()).toEqual(["answers", "documents", "meetingFiles", "meetingUploads", "ms", "oauthStates", "proposals"]);
   });
 });
 

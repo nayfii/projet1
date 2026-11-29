@@ -62,6 +62,11 @@ export function createFakeProvider(id: ProviderId): ChatProvider {
         yield* simulated(JSON.stringify([{ title: "[TEST] Point clé", content: `[TEST] ${text.slice(0, 160)}` }]));
         return;
       }
+      // Cendr Meeting's report: simple rules read the (masked) transcript the way a model would.
+      if (request.system.startsWith("Task: write meeting minutes.")) {
+        yield* simulated(JSON.stringify(simulatedMinutes(text)));
+        return;
+      }
       if (request.system.startsWith("Task: write a handover file.")) {
         yield* simulated(
           JSON.stringify({
@@ -179,6 +184,28 @@ export function createFakeProvider(id: ProviderId): ChatProvider {
       yield { type: "usage", usage: { inputTokens: input, outputTokens: estimateTokens(written), cachedInputTokens: Math.min(input, simulatedCache(id, request)) } };
       yield { type: "done", finishReason: cut ? "length" : "stop" };
     },
+  };
+}
+
+/**
+ * Test mode only: a meeting's report from its transcript's lines — sentences saying something was decided
+ * are decisions, "Action:" (or "will …") lines are actions, questions are open questions. Placeholders
+ * (Hide) are kept as they came, so a test sees what the model received and what was put back.
+ */
+function simulatedMinutes(text: string) {
+  const lines = text
+    .replace(/<data\b[^>]*>\n?|\n?<\/data>/g, "")
+    .split("\n")
+    .map((l) => l.replace(/^\[[\d:]+\]\s*/, "").replace(/^\[TEST\]\s*(\((?:partie|part) \d+\)\s*)?/, "").trim())
+    .filter((l) => l && !/^(Meeting|Date):/.test(l));
+  const decisions = lines.filter((l) => /d[ée]cid|decided|agreed|convenu/i.test(l));
+  const actions = lines.filter((l) => /^action\s*:|\bwill\b|\bva\b|\benvoie\b|\bprépare\b|\bprepares?\b|\bsends?\b/i.test(l) && !decisions.includes(l));
+  const questions = lines.filter((l) => l.endsWith("?"));
+  return {
+    summary: `[TEST] ${lines.slice(0, 2).join(" ").slice(0, 300) || "Réunion sans contenu."}`,
+    decisions: decisions.slice(0, 10).map((d) => `[TEST] ${d}`),
+    actions: actions.slice(0, 10).map((a) => ({ action: `[TEST] ${a.replace(/^action\s*:\s*/i, "")}`, owner: /^(?:action\s*:\s*)?([A-ZÀ-Ý][\p{L}-]+)/u.exec(a)?.[1] ?? "?", due: /vendredi|friday|lundi|monday/i.exec(a)?.[0] ?? "?" })),
+    questions: questions.slice(0, 10).map((q) => `[TEST] ${q}`),
   };
 }
 

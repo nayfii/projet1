@@ -32,6 +32,9 @@ export const SEGMENT_RULES = {
   decay: 0.98,
 } as const;
 
+/** The same rules with other values (a meeting's recording cuts longer parts: `meetings/rules.ts`). */
+export type SegmentRules = { readonly [K in keyof typeof SEGMENT_RULES]: number };
+
 export type Cutter = {
   startedAt: number;
   peak: number;
@@ -52,7 +55,7 @@ export function newCutter(now: number, first = false): Cutter {
  * One voice-level sample; true when the current part should end here. `voice` is the loudest voice
  * heard in the whole recording so far: a sample well below it is not counted as speech.
  */
-export function shouldCut(cutter: Cutter, level: number, now: number, rules: typeof SEGMENT_RULES = SEGMENT_RULES, voice = 0): boolean {
+export function shouldCut(cutter: Cutter, level: number, now: number, rules: SegmentRules = SEGMENT_RULES, voice = 0): boolean {
   if (level >= Math.max(rules.speechFloor, voice * rules.speechRatio)) cutter.speechMs += Math.min(150, Math.max(0, now - cutter.lastAt));
   cutter.lastAt = now;
   cutter.peak = Math.max(level, cutter.peak * rules.decay);
@@ -66,12 +69,12 @@ export function shouldCut(cutter: Cutter, level: number, now: number, rules: typ
 }
 
 /** Nothing was said in this part. */
-export function isSilent(cutter: Cutter, rules: typeof SEGMENT_RULES = SEGMENT_RULES): boolean {
+export function isSilent(cutter: Cutter, rules: SegmentRules = SEGMENT_RULES): boolean {
   return cutter.loudest < rules.silent;
 }
 
 /** Too little speech in this part to be worth sending (a breath, a click, the end of a sentence's echo). */
-export function lacksSpeech(cutter: Cutter, rules: typeof SEGMENT_RULES = SEGMENT_RULES): boolean {
+export function lacksSpeech(cutter: Cutter, rules: SegmentRules = SEGMENT_RULES): boolean {
   return isSilent(cutter, rules) || cutter.speechMs < rules.minSpeechMs;
 }
 

@@ -123,7 +123,8 @@ export async function buildMemoryContext(
     charged,
   ]);
   trace.recent = recent.length;
-  trace.used = passages.map((p) => ({ t: p.sourceType === "document_chunk" ? "d" : "e", id: p.id, s: p.spaceId, r: p.reason ?? "search" }));
+  // Memory passages only here (a meeting's are added by the chat after the gateway): each has its memory.
+  trace.used = passages.map((p) => ({ t: p.sourceType === "document_chunk" ? "d" : "e", id: p.id, s: p.spaceId!, r: p.reason ?? "search" }));
   trace.ms = Date.now() - started;
   const given = new Set(passages.map((p) => p.spaceId));
   if (recent.length && clientSpace) given.add(clientSpace.spaceId);

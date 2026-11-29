@@ -34,6 +34,7 @@ export function toSourceProofs(knowledge: KnowledgePassage[], positions: number[
       chunkId: k.sourceType === "document_chunk" ? k.id : null,
       charStart: k.charStart,
       charEnd: k.charEnd,
+      ...(k.meeting ? { meeting: k.meeting } : {}),
     };
   });
 }

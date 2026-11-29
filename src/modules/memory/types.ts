@@ -4,11 +4,12 @@ export type MemoryKind = "company" | "client" | "team" | "project";
 /** A passage found in memory and given to the model, numbered [S1], [S2]… in the prompt. */
 export type KnowledgePassage = {
   position: number;
-  sourceType: "document_chunk" | "memory_entry";
+  sourceType: "document_chunk" | "memory_entry" | "meeting_segment";
   id: string;
   documentId: string | null;
-  spaceId: string;
-  spaceKind: MemoryKind;
+  /** The memory it comes from (null for a meeting's transcript, which is not a memory). */
+  spaceId: string | null;
+  spaceKind: MemoryKind | null;
   /** Name of what the memory belongs to: the client, team or project (null for the company's memory). */
   clientName: string | null;
   title: string;
@@ -25,12 +26,17 @@ export type KnowledgePassage = {
   conflict?: boolean;
   /** A key fact that recently replaced an earlier value: the model says the value changed, not that it was wrong. */
   replaced?: { content: string; on: string };
+  /** Cendr Meeting: a passage of a meeting's transcript (or its report: no segment), where it is said. */
+  meeting?: MeetingSourceRef;
 };
+
+/** Where a quote of a meeting sits: the meeting, the transcript's passage (null: its report), its time. */
+export type MeetingSourceRef = { id: string; segmentId: string | null; startMs: number | null; approximate: boolean };
 
 /** Source Proof shown under an answer: the exact passage the answer cited, and where it comes from. */
 export type SourceProof = {
   position: number;
-  sourceType: "document_chunk" | "memory_entry";
+  sourceType: "document_chunk" | "memory_entry" | "meeting_segment";
   title: string;
   excerpt: string;
   page: number | null;
@@ -49,6 +55,8 @@ export type SourceProof = {
    * (docs/CONSCIOUSNESS.md §4b). Title and excerpt are then empty.
    */
   removed?: boolean;
+  /** A meeting's transcript or report (Cendr Meeting): opens the meeting at that passage. */
+  meeting?: MeetingSourceRef | null;
 };
 
 /** Context Gateway trace, saved on the answer: exactly what memory the model received (ids only). */

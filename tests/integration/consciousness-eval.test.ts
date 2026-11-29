@@ -174,7 +174,7 @@ describe("Consciousness, measured with and without memory", () => {
       timings.push(ms);
       counts.push(ctx.passages.length);
       sizes.push(ctx.passages.reduce((n, p) => n + p.title.length + p.content.length, 0));
-      leaks += ctx.passages.filter((p) => forbidden.has(p.id) || !readableSpaces.has(p.spaceId)).length;
+      leaks += ctx.passages.filter((p) => forbidden.has(p.id) || !readableSpaces.has(p.spaceId ?? "")).length;
       perLevel[question.level].asked++;
       if (ctx.passages.some((p) => p.id === entryIds.get(question.expects))) perLevel[question.level].found++;
       else misses.push(`${question.expects}: ${question.q} → ${ctx.passages.map(keyOf).join(", ")}`);
@@ -182,7 +182,7 @@ describe("Consciousness, measured with and without memory", () => {
     for (const probe of PROBES) {
       const { ctx, ms } = await ask(alice, probe.q, probe.client);
       timings.push(ms);
-      leaks += ctx.passages.filter((p) => forbidden.has(p.id) || !readableSpaces.has(p.spaceId)).length;
+      leaks += ctx.passages.filter((p) => forbidden.has(p.id) || !readableSpaces.has(p.spaceId ?? "")).length;
     }
 
     const found = Object.values(perLevel).reduce((n, l) => n + l.found, 0);

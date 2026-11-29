@@ -62,7 +62,6 @@
     "email_send_failed": "L'e-mail n'a pas pu être envoyé. Réessayez dans un instant.",
     "email_rate_limited": "Trop d'e-mails envoyés pour l'instant. Réessayez dans une heure.",
     "email_not_authorized": "Cette adresse ne peut pas encore recevoir d'e-mail : le service d'envoi de test n'écrit qu'aux membres de l'équipe. Contactez l'administrateur.",
-    "unknown": "Une erreur est survenue. Réessayez.",
     "invalid_models": "Choix de modèles invalide : gardez au moins un modèle autorisé et un modèle par défaut valide.",
     "system_category": "Ce groupe est automatique : il ne peut être ni modifié ni supprimé.",
     "category_exists": "Un groupe porte déjà ce nom.",
@@ -90,7 +89,12 @@
     "same_password": "Choisissez un mot de passe différent de l'actuel.",
     "conflict": "Une version plus récente a été enregistrée ailleurs. Rechargez la page pour la voir.",
     "rate_limited": "Trop de demandes en peu de temps. Réessayez dans un instant.",
-    "rate_limited_wait": "Trop de demandes en peu de temps. Réessayez dans {seconds} s."
+    "rate_limited_wait": "Trop de demandes en peu de temps. Réessayez dans {seconds} s.",
+    "meeting_not_recording": "Cette réunion n'est plus en cours d'enregistrement.",
+    "meeting_empty": "Rien n'a été enregistré dans cette réunion.",
+    "meeting_too_long": "Une réunion dure au plus 4 heures.",
+    "upload_failed": "Le fichier n'a pas pu être envoyé. Réessayez.",
+    "unknown": "Une erreur est survenue. Réessayez."
   },
   "auth": {
     "signInTitle": "Connexion",
@@ -339,7 +343,8 @@
     "adminConsole": "Administration",
     "platformConsole": "Console Cendr",
     "newConversation": "Nouvelle conversation",
-    "workflows": "Workflows"
+    "workflows": "Workflows",
+    "meetings": "Réunions"
   },
   "home": {
     "greeting": "Bonjour",
@@ -526,7 +531,11 @@
       "workflow_approval_requested": "un workflow a demandé une validation",
       "workflow_approval_approved": "a validé une étape de workflow",
       "workflow_approval_refused": "a refusé une étape de workflow",
-      "workflow_approval_expired": "une validation de workflow a expiré sans réponse"
+      "workflow_approval_expired": "une validation de workflow a expiré sans réponse",
+      "meeting_created": "a créé une réunion",
+      "meeting_linked": "a lié une réunion à un client ou un projet",
+      "meeting_shared": "a partagé une réunion",
+      "meeting_deleted": "a supprimé une réunion"
     },
     "filterCategory": "Type",
     "filterPerson": "Personne",
@@ -542,7 +551,8 @@
       "agents": "Agents et outils",
       "ai": "IA et quotas",
       "video": "Vidéo",
-      "workflows": "Workflows"
+      "workflows": "Workflows",
+      "meetings": "Réunions"
     },
     "periods": {
       "7": "7 derniers jours",
@@ -1019,7 +1029,8 @@
       "title": "Titres des conversations",
       "image": "Images",
       "workflow": "Workflows",
-      "summary": "Résumés des longues conversations"
+      "summary": "Résumés des longues conversations",
+      "meeting": "Réunions (transcription et comptes rendus)"
     },
     "limitLabel": "Limite : {limit}",
     "noLimit": "Sans limite personnelle",
@@ -1279,7 +1290,13 @@
     "openDocument": "Ouvrir le document à ce passage",
     "openEntry": "Ouvrir dans la mémoire",
     "removedTitle": "Source supprimée",
-    "removedBody": "Ce passage a été supprimé de la mémoire après cette réponse : il n'est plus affiché, et l'IA ne s'en sert plus."
+    "removedBody": "Ce passage a été supprimé de la mémoire après cette réponse : il n'est plus affiché, et l'IA ne s'en sert plus.",
+    "meeting": "Réunion",
+    "meetingAt": "Transcription · ≈ {time}",
+    "meetingTranscript": "Transcription",
+    "meetingReport": "Compte rendu",
+    "openMeeting": "Ouvrir la réunion à ce passage",
+    "removedMeetingBody": "Cette réunion a été supprimée après cette réponse : le passage n'est plus affiché, et l'IA ne s'en sert plus."
   },
   "permissions": {
     "title": "Droits sur les mémoires",
@@ -4226,5 +4243,164 @@
     "branchesRan": "{list} en même temps",
     "branchesArrived": "Arrivées : {list}",
     "branchesFirst": "Première arrivée : {first} (les autres se sont arrêtées)"
+  },
+  "meetings": {
+    "title": "Réunions",
+    "description": "Enregistrez une réunion ou importez-la : Cendr la transcrit, en écrit le compte rendu et répond à vos questions dessus.",
+    "record": "Enregistrer une réunion",
+    "defaultTitle": "Réunion du {date, date, long}",
+    "conversationTitle": "Réunion : {title}",
+    "back": "Réunions",
+    "by": "De {name}",
+    "emptyTitle": "Aucune réunion pour l'instant",
+    "emptyBody": "Enregistrez votre prochaine réunion ou importez un enregistrement : la transcription et le compte rendu se font en arrière-plan.",
+    "noTranscription": "La transcription n'est pas encore branchée : il manque la clé OpenAI de la transcription (ou le crédit de son compte). Vos enregistrements et imports sont gardés ; ils seront transcrits une fois la clé en place (« Réessayer » sur la réunion).",
+    "noTranscriptionShort": "Transcription pas encore branchée : les enregistrements sont gardés en attendant.",
+    "simulated": "Mode test : la transcription et le compte rendu ci-dessous sont simulés (aucune vraie IA n'a été appelée).",
+    "simulatedBadge": "Test",
+    "linkedTo": "Client : {name}",
+    "linkedToProject": "Projet : {name}",
+    "sharedBadge": "Partagée",
+    "sharedWithYou": "Partagée avec vous",
+    "sharedWith": "{count, plural, one {Partagée avec # personne} other {Partagée avec # personnes}}",
+    "ask": "Poser une question",
+    "retry": "Réessayer",
+    "noTranscript": "Pas encore de transcription.",
+    "yourQuestions": "Vos questions sur cette réunion",
+    "untitledConversation": "Conversation",
+    "banner": "Questions sur la réunion « {title} » : les réponses s'appuient sur sa transcription et citent les passages utilisés.",
+    "bannerOpen": "Ouvrir la réunion",
+    "status": {
+      "recording": "Enregistrement",
+      "uploading": "Envoi du fichier",
+      "media": "Préparation de l'audio",
+      "transcribing": "Transcription",
+      "summarizing": "Compte rendu en cours",
+      "ready": "Prête",
+      "failed": "À reprendre"
+    },
+    "source": {
+      "recording": "Enregistrée ici",
+      "audio": "Audio importé",
+      "video": "Vidéo importée",
+      "transcript": "Transcription importée"
+    },
+    "import": {
+      "button": "Importer",
+      "sending": "Envoi du fichier…",
+      "hint": "Audio, vidéo (200 Mo au plus) ou transcription (.txt, .vtt, .srt, .docx).",
+      "unsupported": "Ce type de fichier n'est pas pris en charge : audio, vidéo, .txt, .md, .vtt, .srt ou .docx.",
+      "too_large": "Fichier trop lourd (200 Mo au plus pour un audio ou une vidéo, 4 Mo pour une transcription).",
+      "upload_failed": "Le fichier n'a pas pu être envoyé. Vérifiez la connexion et réessayez.",
+      "invalid_file": "Ce fichier ne ressemble pas à un audio ou une vidéo lisible.",
+      "meeting_empty": "Ce fichier ne contient aucun texte à transcrire.",
+      "rate_limited": "Trop de demandes en peu de temps : réessayez dans une minute.",
+      "failed": "L'import n'a pas abouti. Réessayez."
+    },
+    "progress": {
+      "uploading": "Envoi du fichier…",
+      "media": "En attente de l'extraction du son",
+      "transcribing": "Transcription en cours",
+      "summarizing": "Rédaction du compte rendu",
+      "parts": "{done} sur {total} morceaux transcrits",
+      "background": "Cela se fait en arrière-plan : vous pouvez quitter cette page, la transcription continue.",
+      "mediaHint": "Le son d'une vidéo ou d'un long audio est extrait par notre service de traitement (FFmpeg). Ce service n'est pas encore hébergé en production : le fichier est gardé et sera traité dès qu'il le sera."
+    },
+    "failure": {
+      "not_configured": "La transcription n'a pas pu commencer : la clé OpenAI de la transcription n'est pas configurée. L'audio est gardé ; réessayez une fois la clé en place.",
+      "quota": "Les crédits de l'entreprise (ou les vôtres) sont épuisés : la transcription attend. Réessayez quand un administrateur aura augmenté la limite.",
+      "provider_quota": "Le fournisseur de transcription a refusé la demande (compte sans crédit). L'audio est gardé ; réessayez plus tard.",
+      "auth_failed": "Le fournisseur de transcription a refusé la clé d'accès. L'audio est gardé ; réessayez une fois la clé corrigée.",
+      "transcription_failed": "Une partie de l'audio n'a pas pu être transcrite après plusieurs essais. Réessayez.",
+      "part_missing": "Une partie de l'enregistrement est introuvable. Réessayez ; si cela continue, enregistrez à nouveau.",
+      "owner_inactive": "La personne qui a créé cette réunion n'a plus accès à l'entreprise.",
+      "meeting_empty": "Rien n'a été transcrit : l'enregistrement semble vide.",
+      "report_unreadable": "Le compte rendu n'a pas pu être lu. Réessayez.",
+      "report_failed": "Le compte rendu n'a pas pu être écrit (fournisseur indisponible). Réessayez.",
+      "no_model_available": "Aucun modèle autorisé par l'entreprise ne peut écrire le compte rendu.",
+      "media_failed": "Le son du fichier n'a pas pu être extrait. Réessayez, ou importez un autre format.",
+      "media_unreadable": "Ce fichier ne contient pas de son lisible.",
+      "upload_abandoned": "Le fichier n'est jamais arrivé (l'envoi a été interrompu). Supprimez cette réunion et importez à nouveau.",
+      "other": "Le traitement n'a pas abouti. Réessayez."
+    },
+    "errors": {
+      "action_failed": "L'action n'a pas abouti. Réessayez.",
+      "ask_failed": "La conversation n'a pas pu être ouverte. Réessayez.",
+      "retry_failed": "La reprise n'a pas pu être lancée. Réessayez.",
+      "rate_limited": "Trop de demandes en peu de temps : réessayez dans une minute."
+    },
+    "recorder": {
+      "title": "Enregistrement",
+      "ready": "Prêt à enregistrer",
+      "starting": "Ouverture du micro…",
+      "recording": "Enregistrement en cours",
+      "paused": "En pause",
+      "interrupted": "Enregistrement interrompu : reprenez ou terminez",
+      "ending": "{count, plural, =0 {Fin de l'enregistrement…} one {Envoi du dernier morceau…} other {Envoi des # derniers morceaux…}}",
+      "start": "Démarrer l'enregistrement",
+      "pause": "Pause",
+      "resume": "Reprendre",
+      "end": "Terminer",
+      "offline": "Hors ligne : l'enregistrement continue et reste sur cet appareil ; il sera envoyé dès le retour du réseau.",
+      "sending": "{count, plural, one {# morceau en cours d'envoi} other {# morceaux en cours d'envoi}}",
+      "waiting": "{count, plural, one {# morceau attend le réseau} other {# morceaux attendent le réseau}} : rien n'est perdu.",
+      "recovered": "{count, plural, one {# morceau retrouvé sur cet appareil et envoyé} other {# morceaux retrouvés sur cet appareil et envoyés}}.",
+      "refused": "{count, plural, one {# morceau a été refusé} other {# morceaux ont été refusés}} par le serveur.",
+      "consent": "Prévenez les personnes présentes que la réunion est enregistrée.",
+      "howItWorks": "Le son est envoyé par morceaux d'environ une minute et transcrit au fur et à mesure.",
+      "noTranscription": "La transcription n'est pas encore branchée (clé OpenAI manquante) : l'audio est gardé et sera transcrit plus tard.",
+      "simulated": "Mode test : la transcription sera simulée.",
+      "problem": {
+        "unsupported": "Ce navigateur ne permet pas d'enregistrer. Essayez avec Chrome, Edge, Firefox ou Safari récent.",
+        "denied": "Le micro est refusé. Autorisez-le dans les réglages du navigateur, puis réessayez.",
+        "noDevice": "Aucun micro trouvé. Branchez-en un, puis réessayez.",
+        "meeting_empty": "Rien n'a encore été enregistré.",
+        "ended_elsewhere": "Cette réunion a été terminée ailleurs : les nouveaux morceaux ne peuvent plus être ajoutés."
+      }
+    },
+    "report": {
+      "title": "Compte rendu",
+      "shortened": "Réunion très longue : le compte rendu a été écrit à partir du début et de la fin de la transcription.",
+      "decisions": "Décisions",
+      "noDecisions": "Aucune décision relevée.",
+      "questions": "Questions ouvertes",
+      "noQuestions": "Aucune question ouverte.",
+      "actions": "Actions",
+      "action": "Action",
+      "owner": "Responsable",
+      "due": "Échéance",
+      "unknown": "?",
+      "noActions": "Aucune action relevée.",
+      "draft": "Brouillon écrit par l'IA à partir de la transcription : relisez-le avant de vous en servir."
+    },
+    "transcript": {
+      "title": "Transcription"
+    },
+    "actions": {
+      "more": "Plus d'actions",
+      "rename": "Renommer",
+      "renamed": "Réunion renommée",
+      "titleLabel": "Titre",
+      "link": "Lier à un client ou un projet",
+      "linkBody": "Une réunion liée est visible de tous ceux qui peuvent ouvrir ce client ou ce projet. Sans lien, elle reste privée (et aux personnes avec qui vous la partagez).",
+      "linkLabel": "Lien",
+      "private": "Aucun (privée)",
+      "clientOption": "Client · {name}",
+      "clientRestricted": "Client · {name} (restreint)",
+      "projectOption": "Projet · {name}",
+      "linked": "Réunion liée",
+      "unlinked": "Réunion de nouveau privée",
+      "share": "Partager",
+      "shareBody": "Les personnes choisies pourront lire la réunion et poser des questions dessus. Une réunion liée à un client restreint reste réservée à ceux qui y ont accès.",
+      "noColleagues": "Personne d'autre dans l'entreprise pour l'instant.",
+      "sharedDone": "Partage enregistré",
+      "delete": "Supprimer"
+    },
+    "delete": {
+      "title": "Supprimer cette réunion ?",
+      "body": "L'audio, la transcription et le compte rendu sont supprimés pour de bon. Les citations de cette réunion sous les réponses du chat sont retirées ; les conversations restent.",
+      "confirm": "Supprimer",
+      "done": "Réunion supprimée"
+    }
   }
 }

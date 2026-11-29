@@ -183,6 +183,8 @@ export async function saveMessageSources(messageId: string, conversationId: stri
         char_start: s.charStart,
         char_end: s.charEnd,
         source_date: s.sourceDate,
+        // Cendr Meeting: the meeting and passage quoted (its read rule is the meeting's).
+        ...(s.meeting ? { meeting_id: s.meeting.id, meeting_segment_id: s.meeting.segmentId, start_ms: s.meeting.startMs } : {}),
       })),
     );
   if (error) console.error("message_sources insert failed", { code: error.code });
