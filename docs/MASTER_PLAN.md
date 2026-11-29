@@ -40,7 +40,7 @@ database changes are additive migrations only (`migrations-safety.test.ts`); pro
 | 21 | Workflow execution engine | 07, 18 | **Done 2026-11-29** (approvals, parallel branches, error policy per step, budget and steps per run, chains that cannot loop, the clock in concurrent batches with lag). Left: e-mail notices (sender), the 1-minute clock (hosting) | R3, R5, WORKFLOWS.md |
 | 22 | Workflow builder & copilot | 21 | Partly done (editor redone 2026-11-28) | WORKFLOWS.md |
 | 23 | Agent engine | 08, 18, 21 | Planned | matrix AGT rows |
-| 24 | Cendr Meeting capture | 07, 06 | Planned | dictation pipeline to reuse |
+| 24 | Cendr Meeting capture | 07, 06 | **Step A done 2026-11-29** (record / import, background transcription and report, link, chat with Source Proof, rights, deletion; docs/MEETINGS.md). Left: real-model checks (OpenAI credit), the worker hosted for video imports; step B | dictation pipeline to reuse |
 | 25 | Cendr Meeting intelligence | 24, 12 | Planned | Meeting Minutes app to reuse |
 | 26 | Daily intelligence & home | 12, 18, 21 | Planned | home page, Studio overview patterns |
 | 27 | Design system & light mode | — | **Light mode done 2026-11-28** (pulled forward); accessibility and visual checks planned | CLAUDE.md §14, MOTION.md |
@@ -176,6 +176,15 @@ Reuses dictation's capture and transcription, the Meeting Minutes app, clients/p
   in the background (never blocks navigation); summary, decisions, action items, open questions; link to a client or
   project; ask questions about the meeting in the chat with links to the transcript passages; access rights and
   deletion. Acceptance: scenario F with the fake provider; a 60-minute recording survives a network drop.
+- **Step A — done 2026-11-29** (docs/MEETINGS.md): section "Réunions"; recording in parts of about a minute kept on the
+  device (IndexedDB) and sent through a queue that waits for the network (idempotent parts route), resumable after a
+  closed tab; import of audio, video (FFmpeg in the render worker) and transcripts (.txt, .md, .vtt, .srt, .docx);
+  transcription and report in the background on database leases (`after()`, our clock, a page following it), the
+  report from the Meeting Minutes app's instructions with the transcript masked by Hide; link to a client or project
+  (rights follow it), share; questions in the chat with Source Proof to the transcript passage; deletion with its
+  quotes and files. Tests: integration 14 (a 60-minute recording through a network losing requests and answers;
+  rights incl. our team), unit 20, e2e 8 (network cut, closed tab, worker import). Not verified with the real
+  transcription model (no OpenAI credit); video imports wait for the worker's hosting.
 - **Step B — must follow (do not forget)**:
   1. Speaker separation ("Personne 1 / Personne 2") with manual correction and participant names (no voice biometrics).
   2. Report templates per meeting type (sales, client, internal, brainstorming, interview, strategy, project follow-up).

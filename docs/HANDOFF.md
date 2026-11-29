@@ -15,7 +15,7 @@ Do not reread the whole repository: docs/ARCHITECTURE.md maps it.
 | External services, keys, founder decisions | docs/DEPENDENCIES_AND_BLOCKERS.md |
 | Day-by-day work log | docs/DEVELOPMENT_LOG.md |
 | Detailed status per feature (history) | docs/STATUS.md |
-| Domain docs | CONSCIOUSNESS, WORKFLOWS, INTEGRATIONS, DICTATION, APPS, SECURITY, COMPLIANCE, OBSERVABILITY, DEPLOY, DESIGN, MOTION, SKILLS |
+| Domain docs | CONSCIOUSNESS, WORKFLOWS, INTEGRATIONS, DICTATION, MEETINGS, APPS, SECURITY, COMPLIANCE, OBSERVABILITY, DEPLOY, DESIGN, MOTION, SKILLS |
 
 ## Branches and environments
 - Work and push only on `preview/audit-securite-perf-visuel` (Vercel preview). Never push to `main` or production. No pull request unless asked.

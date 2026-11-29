@@ -33,6 +33,7 @@ import {
 } from "./assistant-writer";
 import { refreshConversationSummary } from "./summary";
 import { buildMemoryContext, type MemoryContext, type MemoryTrace } from "@/modules/memory/server/gateway";
+import { meetingKnowledge, readMeetingLink, type MeetingLink } from "@/modules/meetings/server/chat-context";
 import { enqueueLearning, runPendingLearning } from "@/modules/memory/server/learning";
 import { citedPositions, toSourceProofs } from "@/modules/memory/citations";
 import type { KnowledgePassage } from "@/modules/memory/types";
@@ -241,6 +242,8 @@ type TurnScope = {
   pendingAttachments: Promise<AttachmentRow[] | null>;
   /** Hide's lists (clients, terms, people), read ahead when the new message will be masked. */
   detectionLists: Promise<Awaited<ReturnType<typeof loadDetectionLists>>> | null;
+  /** Cendr Meeting: the meeting this conversation asks about (its transcript is a source), read ahead. */
+  meeting: Promise<MeetingLink | null>;
   facts: Promise<
     [
       Awaited<ReturnType<typeof readCompany>>,
@@ -292,6 +295,8 @@ async function turnScope(ctx: MemberContext, input: ChatRequestInput): Promise<T
   // The conversation's summary, read by our server (no client may read or write it), used only once the
   // person's own session has shown they may read this conversation (just below).
   const storedSummary = ahead(readConversationSummary(input.conversationId).catch(() => null));
+  // A conversation about a meeting (its own session: the meeting's read rule, the group's intersection).
+  const meeting = ahead(readMeetingLink(supabase, input.conversationId).catch(() => null));
 
   const { data: conversation } = await conversationRead;
   if (!conversation || conversation.company_id !== companyId) return fail("not_found", 404);
@@ -351,7 +356,7 @@ async function turnScope(ctx: MemberContext, input: ChatRequestInput): Promise<T
           return from >= visible[0].seq ? 0 : countOlder(supabase, conversation.id, visible[0].seq, from);
         }).catch(() => 0);
 
-  return { ok: true, supabase, companyId, conversation, agent, named, participants, group, latest, unreadCount, summary, storedSummary, contextFrom, models, aiSwitches, pendingAttachments, detectionLists, facts };
+  return { ok: true, supabase, companyId, conversation, agent, named, participants, group, latest, unreadCount, summary, storedSummary, contextFrom, models, aiSwitches, pendingAttachments, detectionLists, meeting, facts };
 }
 
 // ─── Stage 2 · intent: what is asked, decided by rules ───────────────────────
@@ -805,10 +810,10 @@ async function turnContext(
         const companySpaces = (await spaces!).filter((space) => space.kind === "company").map((space) => space.spaceId);
         restrictTo = new Set(companySpaces.filter((id) => !restrictTo || restrictTo.has(id)));
       }
-      const memory =
+      const [memory, meeting] = await Promise.all([
         agent?.memoryScope === "none"
           ? null
-          : await buildMemoryContext(supabase, ctx, {
+          : buildMemoryContext(supabase, ctx, {
               conversationId: conversation.id,
               clientId: conversation.client_id,
               query: routedText,
@@ -817,8 +822,11 @@ async function turnContext(
               providers,
               ownRecent: !group && agent?.memoryScope !== "company",
               spaces: spaces ?? undefined,
-            });
-      return { memory, memoryLimited };
+            }),
+        // Cendr Meeting: the meeting's transcript and report, when everyone here may read it.
+        meetingKnowledge(supabase, scope.meeting, routedText),
+      ]);
+      return { memory, memoryLimited: memoryLimited || meeting.limited, meetingPassages: meeting.passages };
     })(),
     // Personal memory: this person's own notes, only when they are alone with the AI.
     group
@@ -838,8 +846,11 @@ async function turnContext(
     wroteCursor += c.wrote.length;
     return { name: people[i] ?? c.name, expertise: c.expertise, wrote };
   });
-  const { memory, memoryLimited } = gathered;
-  const knowledge = memory?.passages ?? [];
+  const { memory, memoryLimited, meetingPassages } = gathered;
+  // The meeting asked about comes first, then the memory; numbered [S1]… in this order.
+  const knowledge = meetingPassages.length
+    ? [...meetingPassages, ...(memory?.passages ?? [])].map((p, i) => ({ ...p, position: i + 1 }))
+    : (memory?.passages ?? []);
   // Documents and notes are written by people too: placeholder-shaped text in them is made inert.
   const inertKnowledge = knowledge.map((p) => ({
     ...p,

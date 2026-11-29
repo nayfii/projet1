@@ -8,6 +8,7 @@ import { createClient } from "@supabase/supabase-js";
 import { inspectComposition } from "../../src/modules/render/composition";
 import { editPlanSchema, planDuration } from "../../src/modules/render/edit-plan";
 import { readMp4Media } from "../../src/modules/render/mp4-info";
+import { extractAudioArgs, MEDIA_MAX_PARTS, MEDIA_PART_MAX_BYTES, partFiles, probeDurationArgs } from "../../src/modules/meetings/media";
 import type { ChildMessage, JobFile, RenderResult } from "./protocol";
 
 /**
@@ -260,11 +261,114 @@ async function handle(job: ClaimedJob) {
   }
 }
 
+// ─── Cendr Meeting: the audio of an imported video or long recording ─────────
+// (docs/MEETINGS.md "Import"). FFmpeg reads a file a person uploaded: it runs like the renderer, as an
+// unprivileged user with no keys and no database address, and only the part files it is expected to
+// write are read back (plain files in the job folder, within a size limit). The audio is then cut into
+// parts our server transcribes one by one.
+
+type MediaJob = { id: string; company_id: string; source_path: string; attempts: number };
+const FFMPEG = process.env.FFMPEG_PATH ?? "ffmpeg";
+const FFPROBE = process.env.FFPROBE_PATH ?? "ffprobe";
+const MEDIA_TIMEOUT_MS = Number(process.env.MEETING_MEDIA_TIMEOUT_MS ?? 20 * 60 * 1000);
+
+async function claimMedia(): Promise<MediaJob | null> {
+  const { data, error } = await supabase.rpc("meeting_media_claim", { p_worker: WORKER_ID });
+  if (error) {
+    // A database without Cendr Meeting yet: nothing to do (the render queue still runs).
+    if (error.code !== "PGRST202" && error.code !== "42883") log("media_claim_failed", { code: error.code });
+    return null;
+  }
+  return ((data as MediaJob[] | null) ?? [])[0] ?? null;
+}
+
+/** One tool of the container, with only what it needs in its environment, its output kept small. */
+function runTool(command: string, args: string[], cwd: string, timeoutMs: number): Promise<{ code: number; stdout: string }> {
+  return new Promise((resolve) => {
+    const env = { ...Object.fromEntries(CHILD_ENV_KEYS.flatMap((k) => (process.env[k] ? [[k, process.env[k]!]] : []))), HOME: CHILD_HOME };
+    const identity = CHILD_UID !== null ? { uid: CHILD_UID, gid: CHILD_GID! } : {};
+    const child = spawn(command, args, { env, cwd, stdio: ["ignore", "pipe", "pipe"], ...identity });
+    let stdout = "";
+    child.stdout.on("data", (chunk: Buffer) => {
+      if (stdout.length < 64 * 1024) stdout += chunk.toString("utf8");
+    });
+    child.stderr.on("data", () => {
+      // Discarded: FFmpeg's messages can quote the file's own metadata.
+    });
+    const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
+    child.on("error", () => {
+      clearTimeout(timer);
+      resolve({ code: -1, stdout: "" });
+    });
+    child.on("exit", (code) => {
+      clearTimeout(timer);
+      resolve({ code: code ?? -1, stdout });
+    });
+  });
+}
+
+async function mediaFailed(job: MediaJob, code: string, retry: boolean) {
+  const { error } = await supabase.rpc("meeting_media_failed", { p_meeting: job.id, p_worker: WORKER_ID, p_error: code, p_retry: retry });
+  if (error) log("media_fail_report_failed", { meeting: job.id, code: error.code });
+}
+
+async function handleMedia(job: MediaJob) {
+  const started = Date.now();
+  log("media_started", { meeting: job.id, attempt: job.attempts });
+  const dir = await mkdtemp(path.join(tmpdir(), "meeting-"));
+  try {
+    const { data, error } = await supabase.storage.from("meeting-media").download(job.source_path);
+    if (error || !data) throw Object.assign(new Error("download"), { code: "media_failed", retry: true });
+    const input = path.join(dir, `source${path.extname(job.source_path).replace(/[^.a-z0-9]/gi, "").slice(0, 6)}`);
+    await writeFile(input, Buffer.from(await data.arrayBuffer()));
+    await mkdir(path.join(dir, "out"));
+    if (CHILD_UID !== null) await giveTo(dir, CHILD_UID, CHILD_GID!);
+    const extracted = await runTool(FFMPEG, extractAudioArgs(input, path.join(dir, "out")), dir, MEDIA_TIMEOUT_MS);
+    if (CHILD_UID !== null) await giveTo(dir, process.getuid?.() ?? 0, process.getgid?.() ?? 0);
+    const parts = partFiles(await readdir(path.join(dir, "out"))).slice(0, MEDIA_MAX_PARTS);
+    // No audio track (or a file FFmpeg cannot read): not worth trying again.
+    if (extracted.code !== 0 || parts.length === 0) throw Object.assign(new Error("ffmpeg"), { code: "media_unreadable", retry: false });
+    const registered: { seq: number; path: string; size: number; duration_ms: number }[] = [];
+    for (const part of parts) {
+      const file = path.join(dir, "out", part.name);
+      const info = await lstat(file).catch(() => null);
+      if (!info?.isFile() || info.size === 0 || info.size > MEDIA_PART_MAX_BYTES || !(await realpath(file)).startsWith((await realpath(dir)) + path.sep)) {
+        throw Object.assign(new Error("output"), { code: "media_failed", retry: false });
+      }
+      const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+      const body = await handle.readFile().finally(() => handle.close());
+      const probed = await runTool(FFPROBE, probeDurationArgs(file), dir, 60_000);
+      const seconds = Number.parseFloat(probed.stdout.trim());
+      const target = `${job.id}/parts/${String(part.seq).padStart(5, "0")}.ogg`;
+      const uploaded = await supabase.storage.from("meeting-media").upload(target, body, { contentType: "audio/ogg", upsert: true });
+      if (uploaded.error) throw Object.assign(new Error("upload"), { code: "media_failed", retry: true });
+      registered.push({ seq: part.seq, path: target, size: body.length, duration_ms: Number.isFinite(seconds) ? Math.round(seconds * 1000) : 0 });
+    }
+    const { error: doneError } = await supabase.rpc("meeting_media_done", { p_meeting: job.id, p_worker: WORKER_ID, p_parts: registered });
+    if (doneError) throw Object.assign(new Error("report"), { code: "media_failed", retry: true });
+    log("media_succeeded", { meeting: job.id, parts: registered.length, ms: Date.now() - started });
+  } catch (error) {
+    const code = (error as { code?: string }).code ?? "media_failed";
+    log("media_failed", { meeting: job.id, code, ms: Date.now() - started });
+    await mediaFailed(job, code, (error as { retry?: boolean }).retry ?? true);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** Which queues this worker serves (`WORKER_QUEUES=render,meetings`, both by default): a worker can be kept for one. */
+const QUEUES = new Set((process.env.WORKER_QUEUES ?? "render,meetings").split(",").map((q) => q.trim()));
+
 async function main() {
-  log("worker_started", { pollMs: POLL_MS });
+  log("worker_started", { pollMs: POLL_MS, queues: [...QUEUES] });
   while (!stopping) {
-    const job = await claim();
-    if (job) await handle(job);
+    const job = QUEUES.has("render") ? await claim() : null;
+    if (job) {
+      await handle(job);
+      continue;
+    }
+    const media = QUEUES.has("meetings") ? await claimMedia() : null;
+    if (media) await handleMedia(media);
     else await new Promise((r) => setTimeout(r, POLL_MS));
   }
   log("worker_stopped");

@@ -40,6 +40,11 @@ async function openLinkHere(page: Page, link: string, here: string) {
   return page.goto(url.toString());
 }
 
+/** Opens another e-mail's link (an invitation…) at the address under test, like `signIn` does (any port). */
+export async function openEmailLink(page: Page, link: string) {
+  return openLinkHere(page, link, new URL(process.env.E2E_BASE_URL ?? LINK_ORIGIN).origin);
+}
+
 /** Signs in with a magic link read from the local test mailbox, followed at the address under test. */
 export async function signIn(page: Page, email: string) {
   const before = new Date(Date.now() - 1000);

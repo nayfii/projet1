@@ -183,6 +183,8 @@ export async function saveMessageSources(messageId: string, conversationId: stri
       source_date: s.sourceDate,
       // Why it was given (Consciousness 2.0): how it matched, the question's words in it, freshness, confidence.
       ...(withWhy && s.why ? { why: s.why as unknown as Json } : {}),
+      // Cendr Meeting: the meeting and passage quoted (its read rule is the meeting's).
+      ...(s.meeting ? { meeting_id: s.meeting.id, meeting_segment_id: s.meeting.segmentId, start_ms: s.meeting.startMs } : {}),
     }));
   const admin = createAdminClient();
   let { error } = await admin.from("message_sources").insert(rows(true));

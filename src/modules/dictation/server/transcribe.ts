@@ -21,18 +21,27 @@ export type TranscriptFailure = { failed: ProviderError };
  * The model is reached through the registry and called through the engine (`callMedia`: timeout that
  * aborts the request, errors mapped to our codes, one log line).
  */
-export async function transcribeSpeech(audio: Uint8Array, locale: "fr" | "en", language: string | null = null): Promise<Transcript | "not_configured" | TranscriptFailure> {
+export async function transcribeSpeech(
+  audio: Uint8Array,
+  locale: "fr" | "en",
+  language: string | null = null,
+  /**
+   * Another feature using the same model (a meeting's parts, docs/MEETINGS.md): its usage feature in
+   * the log line, its own timeout, and its own simulated text in test mode.
+   */
+  use: { feature?: "dictation" | "meeting"; timeoutMs?: number; simulated?: () => string } = {},
+): Promise<Transcript | "not_configured" | TranscriptFailure> {
   if (fakeProviderEnabled()) {
     const wait = fakeDictationLatencyMs();
     if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
     // With a hesitation, so the cleanup that follows (and "Show the original") can be seen in test mode.
-    const text = locale === "fr" ? "Euh, ceci est une dictée de démonstration (mode test)." : "Um, this is a demo dictation (test mode).";
+    const text = use.simulated?.() ?? (locale === "fr" ? "Euh, ceci est une dictée de démonstration (mode test)." : "Um, this is a demo dictation (test mode).");
     return { text, seconds: null, model: "test", test: true };
   }
   const model = dictationModel();
   const transcriber = transcriptionModel(model);
   if (!transcriber) return "not_configured";
-  const call = await callMedia({ kind: "transcription", feature: "dictation", provider: "openai", model, timeoutMs: 90_000 }, (signal) =>
+  const call = await callMedia({ kind: "transcription", feature: use.feature ?? "dictation", provider: "openai", model, timeoutMs: use.timeoutMs ?? 90_000 }, (signal) =>
     transcribe({
       model: transcriber,
       audio,

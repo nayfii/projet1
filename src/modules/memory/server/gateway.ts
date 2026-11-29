@@ -129,10 +129,11 @@ export async function buildMemoryContext(
   const passages = [...brief, ...found].map((p, i) => ({ ...p, position: i + 1 }));
   await flagConflicts(supabase, passages);
   trace.recent = recent.length;
+  // Memory passages only here (a meeting's are added by the chat after the gateway): each has its memory.
   trace.used = passages.map((p) => ({
     t: p.sourceType === "document_chunk" ? "d" : "e",
     id: p.id,
-    s: p.spaceId,
+    s: p.spaceId!,
     r: p.reason ?? "search",
     ...(p.why && p.why.via !== "brief" ? { v: p.why.via } : {}),
   }));
@@ -245,7 +246,8 @@ async function flagConflicts(supabase: UserClient, passages: KnowledgePassage[])
   const { data: same } = await supabase
     .from("memory_entries")
     .select("id, space_id, subject_key")
-    .in("space_id", [...new Set(keyed.map((k) => k.spaceId))])
+    // Memory entries only here: each has its memory.
+    .in("space_id", [...new Set(keyed.map((k) => k.spaceId!))])
     .in("subject_key", [...new Set(keyed.map((k) => k.subjectKey!))])
     .eq("status", "active")
     .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`);

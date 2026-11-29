@@ -1,5 +1,6 @@
 import type { KnowledgePassage } from "@/modules/memory/types";
 import { asData, DATA_RULE, dataLabel } from "@/modules/providers/untrusted";
+import { formatClock } from "@/modules/meetings/rules";
 
 /**
  * The platform's prompt, identical for every model (ChatGPT, Claude, Gemini), in two parts (Mission 10, R7):
@@ -185,12 +186,22 @@ export function buildTurnContext(input: TurnContextInput): string | null {
   }
   if (input.knowledge?.length) {
     const passages = input.knowledge.map((p) => {
-      const where = p.spaceKind === "company" ? "Company memory" : `Client memory "${p.clientName ?? "client"}"`;
-      const what = p.sourceType === "document_chunk" ? `document "${dataLabel(p.title)}"${p.page ? `, page ${p.page}` : ""}` : `memory entry "${dataLabel(p.title)}"`;
+      const where = p.meeting
+        ? `Meeting "${dataLabel(p.title)}"`
+        : p.spaceKind === "company"
+          ? "Company memory"
+          : `Client memory "${p.clientName ?? "client"}"`;
+      const what = p.meeting
+        ? p.meeting.segmentId
+          ? `transcript${p.meeting.startMs !== null ? ` at ${p.meeting.approximate ? "about " : ""}${formatClock(p.meeting.startMs)}` : ""}`
+          : "minutes written from the transcript"
+        : p.sourceType === "document_chunk"
+          ? `document "${dataLabel(p.title)}"${p.page ? `, page ${p.page}` : ""}`
+          : `memory entry "${dataLabel(p.title)}"`;
       const when = p.sourceDate ? ` · ${p.sourceDate.slice(0, 10)}` : "";
       const marks = [p.reason === "brief" ? "KEY FACT" : null, p.kind && p.kind !== "note" ? p.kind : null, p.conflict ? "CONFLICT" : null].filter(Boolean);
       const change = p.replaced ? `\nThis replaced on ${p.replaced.on} an earlier value, no longer true:\n${asData(p.replaced.content, { source: "memory" })}` : "";
-      const source = p.sourceType === "document_chunk" ? "document" : "memory";
+      const source = p.meeting ? "meeting" : p.sourceType === "document_chunk" ? "document" : "memory";
       return `[S${p.position}] ${where} · ${what}${when}${marks.length ? ` · ${marks.join(" · ")}` : ""}\n${asData(p.content, { source, passage: `S${p.position}` })}${change}`;
     });
     sections.push(`## Company knowledge\n${KNOWLEDGE_RULES}\n\n${passages.join("\n\n")}`);

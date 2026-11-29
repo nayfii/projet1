@@ -1,6 +1,6 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { latestLinkFor } from "./mail";
-import { shot, signIn, skipAvatarStep, openSetup } from "./helpers";
+import { openEmailLink, shot, signIn, skipAvatarStep, openSetup } from "./helpers";
 
 /**
  * Step 3, in a real browser: company and client memories, documents, Source Proof, saving to memory,
@@ -196,7 +196,7 @@ test("a general learning is promoted to the company memory only after approval",
 test("Nathalie, without access to Client A, gets nothing from it: pages, links or AI", async ({ browser }) => {
   const nathalieContext = await browser.newContext({ locale: "fr-FR" });
   const p = await nathalieContext.newPage();
-  await p.goto(await latestLinkFor(nathalie, new Date(0)));
+  await openEmailLink(p, await latestLinkFor(nathalie, new Date(0)));
   await p.getByRole("button", { name: "Accepter l'invitation" }).click();
   await p.getByLabel("Votre nom").fill("Nathalie Petit");
   await p.getByRole("button", { name: "Continuer" }).click();

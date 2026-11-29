@@ -19,6 +19,11 @@ export const RATE_LIMITS = {
   workflow_run: { max: 20, windowSeconds: 60 },
   /** The workflow editor's copilot. */
   copilot: { max: 20, windowSeconds: 60 },
+  /**
+   * Cendr Meeting: a recorded part (about one a minute; a backlog after a network cut is sent at once,
+   * the browser waits when refused), starting, ending, importing or retrying a meeting.
+   */
+  meeting: { max: 120, windowSeconds: 60 },
   /** Live highlighting while typing (`/api/hide/detect`): no AI, but it tells whether a word is on the company's lists. */
   hide_detect: { max: 240, windowSeconds: 60 },
 } as const satisfies Record<string, { max: number; windowSeconds: number }>;

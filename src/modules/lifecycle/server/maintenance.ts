@@ -9,6 +9,7 @@ import { embeddingModelName, embeddingsAvailable } from "@/modules/providers/ser
 import { embeddingsConfig } from "@/lib/env";
 import { PENDING_DAYS } from "@/modules/knowledge-import/server/queries";
 import { STATE_TTL_MS } from "@/modules/integrations/server/store";
+import { sweepMeetings } from "@/modules/meetings/server/job-data";
 import {
   DOCUMENT_LEASE_MINUTES,
   INTERRUPTED_ANSWER_MINUTES,
@@ -46,6 +47,10 @@ export type MaintenanceResult = {
   proposals: number;
   /** Connection sign-in states past their lifetime, deleted. */
   oauthStates: number;
+  /** Meeting audio files left without their meeting (a removal that failed), removed. */
+  meetingFiles: number;
+  /** Meeting imports whose file never arrived, marked failed. */
+  meetingUploads: number;
   /** Consciousness: facts past their "valid until" date, now history. */
   factsExpired: number;
   /** Consciousness: flags closed because one of their entries is no longer current. */
@@ -273,12 +278,14 @@ export async function runMaintenance(): Promise<MaintenanceResult> {
     const reindexed = await settle(() => reindexMemory(), 0);
     return { factsExpired: expiry.expired, flagsClosed: expiry.closed, entriesCompared: scanned.compared, flagsRaised: scanned.flagged, reindexed };
   })();
-  const [answers, proposals, oauthStates, memoryResult] = await Promise.all([
+  const [answers, proposals, oauthStates, memoryResult, meetings] = await Promise.all([
     settle(() => sweep("lifecycle_stop_interrupted_answers", { p_minutes: INTERRUPTED_ANSWER_MINUTES, p_limit: SWEEP_BATCH }), 0),
     settle(() => sweep("lifecycle_purge_import_proposals", { p_days: PENDING_DAYS, p_limit: SWEEP_BATCH }), 0),
     settle(() => sweep("lifecycle_purge_oauth_states", { p_minutes: STATE_TTL_MS / 60_000, p_limit: SWEEP_BATCH }), 0),
     memory,
+    // Cendr Meeting: files left without their meeting, imports whose file never arrived.
+    settle(() => sweepMeetings(), { orphanFiles: 0, abandoned: 0 }),
   ]);
   const documents = await settle(() => recoverStuckDocuments({ limit: 3 }), 0);
-  return { documents, answers, proposals, oauthStates, ...memoryResult };
+  return { documents, answers, proposals, oauthStates, ...memoryResult, meetingFiles: meetings.orphanFiles, meetingUploads: meetings.abandoned };
 }
