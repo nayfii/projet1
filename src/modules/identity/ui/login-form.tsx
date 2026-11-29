@@ -18,6 +18,8 @@ type LoginFormProps = {
   googleEnabled: boolean;
   linkError: "linkInvalid" | "oauthFailed" | null;
   showLocalMailHint: boolean;
+  /** A neutral notice above the form (the person just deleted their account). */
+  notice?: "accountDeleted" | null;
 };
 
 /** Remounting the flow (new key) resets it when the user wants to use another address. */
@@ -26,7 +28,7 @@ export function LoginForm(props: LoginFormProps) {
   return <LoginFlow key={attempt} {...props} onReset={() => setAttempt((n) => n + 1)} />;
 }
 
-function LoginFlow({ next, googleEnabled, linkError, showLocalMailHint, onReset }: LoginFormProps & { onReset: () => void }) {
+function LoginFlow({ next, googleEnabled, linkError, showLocalMailHint, notice, onReset }: LoginFormProps & { onReset: () => void }) {
   const t = useTranslations("auth");
   const tErrors = useTranslations("errors");
   const [linkState, linkAction] = useFormAction(sendMagicLink, null);
@@ -58,6 +60,7 @@ function LoginFlow({ next, googleEnabled, linkError, showLocalMailHint, onReset 
           </div>
 
           {linkError ? <FormMessage>{t(linkError)}</FormMessage> : null}
+          {notice && !linkError ? <FormMessage tone="success">{t(notice)}</FormMessage> : null}
 
           {/* One form, two ways in: the password, or a sign-in link (first sign-in, no password yet). */}
           <form action={passwordAction} className="space-y-4">

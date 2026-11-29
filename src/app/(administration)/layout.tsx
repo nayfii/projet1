@@ -6,6 +6,7 @@ import { hasScope } from "@/lib/auth/context";
 import { AppShell, type NavItem, type NavSection } from "@/components/shell/app-shell";
 import { getShellLabels } from "@/components/shell/labels";
 import type { AdminScope } from "@/modules/organizations/scopes";
+import { CompanyDeletionBanner } from "@/modules/lifecycle/ui/deletion-banner";
 
 /** Company admin console: Owner, and Admins for the scopes the Owner delegated. */
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
@@ -66,6 +67,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         locale={(await getLocale()) as "fr" | "en"}
         labels={await getShellLabels()}
       >
+        <CompanyDeletionBanner dueAt={ctx.active.deletionDueAt} owner={ctx.active.role === "owner"} />
         {children}
       </AppShell>
     </NextIntlClientProvider>

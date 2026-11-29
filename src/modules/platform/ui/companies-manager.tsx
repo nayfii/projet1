@@ -31,6 +31,8 @@ type Company = {
   pendingInvitations: number;
   ownerEmail: string | null;
   createdAt: string;
+  /** Its Owner scheduled its deletion for this date (Mission 07 part 2): our console sees the state and the date only. */
+  deletionDueAt?: string | null;
   /** This month: credits used / limit (plan + extra) and estimated AI cost. Metadata only. */
   credits: { used: number; limit: number; estimatedCostUsd: number; requests: number } | null;
 };
@@ -126,6 +128,11 @@ export function CompaniesManager({
                       <p className="truncate text-[13px] text-muted-foreground" title={c.ownerEmail ?? undefined}>
                         {c.ownerEmail ?? t("noOwner")}
                       </p>
+                      {c.deletionDueAt ? (
+                        <Badge variant="warning" className="mt-1" data-testid="deletion-scheduled">
+                          {t("deletionScheduled", { date: format.dateTime(new Date(c.deletionDueAt), { dateStyle: "medium" }) })}
+                        </Badge>
+                      ) : null}
                     </div>
                   </td>
                   <td className="px-4 py-3">

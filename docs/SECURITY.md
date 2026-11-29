@@ -71,6 +71,78 @@ Status: **Step 8** (2026-10-21). Updated at every step. This document describes 
 - Compliance readiness dossier (controls, sub-processors, risks, ISO/SOC 2/GDPR mapping, missing steps):
   `docs/COMPLIANCE.md`.
 
+### Export and deletion (Mission 07 part 2, 2026-11-29)
+
+What a person and a company can take away or erase ("Vos données" in the profile; Administration → Entreprise for
+the Owner). Built and tested; we do not call it GDPR compliance (the legal review is the founder's, docs/COMPLIANCE.md).
+Decisions still to confirm: docs/DEPENDENCIES_AND_BLOCKERS.md #14.
+
+- **Exports** (`/api/exports`, `lifecycle/server/exports.ts`). Asked by an active member with their own session
+  (`request_data_export`; the company's: its **Owner only**, checked in the route and in SQL), one of each kind at a
+  time per person (a partial unique index), **5 per hour** per person (`data_export`, `take_rate_limit`). Built in the
+  background (`after()`) **with the person's own session**: every read goes through RLS, so the ZIP holds what they
+  may read today and nothing else — no service role widens it. The one exception is the person's own avatar, read
+  through its audited store (the avatars bucket has no policy for anyone; it is the image their profile shows them).
+  Reads are all-or-nothing (`readPages({ strict })`): a failed page fails the export instead of leaving a silently
+  partial file. Personal export: profile and memberships, personal memory, conversations they are in (in shared ones
+  from their starting point: RLS), memory entries they wrote and still read, documents they added and still open
+  (original files), their meetings and those shared with them (report, actions, transcript; **not the audio**), their
+  tools and workflows, their usage **in credits** (never a cost). Company export: settings, members (name, e-mail,
+  role, status, team — no password, no secret), clients and projects, every shared memory the Owner reads and its
+  documents, meetings linked to a client or a project, the team's and the company's tools, apps settings, the
+  company's workflows, usage in credits by month, person, use and model, the activity log. **Never**: anybody's
+  conversation (the Owner's own included), personal memory, a meeting private to someone (or only shared person to
+  person), a personal workflow or a private tool of someone else. JSON plus Markdown or CSV (formulas neutralised),
+  a README in French and English that names every file left out (over 400 MB of original files, or one larger than
+  a part). ZIP parts of at most 45 MB (the hosted storage's limit per file is 50 MB).
+- **Where an export lives**: private bucket `data-exports`, path `<user>/<export>/part-N.zip`. Storage rules: the
+  person writes only while their export runs and reads only while it is ready and not expired; **nobody else** — a
+  colleague, the Owner, our team — has a policy (table `data_exports`: RLS `user_id = auth.uid()`). Kept **24 hours**
+  (`private.export_keep_hours`), then expired by our clock, its files removed. A download is our route
+  (`/api/exports/<id>/download`): the session's own row, then a **60-second** signed link made at that moment
+  (`Cache-Control: no-store`). Interrupted builds are failed after 20 minutes and their partial files removed.
+- **Account deletion** ("Supprimer mon compte", `lifecycle/server/actions.ts`): the person retypes their e-mail, gives
+  a **fresh code** from their authenticator when two-step sign-in is on (`confirmSecondStep`, checked with their
+  session), 10 attempts per hour (`data_deletion`). The company's **only Owner is refused** (in the action and in SQL):
+  they delete the company first and their account goes with it. `erase_my_account` runs **with the person's session**
+  and works on `auth.uid()` only (the e-mail checked again, our team's accounts refused): it deletes conversations
+  nobody else is in, meetings neither shared nor linked, personal workflows, private tools, connected accounts (their
+  sealed tokens cascade), invitations to their address; hands group conversations to another participant (active
+  first; manager, participant, reader; the earliest) **without widening their starting point**; hands the company's
+  workflows they ran to the Owner, **paused**; removes the recordings of their shared meetings (transcript and
+  report stay); queues their files (avatar, exports, private conversations' files and videos, recordings) in the
+  same transaction; writes one `account.deleted` line per company, **counts only**. Then the final batch with the
+  service role (`lifecycle/server/erasure.ts`): those files, then the auth account itself, whose cascades take the
+  profile, personal memory, imports, favourites, quotas, assignments, shares, outputs and rate counters. What
+  belongs to the company stays with an **empty author** (foreign keys `ON DELETE SET NULL`), shown "Ancien membre":
+  entries in shared memories, documents (and their files), messages in group conversations and their files, team
+  tools, past usage. Part 1's triggers carry deletions to Source Proof quotes, briefs, copies and indexes.
+- **Company deletion** ("Supprimer l'entreprise", Owner only): the name retyped and a fresh code with two-step
+  sign-in; `schedule_company_deletion` sets a date after the **grace period our team sets** (default 30 days,
+  `platform_settings.company_deletion_grace_days`, `platform_set_deletion_grace`), reversible by the Owner until
+  then (`cancel_company_deletion`); both logged. Meanwhile **no AI** for anyone in it — the chat refuses with
+  `company_deleting` and every other AI path finds no credits (`my_quota_status` and `workflow_quota_status` give a
+  0 limit) — and **no connected app** (`providerAvailability`: reason `deleting`; no connection, read or write from
+  the chat, a meeting or a workflow); every page says why (a banner), reading and exporting still work. After the
+  date our clock (`/api/cron/workflows` → `runMaintenance` → `purgeDeletedCompanies`, one pass at a time under the
+  `company.purge` lease, 20 s per pass) runs `company_purge_step` (service role, refuses a company not due): the company is closed first (suspended: its people see "Accès en pause", RLS gives them nothing more, so nothing is added behind the purge), then
+  **every stored file** of the company queued (its conversations', memories', meetings' and exports' folders), then
+  its rows table by table in batches of 2,000 in an order that keeps every trigger working, then the accounts of
+  people who belonged to it only (their avatars and exports queued first; our team's never), then the company row;
+  our log gets `company.purged` with no name and no content. Queued files are removed by our server
+  (`drainStoragePurge`) and retried by the clock until gone.
+- **Our console**: sees the state and the date (`platform_list_companies.deletion_due_at`) and sets the grace period;
+  it cannot ask for, read or download any export (no membership, no policy: tested), nor schedule or cancel a
+  company's deletion (Owner only: tested).
+- **Service role in this work**: only `lifecycle/server/erasure.ts` (lint allowlist) — queued files, the auth account
+  `erase_my_account` just emptied with the person's own session, a company whose grace period is over — plus the
+  avatar read above. It reads no content. Logs carry counts and codes only.
+- Tests: `tests/integration/data-rights.test.ts` (17: what each export holds and never holds, other people and our
+  team refused, the link's 60 s, expiry and its files, account deletion — personal data gone, shared content kept
+  anonymised, the last Owner refused, the e-mail and the second step —, company deletion reversible then complete
+  with its files and accounts, nothing found again by search, Source Proof or the AI context);
+  `tests/unit/data-export-format.test.ts`; `e2e/data-rights.spec.ts` (the four journeys, our console, phone width).
+
 ## 2. Data sent to AI providers
 
 Every AI call is built by our server. Providers receive one self-contained request and are not asked to keep anything (no assistants, threads, files or vector stores on their side).
@@ -153,7 +225,7 @@ Every AI call is built by our server. Providers receive one self-contained reque
 | Memory entries | Postgres (`memory_entries`) | Title, content, source, author, dates, and the vector used for search |
 | Memory documents | Storage bucket `memory-documents` (private), `documents` (extracted text), `document_chunks` (passages with exact positions and vectors) | Deleted with the document |
 | AI suggestions | `memory_suggestions` | Proposed title and content, status, who decided |
-| Source Proof | `message_sources` | A **copy** of each cited passage, with its date, kept with the answer. Deleting a document or entry does not delete the copies cited in past answers |
+| Source Proof | `message_sources` | A **copy** of each cited passage, with its date, kept with the answer. Deleting a document or entry empties its copies, shown "Source supprimée" (Mission 07 part 1); a deleted account or company takes its conversations' quotes with them (part 2) |
 | Hide mappings | `hide_mappings` | Real values behind placeholders, encrypted (AES-256-GCM, key `HIDE_ENCRYPTION_KEY` outside the database), per conversation, deleted with it. No user can read the table |
 | What the AI received | `messages.masked_content`, `conversation_attachments.masked_text` | Masked versions, readable by the conversation's participants |
 | Sensitive terms | `sensitive_terms` | Visible to the Owner and Hide admins only |
@@ -176,6 +248,9 @@ Every AI call is built by our server. Providers receive one self-contained reque
 | Plugins: provider apps (V1.1) | `integration_provider_apps` (provider, client id, **client secret sealed** with AES-256-GCM under a key derived from `INTEGRATIONS_ENCRYPTION_KEY`, outside the database; date the secret was saved, last check outcome, who changed it) | **No access for signed-in people**, our team included: our server only (service role), for platform admins. The secret never leaves the server. Removing an app deletes its row; the environment's app, if any, is used again |
 | Workflows (V1.1) | `workflows` (draft, status, schedule, trigger state such as e-mail ids already seen, webhook secret's SHA-256), `workflow_versions` (frozen graphs), `workflow_runs` (input data, status, errors, credits spent, the chain of workflows above it) and `workflow_run_steps` (each step's output, up to ~60 KB); `workflow_approvals` (Mission 21: the approval's message and the preview of the next action's inputs, with the positions of the passages Hide finds sensitive) | A personal workflow's runs and steps are read by its author only (company workflows: their editors); the Owner sees personal workflows exist, not their runs. An approval is read by **the person asked only** (the run's actor — never the Owner, a colleague or our team), while an active member; it is answered with their own session (`decide_workflow_approval`), and the activity log keeps run and step ids and the decision, never the preview. Deleted with the run or the workflow. **No retention limit yet on runs** (to decide) |
 | Meetings (Missions 24–25) | `meetings` (title, source, status, link, report, kind, where its speakers came from), `meeting_parts` (one row per audio part), `meeting_segments` (the transcript, each passage's speaker), `meeting_shares`, `meeting_actions` (the report's actions, owner, done), `meeting_outputs` (one person's follow-up draft, next brief, comparison), cards on a meeting in `chat_plugin_actions`; storage bucket `meeting-media` (private: the creator writes their own folder while recording or importing and may read it; nobody else; our server and the render worker use the service key) | Readable by the creator, the colleagues it is shared with, or everyone allowed on its linked client or project (a restricted client gates everyone); outputs and cards by their author only, while they may read the meetings used; our team has no access. Deleted with the meeting (rows, files, the quotes of it under past answers, outputs, comparisons that included it, cards); no retention period yet. Activity log: created, linked, shared, deleted, kind changed, opened by a colleague (ids only) |
+| Data exports (Mission 07 part 2) | `data_exports` (kind, status, parts' paths and sizes, dates), bucket `data-exports` (private, 50 MB per file, ZIP only) | Readable by the person who asked only (RLS and storage rules; no Owner, colleague or our team); kept 24 hours, then removed by our clock |
+| Files to remove (Mission 07 part 2) | `storage_purge_queue` (bucket, path, reason, attempts) | Paths of files whose rows were deleted (an account, a company, an expired export), removed by our server; **no access for signed-in people**; no content |
+| Company deletion (Mission 07 part 2) | `companies.deletion_requested_at`, `deletion_due_at`, `deletion_requested_by` | Readable by the company's members (the banner) and, as a date, by our console |
 | Usage | `usage_events` | Token counts, credits, estimated cost, model, status (chat, embeddings, memory tasks). No content |
 | Activity | `audit_log` | Ids and settings only (e.g. "request blocked: personal limit"). No content |
 

@@ -11,6 +11,8 @@ export type Membership = {
   adminScopes: AdminScope[];
   memberStatus: "active" | "deactivated";
   onboardingCompletedAt: string | null;
+  /** The Owner scheduled the company's deletion for this date (Mission 07 part 2): AI and connected apps are stopped meanwhile. */
+  deletionDueAt?: string | null;
 };
 
 export type AppContext = {
@@ -74,6 +76,7 @@ export const getAppContext = cache(async (): Promise<AppContext | null> => {
     adminScopes: (m.admin_scopes ?? []).filter(isAdminScope),
     memberStatus: m.member_status,
     onboardingCompletedAt: m.onboarding_completed_at ?? null,
+    deletionDueAt: m.deletion_due_at ?? null,
   }));
 
   const usable = memberships.filter((m) => m.memberStatus === "active" && m.companyStatus === "active");

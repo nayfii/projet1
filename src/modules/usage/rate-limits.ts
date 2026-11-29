@@ -41,6 +41,13 @@ export const RATE_LIMITS = {
    * No AI and no credits, but server time: a person downloading by hand never reaches it.
    */
   export: { max: 60, windowSeconds: 60 },
+  /**
+   * "Exporter mes données" and the company's export (Mission 07 part 2): each builds a ZIP of everything on our
+   * server. One at a time per person and kind anyway (`request_data_export`); this bounds how often.
+   */
+  data_export: { max: 5, windowSeconds: 3600 },
+  /** Deleting one's account, scheduling or cancelling the company's deletion (each attempt checks an e-mail or a name, and a code). */
+  data_deletion: { max: 10, windowSeconds: 3600 },
 } as const satisfies Record<string, { max: number; windowSeconds: number }>;
 
 export type RateBucket = keyof typeof RATE_LIMITS;

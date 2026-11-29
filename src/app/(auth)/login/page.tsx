@@ -23,6 +23,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
       next={next}
       googleEnabled={publicEnv.googleAuthEnabled}
       linkError={error === "link_invalid" ? "linkInvalid" : error === "oauth_failed" ? "oauthFailed" : null}
+      notice={params.account === "deleted" ? "accountDeleted" : null}
       showLocalMailHint={process.env.NODE_ENV === "development"}
     />
   );

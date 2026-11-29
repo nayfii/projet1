@@ -9,7 +9,7 @@ import { integrationsConfigured } from "./crypto";
 import { caller, EXECUTORS, ProviderCallError } from "./executors";
 import { fetchWithTimeout, isTimeout, TOKEN_TIMEOUT_MS } from "./http";
 import { OAuthError, refreshTokens, type OAuthClient } from "./oauth";
-import { claimRefresh, loadConnection, loadTokens, logIntegration, markUsed, readDisabledProviders, releaseRefresh, saveTokens, setStatus, type ConnectionRow } from "./store";
+import { claimRefresh, companyBeingDeleted, loadConnection, loadTokens, logIntegration, markUsed, readDisabledProviders, releaseRefresh, saveTokens, setStatus, type ConnectionRow } from "./store";
 
 /**
  * Who may connect, see and use what, and the one door every use goes through (`runCapability`):
@@ -27,23 +27,24 @@ export function canGovernIntegrations(ctx: MemberContext): boolean {
 export type ProviderAvailability = {
   id: ProviderId;
   ready: boolean;
-  reason: "soon" | "not_configured" | "no_key" | "disabled" | null;
+  reason: "soon" | "not_configured" | "no_key" | "disabled" | "deleting" | null;
   /** The company's own choice, whatever our setup (the Owner's switch shows it). */
   companyDisabled: boolean;
 };
 
 /**
  * Whether each provider can be connected here: built, set up by our team (in our console's Plugins, or
- * the environment as a fallback), allowed by the company.
+ * the environment as a fallback), allowed by the company, the company not being deleted (Mission 07 part 2).
  */
 export async function providerAvailability(companyId: string): Promise<ProviderAvailability[]> {
-  const [disabledList, clients] = await Promise.all([readDisabledProviders(companyId), oauthClients()]);
+  const [disabledList, clients, deleting] = await Promise.all([readDisabledProviders(companyId), oauthClients(), companyBeingDeleted(companyId)]);
   const disabled = new Set(disabledList);
   const keyReady = integrationsConfigured();
   return Object.values(PROVIDERS).map((p) => {
     // The simulated provider of the automated tests is "soon" everywhere but in test mode (never listed then).
     const built = p.status === "available" || (p.status === "test" && simulatedIntegrationsEnabled());
-    const reason = !built ? "soon" : !clients.get(p.id) ? "not_configured" : !keyReady ? "no_key" : disabled.has(p.id) ? "disabled" : null;
+    // A company being deleted: every app stopped, whatever its setup (the first thing the Plugins page says).
+    const reason = !built ? "soon" : deleting ? "deleting" : !clients.get(p.id) ? "not_configured" : !keyReady ? "no_key" : disabled.has(p.id) ? "disabled" : null;
     return { id: p.id, ready: reason === null, reason, companyDisabled: disabled.has(p.id) };
   });
 }

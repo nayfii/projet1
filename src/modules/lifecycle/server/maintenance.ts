@@ -10,6 +10,7 @@ import { embeddingsConfig } from "@/lib/env";
 import { PENDING_DAYS } from "@/modules/knowledge-import/server/queries";
 import { STATE_TTL_MS } from "@/modules/integrations/server/store";
 import { sweepMeetings } from "@/modules/meetings/server/job-data";
+import { drainStoragePurge, purgeDeletedCompanies, sweepDataExports } from "./erasure";
 import {
   DOCUMENT_LEASE_MINUTES,
   INTERRUPTED_ANSWER_MINUTES,
@@ -60,6 +61,13 @@ export type MaintenanceResult = {
   flagsRaised: number;
   /** Consciousness: entries and passages indexed again with the configured embeddings model. */
   reindexed: number;
+  /** Exports interrupted (failed) or past their 24 hours (expired). */
+  exports: number;
+  /** Companies deleted for good after their grace period, and the accounts that went with them. */
+  companiesDeleted: number;
+  accountsDeleted: number;
+  /** Stored files removed after their rows were deleted (accounts, companies, exports). */
+  filesRemoved: number;
 };
 
 /**
@@ -278,14 +286,31 @@ export async function runMaintenance(): Promise<MaintenanceResult> {
     const reindexed = await settle(() => reindexMemory(), 0);
     return { factsExpired: expiry.expired, flagsClosed: expiry.closed, entriesCompared: scanned.compared, flagsRaised: scanned.flagged, reindexed };
   })();
-  const [answers, proposals, oauthStates, memoryResult, meetings] = await Promise.all([
+  const [answers, proposals, oauthStates, memoryResult, meetings, exports] = await Promise.all([
     settle(() => sweep("lifecycle_stop_interrupted_answers", { p_minutes: INTERRUPTED_ANSWER_MINUTES, p_limit: SWEEP_BATCH }), 0),
     settle(() => sweep("lifecycle_purge_import_proposals", { p_days: PENDING_DAYS, p_limit: SWEEP_BATCH }), 0),
     settle(() => sweep("lifecycle_purge_oauth_states", { p_minutes: STATE_TTL_MS / 60_000, p_limit: SWEEP_BATCH }), 0),
     memory,
     // Cendr Meeting: files left without their meeting, imports whose file never arrived.
     settle(() => sweepMeetings(), { orphanFiles: 0, abandoned: 0 }),
+    // Mission 07 part 2: exports interrupted or expired.
+    settle(() => sweepDataExports(), 0),
   ]);
   const documents = await settle(() => recoverStuckDocuments({ limit: 3 }), 0);
-  return { documents, answers, proposals, oauthStates, ...memoryResult, meetingFiles: meetings.orphanFiles, meetingUploads: meetings.abandoned };
+  // Companies past their grace period, a bounded share of this pass; then the files their rows left queued.
+  const purged = await settle(() => purgeDeletedCompanies(), { companies: 0, steps: 0, accounts: 0 });
+  const filesRemoved = await settle(() => drainStoragePurge(), 0);
+  return {
+    documents,
+    answers,
+    proposals,
+    oauthStates,
+    ...memoryResult,
+    meetingFiles: meetings.orphanFiles,
+    meetingUploads: meetings.abandoned,
+    exports,
+    companiesDeleted: purged.companies,
+    accountsDeleted: purged.accounts,
+    filesRemoved,
+  };
 }

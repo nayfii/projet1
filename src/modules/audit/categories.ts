@@ -1,6 +1,6 @@
 /** Activity log filters: each category groups action codes by their prefix ("client.created" → "client."). */
 export const ACTIVITY_CATEGORIES = {
-  access: ["auth.", "invitation.", "member.", "company."],
+  access: ["auth.", "invitation.", "member.", "company.", "account.", "data."],
   clients: ["client."],
   memory: ["memory.", "permissions."],
   protection: ["hide."],

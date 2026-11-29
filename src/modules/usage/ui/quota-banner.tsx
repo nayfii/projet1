@@ -22,7 +22,7 @@ export function QuotaBanner({ quota, className }: { quota: QuotaState | null; cl
       )}
     >
       {blocked ? <OctagonXIcon className="mt-0.5 size-4 shrink-0" /> : <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-warning" />}
-      <span>{blocked ? t(`blocked${scope}`) : t(`warning${scope}`, { percent })}</span>
+      <span>{quota.deleting ? t("deleting") : blocked ? t(`blocked${scope}`) : t(`warning${scope}`, { percent })}</span>
     </div>
   );
 }

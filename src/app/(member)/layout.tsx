@@ -10,6 +10,7 @@ import { ChatListProvider } from "@/modules/conversations/ui/chat-list";
 import { ChatSidebarSection } from "@/modules/conversations/ui/chat-sidebar";
 import { listClientsLite } from "@/modules/clients/server/queries";
 import { ClientsSidebarSection } from "@/modules/clients/ui/clients-sidebar";
+import { CompanyDeletionBanner } from "@/modules/lifecycle/ui/deletion-banner";
 
 /** Member app: every signed-in employee of an active company. */
 export default async function MemberLayout({ children }: { children: React.ReactNode }) {
@@ -65,6 +66,8 @@ export default async function MemberLayout({ children }: { children: React.React
           locale={(await getLocale()) as "fr" | "en"}
           labels={await getShellLabels()}
         >
+          {/* The company's deletion is scheduled: when, and why the AI stopped (Mission 07 part 2). */}
+          <CompanyDeletionBanner dueAt={ctx.active.deletionDueAt} owner={ctx.active.role === "owner"} />
           {children}
         </AppShell>
       </ChatListProvider>
