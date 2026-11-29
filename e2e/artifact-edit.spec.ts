@@ -106,3 +106,92 @@ test("16.2 — asking in the chat changes the open document; a selected passage 
   await expect(answers().last().getByTestId("artifact-card")).toContainText("version 3");
   await expect(page.getByTestId("my-message").last()).toContainText("Passage de « [TEST] Facture — Boulangerie Martin »");
 });
+
+test("16.3 — scenario D: edit, ask the AI, undo and redo, restore, compare, export", async () => {
+  await page.goto("/chat");
+  await send("Prépare la facture [[invoice]]");
+  const page$ = panel().getByTestId("artifact-page");
+
+  // 1. Edited by hand: version 2.
+  await panel().getByRole("button", { name: "Modifier" }).click();
+  const editor = panel().getByRole("textbox", { name: "Modifier" });
+  await editor.fill((await editor.inputValue()).replace("| 2 | 600 | 1200 |", "| 2 | 600 | 999 |"));
+  await panel().getByRole("button", { name: "Enregistrer" }).click();
+  await expect(versions()).toHaveValue("2");
+  await expect(page$.getByRole("table")).toContainText("999");
+
+  // 2. Changed by the AI: version 3.
+  await send("Ajoute une mention [[change]]");
+  await expect(versions()).toHaveValue("3");
+  await expect(page$).toContainText("[TEST] Modifié à la demande.");
+  await expect(panel()).toContainText("Version 3 sur 3");
+
+  // 3. Undo: version 2's content back as version 4; the toast offers it again (redo: version 5).
+  await panel().getByRole("button", { name: "Annuler la dernière modification" }).click();
+  await expect(page.getByText("Dernière modification annulée : retour à la version 2.")).toBeVisible();
+  await expect(versions()).toHaveValue("4");
+  await expect(page$).not.toContainText("[TEST] Modifié à la demande.");
+  await expect(page$.getByRole("table")).toContainText("999");
+  await page.getByRole("button", { name: "Rétablir" }).click();
+  await expect(versions()).toHaveValue("5");
+  await expect(page$).toContainText("[TEST] Modifié à la demande.");
+
+  // 4. Restore version 1: a new version (6) with its content; nothing is rewritten, every version stays.
+  await versions().selectOption("1");
+  await expect(panel()).toContainText("Version 1 sur 5");
+  await panel().getByRole("button", { name: "Restaurer cette version" }).click();
+  await expect(page.getByText("Version 1 restaurée : c'est la nouvelle version.")).toBeVisible();
+  await expect(versions()).toHaveValue("6");
+  await expect(versions().locator("option")).toHaveCount(6);
+  await expect(page$.getByRole("table")).toContainText("1200");
+  await expect(page$).not.toContainText("[TEST] Modifié à la demande.");
+  await expect(page.getByRole("main").getByText("J'ai restauré la version 1 de « [TEST] Facture — Boulangerie Martin ».")).toBeVisible();
+
+  // 5. Compare: from version 5 to version 6 by default — 999 and the AI's line removed, 1200 back.
+  await panel().getByRole("button", { name: "Comparer" }).click();
+  const compare = panel().getByTestId("version-compare");
+  await expect(compare.locator("del").filter({ hasText: "999" })).toBeVisible({ timeout: 10_000 });
+  await expect(compare.locator("ins").filter({ hasText: "1200" })).toBeVisible();
+  await expect(compare.locator("del").filter({ hasText: "Modifié" })).toBeVisible();
+  await expect(compare.getByRole("status")).toContainText("ajouté");
+  // Two other versions, chosen by the person: 2 → 3 is the AI's line only.
+  await compare.getByRole("combobox").first().selectOption("2");
+  await compare.getByRole("combobox").nth(1).selectOption("3");
+  await expect(compare.locator("ins").filter({ hasText: "Modifié à la demande." })).toBeVisible();
+  await expect(compare.locator("del")).toHaveCount(0);
+  await panel().getByRole("button", { name: "Fermer la comparaison" }).click();
+  await expect(compare).toHaveCount(0);
+
+  // 6. Ctrl + Z in the panel undoes too (version 5's content back as version 7).
+  await panel().getByRole("button", { name: "Comparer" }).focus();
+  await page.keyboard.press("Control+z");
+  await expect(versions()).toHaveValue("7");
+  await expect(page$).toContainText("[TEST] Modifié à la demande.");
+
+  // 7. Export the latest version.
+  for (const [label, extension] of [["Word (.docx)", ".docx"], ["PDF", ".pdf"]] as const) {
+    await panel().getByRole("button", { name: "Télécharger" }).click();
+    const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: label }).click()]);
+    expect(file.suggestedFilename()).toMatch(new RegExp(`facture-boulangerie-martin\\${extension}$`));
+  }
+
+  // After a reload every version is there.
+  await page.reload();
+  await answers().last().getByTestId("artifact-card").click();
+  await expect(versions().locator("option")).toHaveCount(7);
+  await panel().getByRole("button", { name: "Fermer l'espace de travail" }).click();
+});
+
+test("16.3 — at phone width with reduced motion: the versions bar and the comparison fit the screen", async () => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await answers().last().getByTestId("artifact-card").click();
+  await expect(panel()).toBeVisible();
+  await panel().getByRole("button", { name: "Comparer" }).click();
+  await expect(panel().getByTestId("version-compare").locator("ins, del").first()).toBeVisible({ timeout: 10_000 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await expect(panel().getByRole("button", { name: "Fermer l'espace de travail" })).toBeInViewport();
+  await panel().getByRole("button", { name: "Fermer l'espace de travail" }).click();
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+});

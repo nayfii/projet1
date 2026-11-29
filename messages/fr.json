@@ -3184,7 +3184,29 @@
     "passageKept": "Passage proposé : le document n'a pas pu être mis à jour.",
     "selectedPassage": "Passage sélectionné",
     "passageOf": "Passage de « {title} »",
-    "openPassage": "Ouvrir « {title} » dans l'espace de travail"
+    "openPassage": "Ouvrir « {title} » dans l'espace de travail",
+    "restore": "Restaurer cette version",
+    "undo": "Annuler la dernière modification",
+    "redo": "Rétablir",
+    "compare": "Comparer",
+    "compareClose": "Fermer la comparaison",
+    "compareFrom": "De la",
+    "compareTo": "à la",
+    "versionShort": "version {version}",
+    "compareCounts": "{added, plural, =0 {rien d'ajouté} one {# {unit, select, line {ligne ajoutée} other {mot ajouté}}} other {# {unit, select, line {lignes ajoutées} other {mots ajoutés}}}} · {removed, plural, =0 {rien de retiré} one {# {unit, select, line {ligne retirée} other {mot retiré}}} other {# {unit, select, line {lignes retirées} other {mots retirés}}}}",
+    "compareRows": "{added, plural, =0 {} one {# ligne ajoutée · } other {# lignes ajoutées · }}{removed, plural, =0 {} one {# ligne retirée · } other {# lignes retirées · }}{changed, plural, =0 {aucune ligne modifiée} one {# ligne modifiée} other {# lignes modifiées}}",
+    "comparing": "Comparaison en cours…",
+    "compareSame": "Ces deux versions sont identiques.",
+    "compareTooLarge": "Trop long à comparer ici : téléchargez les deux versions pour les comparer.",
+    "rowChange": {
+      "added": "Ligne ajoutée",
+      "removed": "Ligne retirée",
+      "changed": "Ligne modifiée"
+    },
+    "restored": "Version {version} restaurée : c'est la nouvelle version.",
+    "undone": "Dernière modification annulée : retour à la version {version}.",
+    "alreadyLatest": "Cette version est déjà la dernière.",
+    "restoreIntro": "J'ai restauré la version {version} de « {title} »."
   },
   "studio": {
     "spaces": {

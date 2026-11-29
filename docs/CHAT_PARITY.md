@@ -30,7 +30,7 @@ interface is reused (CLAUDE.md §13).
 
 ## Summary
 
-48 capabilities compared: **20 Done** (2 of them blocked by keys or credit), **10 Partial**, **18 Missing** (after steps 14.1, 14.2, 16.1, 15.1, 15.2 and 16.2, 2026-11-29; 11 / 13 / 24 when written).
+48 capabilities compared: **21 Done** (2 of them blocked by keys or credit), **9 Partial**, **18 Missing** (after steps 14.1, 14.2, 16.1, 15.1, 15.2, 16.2 and 16.3, 2026-11-29; 11 / 13 / 24 when written).
 Already at parity: answers in Markdown with tables and code, documents in the right panel with versions and
 downloads, ready-to-send cards, image analysis, file text analysis, dictation, downloads in PDF / Word / Excel / CSV,
 creating a reusable tool from a conversation, custom assistants and project spaces; image creation and web search are
@@ -85,7 +85,7 @@ Sources are numbered `[O…]` OpenAI (ChatGPT), `[A…]` Anthropic (Claude), `[G
 | CP-20 | Apps, sites, dashboards, prototypes (live HTML) | Single-page websites, dashboards, interactive tools [A1]; HTML / React rendered in a sandbox [O2]; web pages [G1]; apps and dashboards [P1]; Sites [O10] | **Done** (16.1, 2026-11-29): kind `html` of the artifact engine (`artifacts/parse.ts`), Preview / Code tabs and HTML download (`artifacts/ui/artifact-panel.tsx`), frame `artifacts/ui/html-frame.tsx` (`sandbox="allow-scripts"` only) served by `src/app/api/messages/[id]/artifacts/[index]/frame/route.ts` with its own policy (`artifactFramePolicy`, `src/lib/csp.ts`); one preparation with Motion Design (`render/untrusted-html.ts`); e2e `chat-ux`, `csp`. Libraries for apps not offered yet | New kind `artifact-html` in the artifact engine; Preview / Code tabs; the document is served to a sandboxed frame (`sandbox="allow-scripts"` only) with its own policy: no network, no outside resources; HTML download; libraries, if offered, served from our own vendor route (as `/api/render/vendor/[name]`) · no server cost | P0 | 16 | — |
 | CP-21 | React components preview | React rendered in a sandbox [O2] | **Missing** | Later: JSX compiled inside the frame (sucrase, MIT) with React served from our vendor route | P2 | 16 | after CP-20 |
 | CP-22 | Asking in the chat changes the open artifact; select a passage and ask | Highlight a section to focus the edit [O1]; "Edit with Claude" on highlighted text [A1] | **Done** (16.2, 2026-11-29): the chat sends the shown version by where it is written (`artifact: { messageId, index, selection? }`); our server finds it in the history this person sees (`artifacts/edit.ts` `openArtifactIn`, `artifacts/server/chat-turn.ts`) and says so in the per-turn context (`buildTurnContext` "## Open in the workspace", `OPEN_ARTIFACT_RULES`); "Modifier ce passage" on a selection in the page or the code (`artifacts/ui/passage-edit.tsx`): the passage is written into the person's message (```` ````artifact-selection ````, masked by Hide, read as data), the model returns only ```` ````artifact-passage ````, our server puts it back (`composeEdit`) and stores the artifact in full as a new version; u:artifact-edit; i:chat "CHAT_PARITY 16.2"; e:artifact-edit | The open artifact's key and the selected passage go with the message; one line in the per-turn context (`buildTurnContext`, so the cached system prompt is unchanged); a "Modifier avec l'IA" control on a selection in the panel | P0 | 16 | — |
-| CP-23 | Restore an earlier version (undo) and compare versions | — (the references handle versions unevenly: branches from earlier messages [A1]); founder's scenario D | **Partial**: version picker and "show latest" (`artifact-panel.tsx`) | "Restaurer" posts the old content as a new version (the existing save path); a comparison view with jsdiff (BSD-3-Clause), on demand, by word (documents), line (code) or cell (sheets) · no server cost | P0 | 16 | — |
+| CP-23 | Restore an earlier version (undo) and compare versions | — (the references handle versions unevenly: branches from earlier messages [A1]); founder's scenario D | **Done** (16.3, 2026-11-29; scenario D): a versions bar in the panel (`artifact-panel.tsx`): "Restaurer cette version" and "Annuler la dernière modification" (also Ctrl / Cmd + Z; its toast offers "Rétablir") post an earlier content as a new version through the existing save path — nothing is rewritten; "Comparer" opens `artifacts/ui/version-compare.tsx` (lazy, with jsdiff 9.0.0 through `artifacts/diff.ts`: words for documents and slides, lines for code and apps, rows and cells for sheets; in idle time; bounded); u:artifact-diff; e:artifact-edit, csp | "Restaurer" posts the old content as a new version (the existing save path); a comparison view with jsdiff (BSD-3-Clause), on demand, by word (documents), line (code) or cell (sheets) · no server cost | P0 | 16 | — |
 | CP-24 | Presentations: view, present, PowerPoint | Slides to PowerPoint / PDF [A1], `.pptx` files [A3]; slides [O10]; PowerPoint [L2] | **Partial**: slide view, PDF and Markdown (`SlidesView`; the download route allows `pdf`, `md` for slides) | `toPptx` in `exports/server/render.ts` with pptxgenjs (MIT); a full-screen present mode in the panel · server CPU | P1 | 16 | — |
 | CP-25 | Writing and coding shortcuts (length, reading level, tone, fix, translate) | Canvas shortcuts [O1] | **Missing** | A menu in the panel that posts a predefined instruction through CP-22 | P2 | 16 | — |
 | CP-26 | Suggestions shown in place, applied in one click | Comment bubbles with "Apply" [O1]; slide comments [A1] | **Missing** | Later: proposals as a list of replacements, applied as a new version | P3 | 16 | — |
@@ -414,6 +414,25 @@ frame of 16.1 (CP-10); maps on a static base map (CP-16).
   before any model, like the message itself.
 
 **16.3 — Restore, undo and compare versions (scenario D)** · CP-23 · P0
+- *State*: **done 2026-11-29**. A versions bar under the panel's header as soon as there are two versions ("Version 3
+  sur 5", tinted on an earlier one): "Restaurer cette version" on an earlier version, "Annuler la dernière
+  modification" on the latest (Ctrl / Cmd + Z in the panel outside a field), "Comparer" / "Fermer la comparaison",
+  "Voir la dernière". Restore and undo post the earlier content as a **new version** through the existing save path
+  (`onSave(…, restoring)` → `saveArtifactEdit`, the person's line "J'ai restauré la version 1 de « … »."; masked by Hide
+  like any edit): nothing is rewritten, every version stays in the list; a version already equal to the latest only
+  shows the latest. Undo means "back to the version before the latest"; its toast offers "Rétablir" (the undone version
+  back, again as a new version). The comparison (`artifacts/ui/version-compare.tsx`, `React.lazy`, a shimmer
+  meanwhile) loads jsdiff 9.0.0 (BSD-3-Clause) through `artifacts/diff.ts` `compareVersions`: words for documents and
+  slides (`diffWordsWithSpace`: the parts give back both versions exactly), lines for code and apps, table rows matched
+  by content then paired as changed rows with their cells for sheets (through `parseTables`); computed in idle time
+  (`whenIdle`), ≤ 200,000 characters and jsdiff's own 1.5 s limit, else "Trop long à comparer ici"; the person picks
+  the two versions; additions `<ins>` (tinted, underlined), removals `<del>` (struck), a count of each, "identical"
+  said. **Bundle**: chat first load 478.0 → 478.7 KB gzip (+0.7), shared chunk 228.0 KB unchanged; the comparison
+  chunk with jsdiff 4.6 KB gzip, on demand. Tests: u:artifact-diff (5: identical, words with both sides rebuilt, lines,
+  sheet rows and cells and a renamed column, too long); e:artifact-edit scenario D (edit by hand, ask the AI, undo,
+  redo from the toast, restore version 1, compare by default and two chosen versions, Ctrl + Z, Word and PDF of the
+  latest, reload) and phone width with reduced motion; csp (+1: a passage changed and two versions compared, nothing
+  refused).
 - *Extends*: `artifact-panel.tsx` ("Restaurer cette version" through the existing `onSave`; a comparison view),
   jsdiff loaded on demand (words for documents, lines for code, cells for sheets through `parseTables`).
 - *Tests*: unit diff mapping; e2e scenario D (edit, ask the AI, restore, compare, export).

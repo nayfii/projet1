@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import { useFormatter, useTranslations } from "next-intl";
-import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, CopyIcon, DownloadIcon, PencilIcon, XIcon } from "lucide-react";
+import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, CopyIcon, DownloadIcon, GitCompareIcon, PencilIcon, RotateCcwIcon, Undo2Icon, XIcon } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/form";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -26,6 +27,36 @@ const DOWNLOADS: Record<ArtifactVersion["kind"], ("pdf" | "docx" | "md" | "xlsx"
   html: ["html"],
 };
 const HTML_VIEWS = ["preview", "code"] as const;
+// The comparison (16.3) and jsdiff with it: loaded the first time two versions are compared, never in the chat's first load.
+const VersionCompare = React.lazy(() => import("./version-compare"));
+
+/** A small text action of the versions bar. */
+function VersionAction({
+  icon: Icon,
+  pressed,
+  disabled,
+  onClick,
+  children,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  pressed?: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={pressed}
+      disabled={disabled}
+      onClick={onClick}
+      className="inline-flex items-center gap-1 rounded-md px-1 font-medium text-foreground underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+    >
+      <Icon className="size-3.5" />
+      {children}
+    </button>
+  );
+}
 
 /**
  * The workspace on the right: the artifact open in the conversation, with its versions, a view made
@@ -47,8 +78,8 @@ export function ArtifactPanel({
   version: number | null;
   onVersion: (version: number) => void;
   onClose: () => void;
-  /** Posts the edited content as a new version; false when it could not be saved. */
-  onSave: (artifact: ArtifactVersion, body: string) => Promise<boolean>;
+  /** Posts the edited content as a new version (`restoring`: the version brought back, 16.3); false when it could not be saved. */
+  onSave: (artifact: ArtifactVersion, body: string, restoring?: number) => Promise<boolean>;
   /** "Modifier ce passage" (16.2): asks the AI to change one passage of the shown version; false when refused. */
   onEditPassage?: (artifact: ArtifactVersion, range: PassageRange, request: string) => Promise<boolean>;
   canEdit: boolean;
@@ -70,10 +101,12 @@ export function ArtifactPanel({
   // A passage picked for the AI to change (16.2), and whether its request is being answered.
   const [picked, setPicked] = React.useState<{ range: PassageRange; text: string } | null>(null);
   const [rewriting, setRewriting] = React.useState(false);
+  // Two versions compared (16.3): the view and jsdiff are loaded the first time.
+  const [comparing, setComparing] = React.useState(false);
   const scroller = React.useRef<HTMLDivElement>(null);
   const textView = React.useRef<HTMLElement>(null);
   const passageMode: PassageMode | null =
-    !onEditPassage || !canEdit || editing || updating || rewriting || picked
+    !onEditPassage || !canEdit || editing || updating || rewriting || picked || comparing
       ? null
       : current.kind === "document"
         ? "markdown"
@@ -90,6 +123,7 @@ export function ArtifactPanel({
     setEditing(false);
     setHtmlView("preview");
     setPicked(null);
+    if (shownBefore.split(":")[0] !== current.key) setComparing(false);
   }
 
   const rewrite = async (request: string) => {
@@ -111,8 +145,39 @@ export function ArtifactPanel({
     if (ok) setEditing(false);
   };
 
+  /**
+   * 16.3: an earlier version back, as a new version (nothing is rewritten: every version stays in the list). Undo is
+   * the version before the latest, back; its toast offers the undone one again.
+   */
+  const restore = async (from: ArtifactVersion, how: "restore" | "undo", undone?: ArtifactVersion) => {
+    const newest = versions.at(-1)!;
+    if (from.body === newest.body) {
+      toast.info(t("alreadyLatest"));
+      return onVersion(newest.version);
+    }
+    setSaving(true);
+    const ok = await onSave(from, from.body, from.version);
+    setSaving(false);
+    if (!ok) return;
+    if (how === "undo" && undone) toast.success(t("undone", { version: from.version }), { action: { label: t("redo"), onClick: () => void onSave(undone, undone.body, undone.version) } });
+    else toast.success(t("restored", { version: from.version }));
+  };
+  const undo = () => (versions.length > 1 ? restore(versions.at(-2)!, "undo", versions.at(-1)) : undefined);
+
   return (
-    <section aria-label={t("panel", { title })} data-testid="artifact-panel" className="flex h-full min-w-0 flex-col bg-background">
+    <section
+      aria-label={t("panel", { title })}
+      data-testid="artifact-panel"
+      className="flex h-full min-w-0 flex-col bg-background"
+      onKeyDown={(e) => {
+        // Ctrl/Cmd + Z in the panel (not in a field): undo the last change.
+        const field = e.target instanceof HTMLElement && (e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName));
+        if (e.key.toLowerCase() === "z" && (e.metaKey || e.ctrlKey) && !e.shiftKey && !field && canEdit && latest && !editing && !saving && versions.length > 1) {
+          e.preventDefault();
+          void undo();
+        }
+      }}
+    >
       <header className="flex h-14 shrink-0 items-center gap-2 border-b px-3">
         <Icon className="size-4 shrink-0 text-muted-foreground" />
         <h2 className="min-w-0 flex-1 truncate text-sm font-medium">{title}</h2>
@@ -194,13 +259,33 @@ export function ArtifactPanel({
           <Spinner className="size-3.5" />
           {rewriting ? t("passageWriting") : t("updating")}
         </p>
-      ) : !latest ? (
-        <p className="flex shrink-0 items-center justify-between gap-2 border-b bg-accent/40 px-4 py-2 text-xs text-muted-foreground">
-          {t("oldVersion", { version: current.version, total: versions.length })}
-          <button type="button" className="font-medium text-foreground underline-offset-2 hover:underline" onClick={() => onVersion(versions.length)}>
-            {t("showLatest")}
-          </button>
-        </p>
+      ) : versions.length > 1 ? (
+        // Versions (16.3): where this one is, and what can be done with it — restore it, undo the last change, compare.
+        <div className={cn("flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-4 py-1.5 text-xs text-muted-foreground", !latest && "bg-accent/40")}>
+          <span>{t("oldVersion", { version: current.version, total: versions.length })}</span>
+          <span className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-1">
+            {canEdit && !editing && !latest ? (
+              <VersionAction icon={RotateCcwIcon} disabled={saving} onClick={() => void restore(current, "restore")}>
+                {t("restore")}
+              </VersionAction>
+            ) : null}
+            {canEdit && !editing && latest ? (
+              <VersionAction icon={Undo2Icon} disabled={saving} onClick={() => void undo()}>
+                {t("undo")}
+              </VersionAction>
+            ) : null}
+            {!editing ? (
+              <VersionAction icon={GitCompareIcon} pressed={comparing} onClick={() => setComparing((v) => !v)}>
+                {comparing ? t("compareClose") : t("compare")}
+              </VersionAction>
+            ) : null}
+            {!latest ? (
+              <button type="button" className="font-medium text-foreground underline-offset-2 hover:underline" onClick={() => onVersion(versions.length)}>
+                {t("showLatest")}
+              </button>
+            ) : null}
+          </span>
+        </div>
       ) : null}
 
       <div ref={scroller} className="relative min-h-0 flex-1 overflow-auto">
@@ -219,6 +304,10 @@ export function ArtifactPanel({
           ) : (
             <TextEditor value={draft} onChange={setDraft} saving={saving} code={current.kind === "code" || current.kind === "html"} onCancel={() => setEditing(false)} onSave={() => void save(draft)} />
           )
+        ) : comparing && versions.length > 1 ? (
+          <React.Suspense fallback={<div aria-busy="true" className="motion-shimmer m-4 h-40 rounded-xl bg-muted/40 sm:m-6" />}>
+            <VersionCompare key={shown} versions={versions} initial={{ from: Math.max(1, current.version - 1), to: current.version === 1 ? 2 : current.version }} />
+          </React.Suspense>
         ) : !current.body.trim() ? (
           <p className="px-6 py-10 text-center text-sm text-muted-foreground">{t("empty")}</p>
         ) : current.kind === "document" ? (

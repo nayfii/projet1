@@ -640,13 +640,16 @@ export function ChatView(props: Props) {
    * A person's edit of an artifact: posted to the conversation as a new version (masked by Hide like
    * any message, without an AI answer), so the next answer starts from it.
    */
-  async function saveArtifactEdit(artifact: ArtifactVersion, body: string): Promise<boolean> {
+  async function saveArtifactEdit(artifact: ArtifactVersion, body: string, restoring?: number): Promise<boolean> {
     if (!conversationId || busy) return false;
-    const text = editMessage(tArtifacts("editIntro", { title: artifact.title || tArtifacts(`kind.${artifact.kind}`) }), { ...artifact, body });
+    const title = artifact.title || tArtifacts(`kind.${artifact.kind}`);
+    // 16.3: an earlier version brought back is a new version too (the panel says so in its own toast).
+    const intro = restoring ? tArtifacts("restoreIntro", { title, version: restoring }) : tArtifacts("editIntro", { title });
+    const text = editMessage(intro, { ...artifact, body });
     const ok = await postSilently(text, { message: { content: text, attachmentIds: [] } });
     if (ok) {
       setOpenArtifact({ key: artifact.key, version: null });
-      toast.success(tArtifacts("saved"));
+      if (!restoring) toast.success(tArtifacts("saved"));
     }
     return ok;
   }

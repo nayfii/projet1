@@ -3184,7 +3184,29 @@
     "passageKept": "Suggested passage: the document could not be updated.",
     "selectedPassage": "Selected passage",
     "passageOf": "Passage of “{title}”",
-    "openPassage": "Open “{title}” in the workspace"
+    "openPassage": "Open “{title}” in the workspace",
+    "restore": "Restore this version",
+    "undo": "Undo the last change",
+    "redo": "Redo",
+    "compare": "Compare",
+    "compareClose": "Close the comparison",
+    "compareFrom": "From",
+    "compareTo": "to",
+    "versionShort": "version {version}",
+    "compareCounts": "{added, plural, =0 {nothing added} one {# {unit, select, line {line} other {word}} added} other {# {unit, select, line {lines} other {words}} added}} · {removed, plural, =0 {nothing removed} one {# {unit, select, line {line} other {word}} removed} other {# {unit, select, line {lines} other {words}} removed}}",
+    "compareRows": "{added, plural, =0 {} one {# row added · } other {# rows added · }}{removed, plural, =0 {} one {# row removed · } other {# rows removed · }}{changed, plural, =0 {no row changed} one {# row changed} other {# rows changed}}",
+    "comparing": "Comparing…",
+    "compareSame": "These two versions are the same.",
+    "compareTooLarge": "Too long to compare here: download both versions to compare them.",
+    "rowChange": {
+      "added": "Row added",
+      "removed": "Row removed",
+      "changed": "Row changed"
+    },
+    "restored": "Version {version} restored: it is the new version.",
+    "undone": "Last change undone: back to version {version}.",
+    "alreadyLatest": "This version is already the latest.",
+    "restoreIntro": "I restored version {version} of “{title}”."
   },
   "studio": {
     "spaces": {
