@@ -128,6 +128,11 @@ export function CompaniesManager({
                       <p className="truncate text-[13px] text-muted-foreground" title={c.ownerEmail ?? undefined}>
                         {c.ownerEmail ?? t("noOwner")}
                       </p>
+                      {c.deletionDueAt ? (
+                        <Badge variant="warning" className="mt-1" data-testid="deletion-scheduled">
+                          {t("deletionScheduled", { date: format.dateTime(new Date(c.deletionDueAt), { dateStyle: "medium" }) })}
+                        </Badge>
+                      ) : null}
                     </div>
                   </td>
                   <td className="px-4 py-3">
@@ -180,11 +185,6 @@ export function CompaniesManager({
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2">
                       <Badge variant={c.status === "active" ? "success" : "destructive"}>{t(`status_${c.status}`)}</Badge>
-                      {c.deletionDueAt ? (
-                        <Badge variant="warning" data-testid="deletion-scheduled">
-                          {t("deletionScheduled", { date: format.dateTime(new Date(c.deletionDueAt), { dateStyle: "medium" }) })}
-                        </Badge>
-                      ) : null}
                       <Button
                         variant="ghost"
                         size="sm"

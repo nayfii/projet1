@@ -65,7 +65,11 @@ export function DataExportCard({ kind, initial }: { kind: "personal" | "company"
     }
   };
 
-  const size = (bytes: number) => format.number(bytes / (1024 * 1024), { maximumFractionDigits: bytes < 10 * 1024 * 1024 ? 1 : 0 });
+  // "12 ko" / "3,4 Mo" in the person's language (the browser's own unit names).
+  const size = (bytes: number) =>
+    bytes < 1024 * 1024
+      ? format.number(Math.max(1, Math.ceil(bytes / 1024)), { style: "unit", unit: "kilobyte", unitDisplay: "short" })
+      : format.number(bytes / (1024 * 1024), { style: "unit", unit: "megabyte", unitDisplay: "short", maximumFractionDigits: bytes < 10 * 1024 * 1024 ? 1 : 0 });
   const state = latest?.status ?? "none";
 
   return (

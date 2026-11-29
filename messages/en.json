@@ -1080,7 +1080,8 @@
     "warningUser": "You have used {percent}% of your AI credits this month.",
     "warningCompany": "Your company has used {percent}% of its AI credits this month.",
     "blockedUser": "You have reached your AI credit limit for this month. An administrator of your company can raise it.",
-    "blockedCompany": "Your company has reached its AI credit limit for this month. Contact your administrator."
+    "blockedCompany": "Your company has reached its AI credit limit for this month. Contact your administrator.",
+    "deleting": "The company's deletion is scheduled: AI is stopped until then. Your conversations stay readable."
   },
   "modelSettings": {
     "title": "AI models",
@@ -4997,8 +4998,8 @@
       "running": "Preparing the export… You can leave this page, it carries on.",
       "ready": "Your export is ready.",
       "readyUntil": "Can be downloaded until {date}.",
-      "download": "Download ({size} MB)",
-      "downloadPart": "Part {index} ({size} MB)",
+      "download": "Download ({size})",
+      "downloadPart": "Part {index} ({size})",
       "failed": "The export could not be prepared. Try again.",
       "expired": "The last export has expired.",
       "rateLimited": "Too many exports in a short time. Try again in {minutes} min."

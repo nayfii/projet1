@@ -358,7 +358,7 @@ describe("Exporter les données de l'entreprise", () => {
     for (const part of ["company/company.json", "members/members.json", "members/members.csv", "clients/clients.json", "memory/memories.json", "memory/entries.json", "documents/documents.json", "meetings/meetings.json", "tools/tools.json", "tools/apps-settings.json", "tools/workflows.json", "usage/usage.csv", "activity/activity.json"]) {
       expect(paths).toContain(part);
     }
-    for (const s of [bob.email, `Restreint ${run}`, SECRET.bobEntry, SECRET.restrictedEntry, "secret-client.txt", SECRET.linkedMeeting, "Outil équipe Bob", "Partagé Bob", "client.created"]) expect(all).toContain(s);
+    for (const s of [bob.email, `Restreint ${run}`, SECRET.bobEntry, SECRET.restrictedEntry, "secret-client.txt", SECRET.linkedMeeting, linkedMeeting, "Outil équipe Bob", "Partagé Bob", "client.created"]) expect(all).toContain(s);
     // Never: anybody's conversation (the Owner's own included), personal memory, a meeting private to someone, another company.
     for (const s of [SECRET.ownerPrivate, SECRET.bobPrivate, SECRET.groupBefore, SECRET.groupAfter, SECRET.ownerNote, SECRET.bobNote, SECRET.privateMeeting, SECRET.sharedMeeting, "Outil perso Bob", "Perso Bob", SECRET.otherCompany]) {
       expect(all).not.toContain(s);
@@ -547,6 +547,12 @@ describe("Supprimer l'entreprise", () => {
     const filesBefore = await sql<{ n: number }>("select count(*)::int as n from storage.objects where split_part(name, '/', 1) = any ($1::text[])", [[...conversations, ...spaces, ...meetings]]);
     expect(filesBefore[0].n).toBeGreaterThan(0);
 
+    // Past its date, the first step closes the company: its people see the "paused" screen and RLS gives them nothing.
+    const first = await service.rpc("company_purge_step", { p_company: company, p_limit: 3 });
+    expect(first.error).toBeNull();
+    expect((await sql<{ status: string }>("select status from public.companies where id = $1", [company]))[0].status).toBe("suspended");
+    expect((await dual.client.rpc("my_memberships")).data?.find((m) => m.company_id === company)?.company_status).toBe("suspended");
+    expect((await dual.client.from("memory_spaces").select("id").eq("company_id", company)).data).toEqual([]);
     // Bounded steps (a tiny batch here), pass after pass, as our clock would.
     for (let pass = 0; pass < 40 && (await sql("select 1 from public.companies where id = $1", [company])).length; pass++) {
       await purgeDeletedCompanies({ companyId: company, batch: 3 });

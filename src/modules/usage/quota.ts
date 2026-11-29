@@ -19,6 +19,8 @@ export type QuotaState = {
   scope: "company" | "user" | null;
   /** Share of that limit already used, 0..1+ */
   ratio: number;
+  /** The company's deletion is scheduled (Mission 07 part 2): no AI until then, whatever the credits. */
+  deleting?: boolean;
 };
 
 function ratio(used: number, limit: number): number {

@@ -504,6 +504,9 @@ begin
   select c.deletion_due_at into v_due from public.companies c where c.id = p_company;
   if not found then return jsonb_build_object('phase', 'done', 'count', 0); end if;
   if v_due is null or v_due > now() then perform private.fail('not_due'); end if;
+  -- Past its date, the company is closed while it goes: its people see the "paused" screen and RLS gives them
+  -- nothing more (no row or file added behind the purge).
+  update public.companies set status = 'suspended' where id = p_company and status <> 'suspended';
 
   with picked as (
     select o.bucket_id as bucket, o.name from storage.objects o

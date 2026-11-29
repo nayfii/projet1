@@ -1080,7 +1080,8 @@
     "warningUser": "Vous avez utilisé {percent} % de vos crédits IA ce mois-ci.",
     "warningCompany": "Votre entreprise a utilisé {percent} % de ses crédits IA ce mois-ci.",
     "blockedUser": "Vous avez atteint votre limite de crédits IA pour ce mois. Un administrateur de votre entreprise peut l'augmenter.",
-    "blockedCompany": "Votre entreprise a atteint sa limite de crédits IA pour ce mois. Contactez votre administrateur."
+    "blockedCompany": "Votre entreprise a atteint sa limite de crédits IA pour ce mois. Contactez votre administrateur.",
+    "deleting": "La suppression de l'entreprise est programmée : l'IA est arrêtée d'ici là. Vos conversations restent lisibles."
   },
   "modelSettings": {
     "title": "Modèles d'IA",
@@ -4997,8 +4998,8 @@
       "running": "Préparation de l'export… Vous pouvez quitter cette page, il continue.",
       "ready": "Votre export est prêt.",
       "readyUntil": "Téléchargeable jusqu'au {date}.",
-      "download": "Télécharger ({size} Mo)",
-      "downloadPart": "Partie {index} ({size} Mo)",
+      "download": "Télécharger ({size})",
+      "downloadPart": "Partie {index} ({size})",
       "failed": "L'export n'a pas pu être préparé. Réessayez.",
       "expired": "Le dernier export a expiré.",
       "rateLimited": "Trop d'exports en peu de temps. Réessayez dans {minutes} min."
