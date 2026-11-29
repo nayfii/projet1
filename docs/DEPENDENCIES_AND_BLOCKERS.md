@@ -34,7 +34,7 @@ settings or our console's Plugins page — never in the chat or the repository. 
 | 17 Reading aloud | natural voices (today: the device's own voices, free, nothing leaves the device) | OpenAI voices: decide whether protected values (names, IBAN…) are read out — which sends them to OpenAI — or replaced by neutral words |
 | 17 Deep research | a credit price per research | set in our console (Plans); needs the provider keys (#1–3) |
 | 28/61 Error tracking | front and back errors with correlation | Sentry (EU region) or equivalent — paid beyond the free tier |
-| 11–13 Consciousness quality | answer quality and search by meaning measured with real models (the benchmark exists: `EVAL_REAL_EMBEDDINGS=1` on `tests/integration/consciousness-eval.test.ts`) | OpenAI credit (#1), or `EMBEDDINGS_PROVIDER=google` + key (#3). **Founder decision** (with CON-31, cloud vs local embeddings): a memory kept away from the embeddings provider is still embedded when an entry or document is saved (re-indexing skips it since Mission 12) — (a) keep, (b) such memories searchable by words only |
+| 11–13 Consciousness quality | answer quality and search by meaning measured with real models (the benchmark exists: `EVAL_REAL_EMBEDDINGS=1` on `tests/integration/consciousness-eval.test.ts`) | OpenAI credit (#1), or `EMBEDDINGS_PROVIDER=google` + key (#3). (The save-time gap is closed: a memory kept away from the embeddings provider is never sent to it and is found by its words only.) Still open with CON-31: cloud vs local embeddings |
 
 ## Rules
 - Never simulate a missing service in production: the feature says "Bientôt" or explains what is missing.

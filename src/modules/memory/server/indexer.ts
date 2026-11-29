@@ -82,9 +82,25 @@ export async function embedQueryCharging(_supabase: UserClient, ctx: MemberConte
   return { vector: result.ok ? toVectorLiteral(result.vectors[0]) : null, charged };
 }
 
-/** (Re)indexes one entry after it was created or edited. Returns false if the index could not be built. */
+/**
+ * A memory kept away from the embeddings provider (`blocked_providers`) is never sent to it, also when an
+ * entry or a document is saved: its content is found by its words only (the re-indexing sweep skips it the
+ * same way). Unreadable: nothing is sent.
+ */
+async function embeddingsKeptAway(supabase: UserClient, spaceId: string): Promise<boolean> {
+  const { data, error } = await supabase.from("memory_spaces").select("blocked_providers").eq("id", spaceId).maybeSingle();
+  if (error || !data) return true;
+  return ((data.blocked_providers ?? []) as string[]).includes(embeddingsConfig().provider);
+}
+
+/**
+ * (Re)indexes one entry after it was created or edited. Returns false if the index could not be built; true
+ * also when its memory is kept away from the embeddings provider (found by its words, as its settings say).
+ */
 export async function indexEntry(supabase: UserClient, ctx: MemberContext, entry: { id: string; title: string; content: string }): Promise<boolean> {
   if (!embeddingsAvailable()) return false;
+  const { data: row } = await supabase.from("memory_entries").select("space_id").eq("id", entry.id).maybeSingle();
+  if (!row || (await embeddingsKeptAway(supabase, row.space_id))) return Boolean(row);
   const started = Date.now();
   const result = await embedTexts([`${entry.title}\n${entry.content}`]);
   await chargeEmbedding(ctx, result.ok ? result.tokens : 0, result.ok ? "ok" : "error", result.ok ? null : result.error.code, started);
@@ -118,7 +134,8 @@ export async function processDocument(
 
     let vectors: number[][] | null = null;
     let embedError: string | null = embeddingsAvailable() ? null : "missing_key";
-    if (embeddingsAvailable()) {
+    if (!embedError && (await embeddingsKeptAway(supabase, document.spaceId))) embedError = "provider_restricted";
+    if (!embedError) {
       const started = Date.now();
       const result = await embedTexts(chunks.map((c) => c.content));
       await chargeEmbedding(ctx, result.ok ? result.tokens : 0, result.ok ? "ok" : "error", result.ok ? null : result.error.code, started);

@@ -396,6 +396,24 @@ describe("M12 — maintenance on our clock", () => {
     expect(Number(after[0].n)).toBeGreaterThan(Number(before[0].n));
     await sql("update public.memory_spaces set blocked_providers = '{}' where id = $1", [vegaSpace]);
   });
+
+  it("never sends a memory kept away from the embeddings provider to it when an entry is saved: found by its words", async () => {
+    await sql("update public.memory_spaces set blocked_providers = '{openai}' where id = $1", [vegaSpace]);
+    try {
+      const before = await sql<{ n: string }>("select count(*) as n from public.usage_events where company_id = $1 and feature = 'embedding'", [company]);
+      const id = await entry(carol, vegaSpace, "Vega : la clause de sortie expire en mars.");
+      const [row] = await sql<{ embedding_model: string | null; has_vector: boolean }>("select embedding_model, embedding is not null as has_vector from public.memory_entries where id = $1", [id]);
+      expect(row).toEqual({ embedding_model: null, has_vector: false });
+      const after = await sql<{ n: string }>("select count(*) as n from public.usage_events where company_id = $1 and feature = 'embedding'", [company]);
+      expect(Number(after[0].n)).toBe(Number(before[0].n));
+      // Still found by its words, by someone who may read Vega.
+      as(carol);
+      const found = await db(carol).rpc("match_memory", { p_space_ids: [vegaSpace], p_keywords: "clause sortie", p_limit: 5 });
+      expect(JSON.stringify(found.data ?? [])).toContain("clause de sortie");
+    } finally {
+      await sql("update public.memory_spaces set blocked_providers = '{}' where id = $1", [vegaSpace]);
+    }
+  });
 });
 
 describe("M13 — hybrid retrieval, rerank and 'why', within the person's scope", () => {

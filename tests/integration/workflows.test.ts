@@ -114,6 +114,23 @@ describe("Play and Pause", () => {
     expect(run.status).toBe("succeeded");
     const entries = await sql<{ author_id: string; source_type: string; title: string }>("select author_id, source_type, title from public.memory_entries where space_id = $1 and source_type = 'workflow'", [atlasSpace]);
     expect(entries).toEqual([{ author_id: alice.id, source_type: "workflow", title: "Compte rendu de réunion" }]);
+    // Indexed for search by meaning, as Atlas's memory is not kept away from the embeddings provider.
+    const [indexed] = await sql<{ embedding_model: string | null }>("select embedding_model from public.memory_entries where space_id = $1 and source_type = 'workflow'", [atlasSpace]);
+    expect(indexed.embedding_model).toBe("fake-embedding");
+  });
+
+  it("an entry a workflow adds to a memory kept away from the embeddings provider is found by its words only", async () => {
+    as(alice);
+    await sql("update public.memory_spaces set blocked_providers = '{openai}' where id = $1", [atlasSpace]);
+    try {
+      const live = await actions.runWorkflowAction({ id: minutes, mode: "live", data: "Point Atlas : budget validé." });
+      const { run } = await runToEnd(runIdOf(live));
+      expect(run.status).toBe("succeeded");
+      const rows = await sql<{ embedding_model: string | null }>("select embedding_model from public.memory_entries where space_id = $1 and source_type = 'workflow' order by created_at desc limit 1", [atlasSpace]);
+      expect(rows).toEqual([{ embedding_model: null }]);
+    } finally {
+      await sql("update public.memory_spaces set blocked_providers = '{}' where id = $1", [atlasSpace]);
+    }
   });
 
   it("editing the draft does not change the active version", async () => {

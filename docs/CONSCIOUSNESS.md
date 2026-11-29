@@ -400,7 +400,9 @@ environment has no credit (docs/DEPENDENCIES_AND_BLOCKERS.md #1); the same eval 
 - No automatic merge of duplicates or settlement of contradictions: a person decides (founder's rule).
 - Real-model quality: blocked by provider credit. The rerank's weights were set on this synthetic set; with
   real embeddings they must be checked again (the meaning part will matter more).
-- Indexing at save time still embeds memories kept away from the embeddings provider (re-indexing does not):
-  a founder decision (docs/SECURITY.md §2, DEPENDENCIES).
+- A memory kept away from the embeddings provider is never sent to it, at save time either (fixed 2026-11-29,
+  `indexer.ts` `embeddingsKeptAway`, workflows' `addMemoryEntry`): its entries and documents are found by their
+  words only ("Recherche par mots uniquement"). Embeddings made before the restriction was set are kept (the text
+  had already been sent); re-indexing never redoes them.
 - `my_memory_spaces` (the rights of each memory, read once per chat turn and once per Conscience page) costs
   about 1 ms per memory: a company with 1,000 client memories pays about 1 s (measured locally). Mission 28.
