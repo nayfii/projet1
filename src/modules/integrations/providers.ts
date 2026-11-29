@@ -37,7 +37,8 @@ export const PROVIDER_IDS = [
 export type ProviderId = (typeof PROVIDER_IDS)[number];
 
 /** Where a capability is used; "meeting": from a meeting's page (its follow-up sent through the person's mailbox, Mission 25). */
-export type CapabilityUse = "chat" | "memory" | "workflow" | "meeting";
+/** `home`: the person's own mail and calendar read for their home page's briefing (Mission 26). */
+export type CapabilityUse = "chat" | "memory" | "workflow" | "meeting" | "home";
 
 /** What a write does outside Cendr (workflows say it before Play; the chat always asks before any write). */
 export type Sensitivity = "external_message" | "publish" | "modify";
@@ -155,10 +156,10 @@ export const PROVIDERS: Record<ProviderId, ProviderDef> = {
       { id: "drive", scopes: ["https://www.googleapis.com/auth/drive.readonly"] },
     ],
     capabilities: [
-      read("gmail.search", "gmail", ["chat", "workflow"], "email", MAILS, false),
+      read("gmail.search", "gmail", ["chat", "workflow", "home"], "email", MAILS, false),
       write("gmail.draft", "gmail", ["chat", "workflow", "meeting"], "email", null, false),
       write("gmail.send", "gmail", ["chat", "workflow", "meeting"], "email", "external_message", false),
-      read("calendar.events", "calendar", ["chat", "workflow"], "calendar", EVENTS, false),
+      read("calendar.events", "calendar", ["chat", "workflow", "home"], "calendar", EVENTS, false),
       write("calendar.create_event", "calendar", ["chat", "workflow"], "calendar", "external_message", false),
       read("drive.search", "drive", ["chat", "memory", "workflow"], "files", FILES, true),
       read("drive.read", "drive", ["chat", "memory", "workflow"], "files", DOCUMENT, true),
@@ -189,10 +190,10 @@ export const PROVIDERS: Record<ProviderId, ProviderDef> = {
       { id: "teams", scopes: ["Team.ReadBasic.All", "Channel.ReadBasic.All", "ChannelMessage.Send"] },
     ],
     capabilities: [
-      read("outlook.search", "outlook", ["chat", "workflow"], "email", MAILS, false),
+      read("outlook.search", "outlook", ["chat", "workflow", "home"], "email", MAILS, false),
       write("outlook.draft", "outlook", ["chat", "workflow", "meeting"], "email", null, false),
       write("outlook.send", "outlook", ["chat", "workflow", "meeting"], "email", "external_message", false),
-      read("outlook_calendar.events", "outlook_calendar", ["chat", "workflow"], "calendar", EVENTS, false),
+      read("outlook_calendar.events", "outlook_calendar", ["chat", "workflow", "home"], "calendar", EVENTS, false),
       write("outlook_calendar.create_event", "outlook_calendar", ["chat", "workflow"], "calendar", "external_message", false),
       read("onedrive.search", "onedrive", ["chat", "memory", "workflow"], "files", FILES, true),
       read("onedrive.read", "onedrive", ["chat", "memory", "workflow"], "files", DOCUMENT, true),
@@ -305,7 +306,7 @@ export const PROVIDERS: Record<ProviderId, ProviderDef> = {
       { id: "sim_chat", scopes: ["chat.read", "chat.write"] },
     ],
     capabilities: [
-      read("sim_mail.search", "sim_mail", ["chat"], "email", MAILS, false),
+      read("sim_mail.search", "sim_mail", ["chat", "home"], "email", MAILS, false),
       write("sim_mail.send", "sim_mail", ["chat", "meeting"], "email", "external_message", false),
       read("sim_files.search", "sim_files", ["chat"], "files", FILES, true),
       read("sim_files.read", "sim_files", ["chat"], "files", DOCUMENT, true),

@@ -1685,6 +1685,32 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"personal_tasks": {
+                  Row: {
+                    "company_id": string,"created_at": string,"done_at": string | null,"due_on": string | null,"id": string,"title": string,"updated_at": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "company_id": string,"created_at"?: string,"done_at"?: string | null,"due_on"?: string | null,"id"?: string,"title": string,"updated_at"?: string,"user_id"?: string
+                  }
+                  Update: {
+                    "company_id"?: string,"created_at"?: string,"done_at"?: string | null,"due_on"?: string | null,"id"?: string,"title"?: string,"updated_at"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "personal_tasks_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "personal_tasks_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"plans": {
                   Row: {
                     "created_at": string,"description": string | null,"id": string,"is_active": boolean,"is_default": boolean,"monthly_credits": number,"monthly_price_per_seat": number | null,"name": string,"price_currency": string,"price_label": string | null,"seat_limit": number | null,"updated_at": string,"video_credits": number

@@ -5,10 +5,10 @@ import { requireMember } from "@/lib/auth/guards";
 import { canRestrictClients, isCompanyAdmin } from "@/lib/auth/context";
 import { AppShell, type NavSection } from "@/components/shell/app-shell";
 import { getShellLabels } from "@/components/shell/labels";
-import { listConversations } from "@/modules/conversations/server/queries";
+import { recentConversations } from "@/modules/conversations/server/queries";
 import { ChatListProvider } from "@/modules/conversations/ui/chat-list";
 import { ChatSidebarSection } from "@/modules/conversations/ui/chat-sidebar";
-import { listClientsLite } from "@/modules/clients/server/queries";
+import { listClientsLite, recentClientsFirst } from "@/modules/clients/server/queries";
 import { ClientsSidebarSection } from "@/modules/clients/ui/clients-sidebar";
 import { CompanyDeletionBanner } from "@/modules/lifecycle/ui/deletion-banner";
 
@@ -17,10 +17,10 @@ export default async function MemberLayout({ children }: { children: React.React
   const ctx = await requireMember();
   const t = await getTranslations("nav");
   const tRoles = await getTranslations("roles");
-  const [conversations, clients] = await Promise.all([listConversations(ctx.active.companyId, { limit: 30, meId: ctx.user.id }), listClientsLite(ctx.active.companyId)]);
+  // One read each per request, shared with the home page (React cache).
+  const [conversations, clients] = await Promise.all([recentConversations(ctx.active.companyId, ctx.user.id), listClientsLite(ctx.active.companyId)]);
   // The clients worked on lately first (from recent conversations), then the others by name.
-  const recentIds = [...new Set(conversations.flatMap((c) => (c.clientId ? [c.clientId] : [])))];
-  const sidebarClients = [...recentIds.flatMap((id) => clients.filter((c) => c.id === id)), ...clients.filter((c) => !recentIds.includes(c.id))].slice(0, 6);
+  const sidebarClients = recentClientsFirst(clients, conversations, 6);
 
   const sections: NavSection[] = [
     {

@@ -23,6 +23,8 @@ export type ExportLabels = {
   client: string;
   files: string;
   personalMemory: string;
+  /** The person's own to-dos (the home page, Mission 26). */
+  tasks: string;
   memoryEntries: string;
   transcript: string;
   summary: string;

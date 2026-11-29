@@ -72,15 +72,15 @@ function toSummary(r: ListRow, meId: string): MeetingSummary {
   };
 }
 
-/** The meetings this person may read in their company, newest first (200 at most; older ones by search later). */
-export async function listMeetings(ctx: MemberContext): Promise<MeetingSummary[]> {
+/** The meetings this person may read in their company, newest first (200 at most; older ones by search later; the home page asks for a few). */
+export async function listMeetings(ctx: MemberContext, limit = 200): Promise<MeetingSummary[]> {
   const supabase = await createClient();
   const { data } = await supabase
     .from("meetings")
     .select(LIST_COLUMNS)
     .eq("company_id", ctx.active.companyId)
     .order("started_at", { ascending: false })
-    .limit(200);
+    .limit(Math.min(Math.max(limit, 1), 200));
   return ((data ?? []) as unknown as ListRow[]).map((r) => toSummary(r, ctx.user.id));
 }
 

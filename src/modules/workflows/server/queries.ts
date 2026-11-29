@@ -88,6 +88,36 @@ export async function workflowForEditor(ctx: MemberContext, id: string) {
   };
 }
 
+/** A run that stopped on an error or a limit rather than by someone's choice (a pause, a refusal). */
+const CHOSEN_STOPS = new Set(["paused", "cancelled", "approval_refused"]);
+
+/**
+ * The workflows this person is the author of whose latest real run (not a test) in the last 7 days failed or
+ * was stopped by a limit (approval expired, budget, steps…): for the home page's "À regarder". Bounded; read with
+ * their session (a run is readable by whoever may edit its workflow).
+ */
+export async function myWorkflowProblems(ctx: MemberContext, limit = 5): Promise<{ workflowId: string; name: string; status: "failed" | "cancelled"; errorCode: string | null; at: string }[]> {
+  const supabase = await createClient();
+  const { data: mine } = await supabase.from("workflows").select("id, name").eq("company_id", ctx.active.companyId).eq("owner_id", ctx.user.id).limit(100);
+  if (!mine?.length) return [];
+  const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  const { data: runs } = await supabase
+    .from("workflow_runs")
+    .select("workflow_id, status, error_code, created_at, finished_at")
+    .in("workflow_id", mine.map((w) => w.id))
+    .eq("mode", "live")
+    .gte("created_at", since)
+    .order("created_at", { ascending: false })
+    .limit(200);
+  const names = new Map(mine.map((w) => [w.id, w.name]));
+  const latest = new Map<string, NonNullable<typeof runs>[number]>();
+  for (const r of runs ?? []) if (!latest.has(r.workflow_id)) latest.set(r.workflow_id, r);
+  return [...latest.values()]
+    .filter((r) => r.status === "failed" || (r.status === "cancelled" && r.error_code !== null && !CHOSEN_STOPS.has(r.error_code)))
+    .slice(0, limit)
+    .map((r) => ({ workflowId: r.workflow_id, name: names.get(r.workflow_id) ?? "", status: r.status as "failed" | "cancelled", errorCode: r.error_code, at: r.finished_at ?? r.created_at }));
+}
+
 /**
  * What waits for this person's yes or no ("À valider"): live requests only, newest first. Read with
  * their own session: the database shows a request to the person asked and nobody else.

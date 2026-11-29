@@ -12,6 +12,7 @@ import { listClients } from "@/modules/clients/server/queries";
 import { getMyQuota } from "@/modules/usage/server/quota";
 import { getMemberCredits } from "@/modules/usage/server/queries";
 import { QUOTA_WARNING_RATIO } from "@/modules/usage/quota";
+import { companyTodos, percentOf } from "@/modules/organizations/company-todos";
 import { AnimatedNumber } from "@/components/motion/animated-number";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -67,38 +68,27 @@ export default async function AdminOverviewPage() {
   ]);
   const active = members.filter((m) => m.status === "active");
   const restricted = clients.filter((c) => c.visibility === "restricted").length;
-  const percent = (used: number, limit: number) => (limit > 0 ? Math.round((used / limit) * 100) : used > 0 ? 100 : 0);
+  const percent = percentOf;
 
   const videoLimit = video ? Number(video.video_limit) : 0;
   const videoUsed = video ? Number(video.video_used) + Number(video.video_reserved) : 0;
 
-  // What needs the boss's attention now: approvals, limits close to their end, a full team.
-  const todos: Todo[] = [];
-  if (pendingTools > 0) {
-    todos.push({ key: "tools", tone: "info", text: t("todo.tools", { count: pendingTools }), href: "/admin/agents", action: t("todo.review") });
-  }
-  if (quota && (quota.status.companyLimit <= 0 || quota.status.companyUsed >= quota.status.companyLimit * QUOTA_WARNING_RATIO)) {
-    const p = percent(quota.status.companyUsed, quota.status.companyLimit);
-    todos.push({ key: "credits", tone: "warning", text: t(p >= 100 ? "todo.creditsOut" : "todo.creditsLow", { percent: p }), href: "/admin/quotas", action: t("todo.quotas") });
-  }
-  if (video && videoLimit > 0 && videoUsed >= videoLimit * QUOTA_WARNING_RATIO) {
-    const p = percent(videoUsed, videoLimit);
-    todos.push({ key: "video", tone: "warning", text: t(p >= 100 ? "todo.videoOut" : "todo.videoLow", { percent: p }), href: "/admin/quotas", action: t("todo.quotas") });
-  }
+  // What needs the boss's attention now: approvals, limits close to their end, a full team (the same rule
+  // as the home page's "À regarder", `organizations/company-todos.ts`).
   const names = new Map(active.map((m) => [m.userId, m.fullName || m.email]));
-  const nearLimit = memberCredits.filter((c) => c.limit !== null && names.has(c.userId) && c.used >= c.limit * QUOTA_WARNING_RATIO);
-  if (nearLimit.length > 0) {
-    todos.push({
-      key: "people",
-      tone: "warning",
-      text: t("todo.people", { count: nearLimit.length, names: format.list(nearLimit.slice(0, 3).map((c) => names.get(c.userId) ?? "")) }),
-      href: "/admin/quotas",
-      action: t("todo.quotas"),
-    });
-  }
-  if (canMembers && plan?.seat_limit && active.length >= plan.seat_limit) {
-    todos.push({ key: "seats", tone: "info", text: t("todo.seats", { limit: plan.seat_limit }), href: "/admin/members", action: t("todo.members") });
-  }
+  const todos: Todo[] = companyTodos({
+    pendingTools,
+    credits: quota ? { used: quota.status.companyUsed, limit: quota.status.companyLimit } : null,
+    video: video ? { used: videoUsed, limit: videoLimit } : null,
+    nearLimit: memberCredits.filter((c) => c.limit !== null && names.has(c.userId) && c.used >= c.limit * QUOTA_WARNING_RATIO).map((c) => names.get(c.userId) ?? ""),
+    seats: canMembers ? { limit: plan?.seat_limit ?? null, active: active.length } : null,
+  }).map((todo) => ({
+    key: todo.key,
+    tone: todo.tone,
+    text: t(todo.text as "todo.tools", { ...todo.values, ...(todo.names ? { names: format.list(todo.names) } : {}) }),
+    href: todo.href,
+    action: t(todo.action as "todo.review"),
+  }));
 
   const stats = [
     {
