@@ -16,7 +16,7 @@ export function useSourceOrigin() {
     s.meeting
       ? s.meeting.segmentId
         ? s.meeting.startMs !== null
-          ? t("meetingAt", { time: formatClock(s.meeting.startMs) })
+          ? t(s.meeting.approximate ? "meetingAbout" : "meetingAt", { time: formatClock(s.meeting.startMs) })
           : t("meetingTranscript")
         : t("meetingReport")
       : s.spaceKind && s.spaceKind !== "client"

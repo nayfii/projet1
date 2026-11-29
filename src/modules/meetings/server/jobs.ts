@@ -1,4 +1,5 @@
 import "server-only";
+import { fakeProviderEnabled } from "@/lib/env";
 import { logEvent } from "@/lib/log";
 import { adaptedInstructions } from "@/modules/agents/definitions";
 import { transcribeSpeech } from "@/modules/dictation/server/transcribe";
@@ -259,6 +260,8 @@ async function writeReport(meeting: MeetingRow): Promise<ReportOutcome> {
   if (result.status !== "ok") return "retry";
   const report = parseReport(masker.restore(result.text));
   if (!report) return "report_unreadable";
+  // Written by the simulated provider (tests): the meeting says so, like a simulated transcript.
+  if (fakeProviderEnabled()) await markSimulated(meeting.id);
   const saved = await saveReport(meeting.id, shortened ? { ...report, shortened: true } : report, result.model?.label ?? "");
   return saved ? "ok" : "retry";
 }

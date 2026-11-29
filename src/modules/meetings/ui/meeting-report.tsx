@@ -47,16 +47,16 @@ export function MeetingReportView({ report }: { report: MeetingReport }) {
         <h3 className="text-sm font-semibold">{t("report.actions")}</h3>
         {report.actions.length ? (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[28rem] text-left text-sm">
+            <table className="w-full table-fixed text-left text-sm [&_td]:break-words">
               <thead className="text-xs text-muted-foreground">
                 <tr className="border-b">
                   <th scope="col" className="py-2 pr-3 font-medium">
                     {t("report.action")}
                   </th>
-                  <th scope="col" className="py-2 pr-3 font-medium">
+                  <th scope="col" className="w-24 py-2 pr-3 font-medium sm:w-36">
                     {t("report.owner")}
                   </th>
-                  <th scope="col" className="py-2 font-medium">
+                  <th scope="col" className="w-20 py-2 font-medium sm:w-32">
                     {t("report.due")}
                   </th>
                 </tr>

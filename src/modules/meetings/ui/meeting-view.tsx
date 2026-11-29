@@ -129,7 +129,7 @@ export function MeetingView({
             {meeting.mine ? <MeetingActions meeting={meeting} targets={targets} colleagues={colleagues} /> : null}
           </div>
         </header>
-        {meeting.simulated ? <p className="text-[13px] text-warning">{t("simulated")}</p> : null}
+        {meeting.simulated ? <p className="text-[13px] text-warning">{meeting.source === "transcript" ? t("simulatedReport") : t("simulated")}</p> : null}
       </div>
 
       {recordingHere ? (
