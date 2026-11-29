@@ -62,13 +62,13 @@ mission. The numbers below are inferred from the master prompt's order and from 
 
 | Status | Rows |
 |---|---|
-| Functional and tested | 143 |
+| Functional and tested | 149 |
 | Functional but not tested | 14 |
-| Partially functional | 53 |
+| Partially functional | 51 |
 | UI only | 0 |
 | Broken | 0 |
-| Not implemented | 81 |
-| Blocked by external dependency | 47 |
+| Not implemented | 76 |
+| Blocked by external dependency | 48 |
 | Requires optimization | 10 |
 | Requires architectural improvement | 4 |
 
@@ -95,8 +95,8 @@ audit (docs/FUNCTIONAL_AUDIT.md, Mission 03) is the place where a row can move t
 6. **Integrations are built but nothing is connected** (INT-04–10, INT-17–18, CHAT-28). No OAuth app is
    registered; only workflows and memory import use connections; no tool registry, so the chat cannot use apps
    (while the Plugins dialog says "chat").
-7. **Cendr Meeting does not exist** (MEET-01–12). Only minutes from typed notes/transcripts (and the app's label
-   promises audio, which is refused: APP-12).
+7. **Cendr Meeting step A built 2026-11-29** (MEET-01, 03, 04, 07, 08, 10; docs/MEETINGS.md). Real transcription needs
+   OpenAI credit (MEET-05), video imports the worker hosted; step B (speakers, templates, memory, consent, retention) left.
 8. **Security hardening before real customers** (SEC-07–10, SEC-12, SEC-26, HIDE-11). No per-user rate limits,
    CSP with `'unsafe-inline'`, unprotected deploy workflow, no secret scanning, file parsing not isolated,
    repository reported public.
@@ -346,7 +346,7 @@ Missions 14–17: **docs/CHAT_PARITY.md** (2026-11-29). The statuses below stay 
 | APP-09 | Drafts only; "not legal advice" notices; nothing sent or paid | §4.7 | Functional and tested | `agents/ui/agent-notice.tsx`; u:step7; e:agents | Instructions to a model, not a guarantee | — | — | — |
 | APP-10 | Agent exports (CSV/XLSX/DOCX/PDF, formulas neutralised) | §4.7 | Functional and tested | `exports/server/render.ts`; u:step7; e:agents | PDF drops non-Western characters | — | Embed a Unicode font in PDFs | 18 |
 | APP-11 | "@Albert", the meetings specialist | §11 (2026-11-07) | Functional and tested | `agents/named-assistants.ts`; e:chat-ux "@Albert…" | — | — | Entry point of Cendr Meeting | 25 |
-| APP-12 | Meeting Minutes from notes, transcript or audio | §4.7; OQ8 | Partially functional | text and files only | The label says "ou audio" (`messages/*.json`, `builtins.ts`) but audio is refused | Speech-to-text | Fix the label now; audio through Cendr Meeting (MEET-05) | 25 |
+| APP-12 | Meeting Minutes from notes, transcript or audio | §4.7; OQ8 | Partially functional | text and files in the app; **audio through Cendr Meeting** (its report runs the app's instructions) | The app's own form still refuses audio (the label says "ou audio") | Speech-to-text | Point the app's audio to Réunions | 25 |
 | APP-13 | Apps audit decisions (merge Template Drafter into "/document", one Finance entry, Core first) | docs/APPS.md "To decide" | Not implemented | recommendations only | — | Founder decision | — | TBD |
 | APP-14 | Agents 2.0: instructions, goals, routing, tools, permissions, memory, budget, history, triggers | MP Agents 2.0 | Not implemented | form-based prompt apps (`tools: ["attachments"]`) | No tools beyond attachments, no triggers, budget or run history | Tool registry (INT-18) | Extend the `agents` row; run on the workflow engine | 23 |
 | APP-15 | Autonomy levels (Observe, Recommend, Draft, Execute with approval, Execute automatically) | MP Agents 2.0 | Not implemented | workflows have the Play warning and test mode | — | — | Autonomy setting enforced by the engine; approval step (WF-13) | 23 |
@@ -414,18 +414,18 @@ Missions 14–17: **docs/CHAT_PARITY.md** (2026-11-29). The statuses below stay 
 
 | ID | Requirement | Source | Status | Evidence | Gaps / problems | Dependencies | Proposed solution | Mission |
 |---|---|---|---|---|---|---|---|---|
-| MEET-01 | "Cendr Meeting" top-level section | MP Cendr Meeting | Not implemented | — | — | — | Meeting = a row + a linked conversation (reuse conversations, Hide, rights) | 24 |
+| MEET-01 | "Cendr Meeting" top-level section | MP Cendr Meeting | Functional and tested | "Réunions" in the member menu; list, record, import, meeting page (`src/app/(member)/meetings/`, `modules/meetings/`); e:meetings, i:meetings | — | — | Done 2026-11-29 (step A, docs/MEETINGS.md) | 24 |
 | MEET-02 | Online meeting integrations (Meet, Teams, Zoom) | MP Cendr Meeting | Not implemented | — | — | OAuth apps; maybe a meeting-bot service | Official post-call transcript APIs first | 24 |
-| MEET-03 | In-person recording (start, pause, resume, end) with visible indicator and consent | MP Cendr Meeting | Not implemented | dictation recorder (`dictation/segments.ts`, 5 minutes max) | — | — | Long recording uploaded in parts to private storage | 24 |
-| MEET-04 | Import audio, video, transcripts | MP Cendr Meeting | Partially functional | transcripts as text or files (Meeting Minutes) | No audio or video | Speech-to-text | — | 24 |
-| MEET-05 | Transcription of long recordings | MP Cendr Meeting; OQ8 | Not implemented | — | — | OpenAI credit or another STT (EU check) | Chunked worker job per recording | 25 |
+| MEET-03 | In-person recording (start, pause, resume, end) with visible indicator and consent | MP Cendr Meeting | Functional and tested | parts of ~1 min cut at pauses (dictation's cutter), kept in IndexedDB, sent through `upload-queue.ts` (idempotent `…/parts` route); indicator with words and time (`role=status`); resumable after a closed tab; e:meetings (network cut, closed tab), i:meetings (60 parts through a lossy network), u:meetings | Consent: a reminder line only, no record (step B, founder's text) | — | Consent record and retention in step B | 24 |
+| MEET-04 | Import audio, video, transcripts | MP Cendr Meeting | Functional and tested | transcripts (.txt, .md, .vtt, .srt, .docx) read on our server; short audio transcribed as one part; video and long audio: FFmpeg in the render worker (`media.ts`, `worker/src/index.ts`); e:meetings (subtitles; video through the real worker), u:meetings (FFmpeg), i:meetings | Video and long audio wait in production until the worker is hosted (DEP #9) | Render worker hosting | — | 24 |
+| MEET-05 | Transcription of long recordings | MP Cendr Meeting; OQ8 | Blocked by external dependency | parts transcribed in the background as they arrive (database leases, `after()`, the clock, a page following it) through `callMedia`; test mode simulated and marked; i:meetings (60-minute recording), e:meetings | Not verified with the real model: the OpenAI key has no credit (DEP #1); without a key the meeting says so | OpenAI credit | — | 24 |
 | MEET-06 | Diarization with manual speaker correction | MP Cendr Meeting | Not implemented | — | — | Diarization model or service | — | 25 |
-| MEET-07 | Summary, decisions, action items, deadlines, open questions | MP Cendr Meeting; §4.7 | Partially functional | Meeting Minutes / @Albert from text; e:chat-ux @Albert | Decisions and tasks are text, not data | — | Write them to Consciousness (CON-17) | 25 |
-| MEET-08 | Meeting workspace with a chat linking to transcript passages | MP Cendr Meeting | Not implemented | Source Proof passage links can be reused | — | — | Transcript stored as a memory document; answers cite [S1] passages | 25 |
+| MEET-07 | Summary, decisions, action items, deadlines, open questions | MP Cendr Meeting; §4.7 | Functional and tested | report from the Meeting Minutes app's instructions (+ company adaptations), transcript masked by Hide, stored as data (decisions, actions with owner and due date, questions); i:meetings (Hide: IBAN and client name never sent, restored), e:meetings | Real-model quality untested (no credit); tasks and memory from decisions: step B / Mission 26 | Speech-to-text | Write them to Consciousness (CON-17) in step B | 24 |
+| MEET-08 | Meeting workspace with a chat linking to transcript passages | MP Cendr Meeting | Functional and tested | "Poser une question" opens a conversation linked to the meeting; its transcript and report are passages of the answer (full-text search, Hide like memory), Source Proof opens `#segment-<id>`; group rule (every participant must read the meeting); i:meetings, e:meetings | — | — | — | 24 |
 | MEET-09 | Templates per meeting type | MP Cendr Meeting | Not implemented | — | — | — | — | 25 |
-| MEET-10 | Link a meeting to a client or project | MP Cendr Meeting | Partially functional | app conversations link to a client | No project link | — | — | 25 |
+| MEET-10 | Link a meeting to a client or project | MP Cendr Meeting | Functional and tested | `link_meeting` (clients and projects the creator may open); rights follow it (a restricted client gates everyone); i:meetings, e:meetings | — | — | — | 24 |
 | MEET-11 | Follow-up e-mail and CRM update | MP Cendr Meeting; SCN-O | Not implemented | workflow "e-mail draft" exists | No CRM | OAuth apps, CRM | Meeting → workflow template | 25 |
-| MEET-12 | Recording consent, retention, deletion, access control | MP Cendr Meeting | Not implemented | — | — | Retention decision | RLS like conversations; purge job | 24 |
+| MEET-12 | Recording consent, retention, deletion, access control | MP Cendr Meeting | Partially functional | access in SQL (private unless shared or linked; our team none) and deletion (rows, files, quotes; orphan files swept) tested (i:meetings, e:meetings) | No retention period, no consent record, no encryption beyond the storage's | Founder decisions (DEP #12) | Step B | 24–25 |
 | MEET-13 | Meeting Prep brief from client memory, history and questions | §4.7 | Functional and tested | builtin `meeting_prep`; e:agents (library), chat-ux (@Albert) | — | — | — | — |
 
 ## 12. Home and Daily Intelligence (HOME)
@@ -625,7 +625,7 @@ Missions 14–17: **docs/CHAT_PARITY.md** (2026-11-29). The statuses below stay 
 | SCN-C | QCM generated from a PDF | MP Scenario C | Not implemented | — | Needs CHAT-19 | — | — | 16 |
 | SCN-D | Document editing with undo and export | MP Scenario D | Partially functional | artifact versions and exports (e:chat-ux) | No undo/redo or diff (CHAT-18) | — | — | 18 |
 | SCN-E | A beginner builds a workflow from one sentence | MP Scenario E | Partially functional | copilot in the editor (e:workflows) | No guided mode (WF-10) | — | — | 21 |
-| SCN-F | Meeting import, then reuse | MP Scenario F | Partially functional | minutes from a transcript, saved to memory, reused | No audio, no meeting object (MEET-*) | Speech-to-text | — | 25 |
+| SCN-F | Meeting import, then reuse | MP Scenario F | Partially functional | step A with the simulated provider: record or import → transcript → report → link → questions in the chat with Source Proof → delete (e:meetings, i:meetings) | Saving to memory from a meeting: step B; real transcription needs credit | Speech-to-text | — | 25 |
 | SCN-G | Daily dashboard from connected mail, calendar, PM tool | MP Scenario G | Not implemented | — | HOME-02, INT-04/06 | OAuth apps | — | 26 |
 | SCN-H | An agent drafts an e-mail, a person approves, it is sent | MP Scenario H | Partially functional | Email Responder drafts (never sent); workflows send after Play | No approval step (WF-13, APP-15) | OAuth apps | — | 23 |
 | SCN-I | Failure recovery | MP Scenario I | Partially functional | answers survive reloads; interrupted workflow actions never repeated; learning retried; provider errors explained | No cross-feature failure scenario | — | Chaos-style e2e (provider down, network cut, worker restart) | 29 |
