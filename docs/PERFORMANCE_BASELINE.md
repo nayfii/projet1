@@ -864,3 +864,53 @@ A first version of the split added 1.8 KB: the bundler (Turbopack) groups a rout
 it meets them, and importing the parts in another order split one chat chunk in two (+0.8 KB gzip, the memory page's
 code then shared with `/memory/[spaceId]`). Importing the timeline, then the header, then the composer keeps the 29
 chunks as they were; the rest is the parts' props and boundaries (+1.0 KB gzip, +2.5 KB raw).
+
+### 7.13 The home page's daily view (Mission 26, 2026-11-29)
+
+*What changed*: the member home went from a greeting, the setup steps and four static tiles (about 8 database reads)
+to a daily view: "Aujourd'hui", "À regarder", "Reprendre", "Agenda et e-mails" and shortcuts (for an Owner on a busy
+day about 25 reads; fewer for a Member: no administration "À faire", no plugin requests). Each card streams in its
+own Suspense boundary; "Agenda et e-mails" is asked after the page is shown (a server action), so a slow mailbox
+never holds the document.
+
+*Method*: `e2e/home-perf.spec.ts` (`HOME_PERF=1`), a fresh Owner with the same seeded busy day each run
+(`e2e/home-seed.ts`: 6 clients, 3 meetings with 6 actions, 4 memory tasks and deadlines, a workflow waiting for
+approval and one failed, an expired connection, a confirmation card, 2 failed documents, 10 conversations). Server:
+GET / with the Owner's cookies, 15 runs after 3 warm-ups (first byte, last byte = every streamed section done).
+Browser: 7 cold loads (cache off), desktop 1440×900. Production builds on :3900 (`AI_FAKE_PROVIDER=true`), the
+baseline build (`1b2a386`) and Mission 26's final build measured alternately (A2 → B2 → A3); 1-minute load average
+beside each (the machine is shared with other agents' builds and tests).
+
+| Home, busy day, Owner (median; p90 for LCP) | Before (B2, load 2.7–2.9) | After (A2, load 5.1–5.4) | After (A3, load 1.6) | Budget |
+|---|---:|---:|---:|---|
+| Server: first byte | 54 ms | 79 ms | 73 ms | — |
+| Server: last byte (every section) | 61 ms | 108 ms | 114 ms | — |
+| Cold: TTFB | 57 ms | 83 ms | 79 ms | — |
+| Cold: document complete | 66 ms | 115 ms | 129 ms | — |
+| Cold: FCP | 148 ms | 220 ms | 212 ms | ≤ 300 ms ✓ |
+| Cold: LCP (p90) | 148 (184) ms | 220 (484) ms | 260 (500) ms | ≤ 1.0 s ✓ |
+| Cold: CLS | 0 | 0 | 0 | ≤ 0.02 ✓ |
+| JS transferred (cold, incl. prefetch) | 393.6 KB | 398.6 KB | 398.6 KB | ≤ 425 KB ✓ |
+| First-load JS of `/` (build, gzip) | 287.8 KB | 292.5 KB | 292.5 KB | +4.7 KB, under the 5 KB noise floor |
+| HTML transferred | 63 KB | 76 KB | 77 KB | ≤ 105 KB ✓ |
+| LCP element | a tile's description | the briefing line | the briefing line | — |
+
+Other routes' first-load JS unchanged (`/meetings`, `/workflows`, `/apps`, `/clients`, `/memory`); `/chat` +0.9 KB
+comes from the preview branch's chat split merged in, not from this mission.
+
+*Reading it*: every budget holds, but FCP and LCP medians are **+43–76 % over the old page** (over the 20 % rule of
+§5): on this machine the first paint follows the whole streamed document (FCP ≈ document complete + 80–100 ms, before
+and after), so it moves with the last section. Per-source timings (temporary instrumentation, removed): each read
+takes 13–18 ms alone but 40–70 ms when some twenty start together — they queue on the local database's connections.
+Three changes measured here cut that: (1) the page awaits the member layout's own reads (same requests, React cache)
+before its sections start, so the frame is not queued behind them; (2) "Aujourd'hui" and "À regarder" (the briefing
+line, the page's largest text) read first, "Reprendre" and favourites after (`afterEssentials`); and (3) "Agenda et
+e-mails" leaves the document entirely (an external mailbox can take a second). First measures without them, under a
+similar load: last byte 116–156 ms, FCP 232–264 ms, LCP 284–356 ms. **Not done** (decided against for now): one SQL
+function per section would turn ~12 reads into one or two but would copy each module's query in SQL (CLAUDE.md §15.2,
+no duplicates); the place to win next is the database's per-request cost (`private.check_request` and RLS per read,
+§4 R6), not the home.
+
+*Animations*: the two columns rise once (`.motion-stagger-rise`, no fade); streamed content replaces its skeleton
+(which appears only after 150 ms) without a fade, because the largest text is streamed (MOTION principle 6); a tick,
+an added to-do or a refresh keeps the same elements (no entrance replayed). CLS 0 in every run.
