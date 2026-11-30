@@ -3,6 +3,45 @@
 Newest first. One entry per significant piece of work: what, why, files, tests, performance, problems, next.
 Details stay in the domain docs and docs/STATUS.md; this is the chronological trail.
 
+## 2026-11-30 — Mission 27c: the complete motion pass, with the motion skills
+- **Why**: the founder asked for a full motion pass guided by the skills installed in `.claude/skills/` (CLAUDE.md §14).
+- **Method**: `improve-animations` and `review-animations` for the audit (stack, tokens, frequency map, eight
+  categories), `find-animation-opportunities` with its gate (frequency → purpose → speed → function), `choreograph` for
+  the panel and its content, `animation-performance` for the checks. The plan first: docs/MOTION_AUDIT.md (22 findings by
+  priority, 6 kept exceptions, 10 candidates gated).
+- **What**: entrances replayed on frequent actions removed (the workflow editor's tab content, Studio's format toolbar on
+  every selection, Knowledge's results as one types); the nudge's `box-shadow` animation replaced by a ring layer whose
+  opacity pulses; the checkbox's tick no longer scales from 0.75; dialog and sheet veils on their surface's timing (the
+  sheet's veil blur only in Atmosphère); the sidebar's "writing" dot breathes (`.motion-pulse`) instead of pinging; loops
+  on new CSS-only tokens (`--dur-loop`, `--dur-loop-slow`, `--ease-loop`); `--press-scale-soft`; `--ease-standard` and
+  `--dur-layout` documented, the unused `--ease-out-soft` removed; every hand-written duration, curve and scale in
+  components (chat header, Hide, the workflow editor and its panels, the sidebar fold's timers, the shell's hover pill
+  and lens) moved to tokens; a memory chip's panel and the client summary no longer come in twice. Opportunities: the
+  chat's right panel slides in from its edge once per opening (`animate-panel-in`; no width animated); onboarding's
+  step checks pop. Gliding tabs in the workflow editor were built, measured (+47 KB first load on that route: motion's
+  layout code) and reverted. The Motion page (`/platform/motion`) shows the new tokens and the pulse (FR/EN).
+- **Files**: `src/app/{appearance,globals}.css`, `src/components/ui/{checkbox,dialog,sheet}.tsx`,
+  `src/components/shell/{app-shell.tsx,use-sidebar-fold.ts}`, `src/components/appearance/appearance-settings.tsx`,
+  `src/modules/artifacts/ui/artifact-workspace.tsx`, `src/modules/conversations/ui/{chat-header,chat-sidebar,chat-timeline}.tsx`,
+  `src/modules/hide/ui/hide-composer.tsx`, `src/modules/workflows/ui/{editor,panels,schedule-card,settings-panel,step-node}.tsx`,
+  `editor.css`, `src/modules/studio/ui/{block-editor,knowledge,tasks}.tsx`, `src/modules/memory/ui/{memory-line,client-brief}.tsx`,
+  `src/modules/clients/ui/client-summary.tsx`, `src/modules/organizations/ui/onboarding-wizard.tsx`,
+  `src/modules/platform/ui/motion-preview.tsx`, `messages/{fr,en}.json`; new `e2e/motion.spec.ts`.
+- **Tests**: typecheck, lint, unit (1,130) and build clean. e2e against the production build on :3700: the 26 suites
+  asked and touched (motion, chat, chat-ux, answer-blocks, study-blocks, interactive-blocks, artifact-edit, home,
+  meetings, workflows, agents, plugins-chat, consciousness, long-pages, csp, studio, research, step12, foundation, memory,
+  hide, dictation, workflows-chat, avatars, consoles, collab) — every test passed except the six that sign in as our
+  shared team account (chat 288, consoles 85/127/148/165, foundation 128): its two-step factor is kept for the other
+  agent (`E2E_KEEP_TEAM_FACTOR=1`) and its secret was not available to this worktree, so they stop at the code; collab and
+  foundation's invitations ran with e-mail links mapped to :3700 in Chromium; one meetings test is skipped by design (it
+  waits for the render worker). Checked: Clair, Sombre, phone width,
+  keyboard, reduced motion (`e2e/motion.spec.ts` and a probe), captures before/after.
+- **Performance** (PERFORMANCE_BASELINE §7.19): `/chat` first load +65 B, shared chunk 0, stylesheets −56 B; chat and
+  home LCP and CLS unchanged (three alternated home pairs); streaming and animation frames within budget; the right
+  panel's opening adds no frame (desktop and CPU 4×).
+- **Left**: gliding workflow tabs (cost); the team-account e2e (secret); feel on a real phone; Atmosphère's glass not
+  re-measured.
+
 ## 2026-11-30 — Mission 28 pass 2: blocks hydrated once, conversation pages of 100 messages, console lists by page
 - **Why**: MASTER_PLAN §28 pass 2; HANDOFF known issue (answer blocks mounted twice, a form typed into lost its text);
   PERFORMANCE_BASELINE §7.5 (a conversation page sent up to 1,000 messages), §7.13 (the home's round trips), hotspots
