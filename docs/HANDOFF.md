@@ -39,13 +39,13 @@ Do not reread the whole repository: docs/ARCHITECTURE.md maps it.
   - `pnpm-workspace.yaml` overrides `image-size` to 2.0.4 (pptxgenjs declares 1.x, never imports it).
 - Known issues:
   - Answer blocks (quiz, form…) are drawn from the server page, then mounted again about half a second later when a conversation opens; a form typed into in that half-second loses its text. Pre-existing; to fix in Mission 28 pass 2.
-  - `e2e/global-setup.ts` deletes the two-step factor of our shared team account `platform@demo.local`, so two agents running e2e at once can break each other's console specs. Agents use a copy of the setup without that reset. Fix in Mission 29 (one team account per run).
+  - `e2e/global-setup.ts` deletes the two-step factor of our shared team account `platform@demo.local`, so two agents running e2e at once can break each other's console specs. Since 2026-11-30, `E2E_KEEP_TEAM_FACTOR=1` keeps that factor and its stored secret: use it for any run beside another one. One team account per run remains for Mission 29.
   - Specs that follow e-mail links go to localhost:3000; on another port, map it in Chromium.
 - Agent work runs in git worktrees under `.claude/worktrees/` (ignored by git). Reset each new worktree to the branch head first (they are created at an old commit). Merge with `--no-ff` after its checks; run the checks on the merged tree.
 
 ## Next exact action
 1. Merge each agent branch when it reports. Run typecheck, lint, unit, integration, build and full e2e. Push, then watch CI.
-2. In progress (agents, in worktrees): Mission 23 Agents 2.0 (port 3700); Mission 28 pass 2 (port 3800). 17.5 (code execution) waits for the founder's choice.
+2. In progress (agent, in a worktree): Mission 28 pass 2 (port 3800). Mission 23 (agent engine: autonomy levels, budgets, the run's report) merged 2026-11-30. 17.5 (code execution) waits for the founder's choice.
 3. Remaining, in plan order:
    - 19 is blocked by the OAuth apps;
    - Meeting C (blocked);

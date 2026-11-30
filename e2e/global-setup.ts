@@ -7,7 +7,10 @@ import pg from "pg";
  * (in production it is by our team's invitation only, CLAUDE.md §11).
  */
 export default async function setup() {
-  rmSync("test-results/.two-step-secrets.json", { force: true });
+  // E2E_KEEP_TEAM_FACTOR=1: keep our team account's two-step factor and its stored secret, so a run
+  // started beside another one (another port, the same local database) does not break that run's sign-ins.
+  const keepTeamFactor = process.env.E2E_KEEP_TEAM_FACTOR === "1";
+  if (!keepTeamFactor) rmSync("test-results/.two-step-secrets.json", { force: true });
   const status = JSON.parse(execSync("supabase status -o json", { stdio: ["ignore", "pipe", "ignore"] }).toString()) as { DB_URL: string };
   const db = new pg.Client({ connectionString: status.DB_URL });
   await db.connect();
@@ -16,7 +19,7 @@ export default async function setup() {
     // in production until it is hosted).
     await db.query("update public.platform_settings set open_signup = true, video_apps_enabled = true where id");
     // Our team's test account sets up two-step sign-in afresh in each run (e2e/helpers.ts, passTwoStep).
-    await db.query("delete from auth.mfa_factors where user_id in (select id from auth.users where email = 'platform@demo.local')");
+    if (!keepTeamFactor) await db.query("delete from auth.mfa_factors where user_id in (select id from auth.users where email = 'platform@demo.local')");
   } finally {
     await db.end();
   }

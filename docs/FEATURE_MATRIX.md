@@ -58,17 +58,17 @@ mission. The numbers below are inferred from the master prompt's order and from 
 
 ## Summary
 
-### Counts per status (all 352 rows below, scenarios and pending decisions included)
+### Counts per status (all 352 rows below, scenarios and pending decisions included; recounted 2026-11-30)
 
 | Status | Rows |
 |---|---|
-| Functional and tested | 149 |
+| Functional and tested | 180 |
 | Functional but not tested | 14 |
-| Partially functional | 52 |
+| Partially functional | 45 |
 | UI only | 0 |
 | Broken | 0 |
-| Not implemented | 74 |
-| Blocked by external dependency | 49 |
+| Not implemented | 49 |
+| Blocked by external dependency | 50 |
 | Requires optimization | 10 |
 | Requires architectural improvement | 4 |
 
