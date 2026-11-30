@@ -3,14 +3,15 @@ import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import { fenceClosed } from "@/modules/conversations/blocks/fences";
 import { mathAsCode } from "@/modules/conversations/blocks/math";
-import { exportForm, readBlock, TABLE_LANGUAGES } from "@/modules/conversations/blocks/registry";
+import { exportForm, readBlock, TABLE_LANGUAGES, type ExportOptions } from "@/modules/conversations/blocks/registry";
 
 /**
  * An AI answer (Markdown) as simple blocks, the common ground of the Word, PDF, CSV and Excel exports.
  * Citation marks ([S1]) are dropped. Fenced blocks of a registered language take their export form from the
  * answer blocks' registry (`conversations/blocks/registry.ts`): a chart becomes the table of its data, an
  * artifact block (````artifact-sheet …) its content as the artifact's own export reads it, a diagram its source, a
- * formula its LaTeX; the others stay code.
+ * formula its LaTeX, a form a printable form, a timeline its list, a comparison its table, a calculator its inputs and
+ * formulas (with their results when our server builds the file: `server/blocks.ts`); the others stay code.
  */
 
 export type Inline = { text: string; bold?: boolean; italic?: boolean; code?: boolean };
@@ -56,26 +57,30 @@ function inlines(node: Node, style: Omit<Inline, "text"> = {}): Inline[] {
 export const plain = (parts: Inline[]) => parts.map((p) => p.text).join("").trim();
 
 /** A fenced block: its form from the answer blocks' registry, or its code. */
-function codeBlocks(node: Node, source: string): Block[] {
+function codeBlocks(node: Node, source: string, options: ExportOptions): Block[] {
   const start = node.position?.start.offset;
   const end = node.position?.end.offset;
   const closed = start !== undefined && end !== undefined ? fenceClosed(source, start, end) : undefined;
   const block = readBlock(node.lang, node.value ?? "", { closed, info: node.meta ?? "" });
-  const form = block ? exportForm(block) : { as: "code" as const, text: node.value ?? "" };
+  const form = block ? exportForm(block, options) : { as: "code" as const, text: node.value ?? "" };
   switch (form.as) {
     case "code":
       return [{ type: "code", text: form.text }];
     case "table":
-      return [...(form.title ? [{ type: "paragraph" as const, inlines: [{ text: form.title, bold: true }] }] : []), { type: "table", header: form.header, rows: form.rows }];
+      return [
+        ...(form.title ? [{ type: "paragraph" as const, inlines: [{ text: form.title, bold: true }] }] : []),
+        { type: "table", header: form.header, rows: form.rows },
+        ...(form.note ? [{ type: "paragraph" as const, inlines: [{ text: form.note }] }] : []),
+      ];
     case "markdown": {
-      const content = markdownToBlocks(form.body);
+      const content = markdownToBlocks(form.body, options);
       const titled = !form.title || content[0]?.type === "heading";
       return titled ? content : [{ type: "heading", level: 2, inlines: [{ text: form.title }] }, ...content];
     }
   }
 }
 
-function toBlocks(node: Node, source: string): Block[] {
+function toBlocks(node: Node, source: string, options: ExportOptions): Block[] {
   switch (node.type) {
     case "heading":
       return [{ type: "heading", level: node.depth ?? 1, inlines: inlines(node) }];
@@ -95,22 +100,22 @@ function toBlocks(node: Node, source: string): Block[] {
       return head ? [{ type: "table", header: head, rows }] : [];
     }
     case "code":
-      return codeBlocks(node, source);
+      return codeBlocks(node, source, options);
     case "blockquote":
       return [{ type: "quote", inlines: (node.children ?? []).flatMap((c) => inlines(c)) }];
     case "thematicBreak":
       return [{ type: "rule" }];
     default:
-      return (node.children ?? []).flatMap((c) => toBlocks(c, source));
+      return (node.children ?? []).flatMap((c) => toBlocks(c, source, options));
   }
 }
 
-export function markdownToBlocks(answer: string): Block[] {
+export function markdownToBlocks(answer: string, options: ExportOptions = {}): Block[] {
   // A formula ($$…$$, \(…\), \[…\]) goes into the file as its LaTeX, in code: Word and PDF draw no formula, and its
   // text would otherwise lose its backslashes and underscores to Markdown.
   const markdown = mathAsCode(answer);
   const tree = unified().use(remarkParse).use(remarkGfm).parse(markdown) as Node;
-  return (tree.children ?? []).flatMap((c) => toBlocks(c, markdown)).filter((b) => !(b.type === "paragraph" && !plain(b.inlines)));
+  return (tree.children ?? []).flatMap((c) => toBlocks(c, markdown, options)).filter((b) => !(b.type === "paragraph" && !plain(b.inlines)));
 }
 
 export const tablesOf = (blocks: Block[]) => blocks.filter((b): b is Extract<Block, { type: "table" }> => b.type === "table");

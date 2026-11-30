@@ -16,6 +16,7 @@ import type { ProviderError } from "@/modules/providers/types";
 import { getMyQuota } from "@/modules/usage/server/quota";
 import { logBlockedRequest, recordUsage } from "@/modules/usage/server/record";
 import { postedResult, RESULT_KEY, RESULT_LIMITS, RESULT_OF, RESULT_STATE } from "../blocks/result";
+import { FORM_RESULT } from "../blocks/form";
 import { buildChatContext, contextBudget, IMAGE_LOOKBACK_MESSAGES, type HistoryAttachment, type HistoryMessage } from "../context";
 import { HISTORY_MAX_CHARS, modelChars, readNewestFirst, type HistoryWindow, type PageQuery } from "../history-window";
 import { buildSystemPrompt, buildTurnContext } from "../system-prompt";
@@ -83,7 +84,9 @@ export const chatRequestSchema = z
     silent: z.boolean().optional(),
     // A block's result (a quiz's answers and score, a computation — CHAT_PARITY CP-02), posted without an AI
     // answer: written by our server as a ```result block after the person's line (`message.content`), then masked
-    // and kept like any message; whichever model answers next reads it as one compact text (`context.ts`).
+    // and kept like any message; whichever model answers next reads it as one compact text (`context.ts`). A filled
+    // form (`of: "form"`, 15.3) is the one result the AI answers, like a typed message (in a group: when mentioned).
+    // Its fields were checked in the page; here, the result's own bounds (anything a person types, they could write).
     result: z
       .object({
         of: z.string().regex(RESULT_OF),
@@ -119,7 +122,7 @@ export const chatRequestSchema = z
   })
   .refine((v) => [v.message, v.regenerate, v.confront].filter(Boolean).length === 1)
   .refine((v) => !v.silent || Boolean(v.message))
-  .refine((v) => !v.result || (v.silent === true && Boolean(v.message)))
+  .refine((v) => !v.result || (Boolean(v.message) && (v.silent === true || v.result.of === FORM_RESULT)))
   .refine((v) => !v.artifact || (Boolean(v.message) && !v.silent));
 
 export type ChatRequestInput = z.infer<typeof chatRequestSchema>;
@@ -450,7 +453,8 @@ async function turnIntent(input: ChatRequestInput, scope: TurnScope): Promise<Tu
   // Images: a request for an image (or the "Image" button) goes to ChatGPT's image model. A change
   // ("ajoute un chapeau") applies to the photo attached, else to the conversation's last image.
   let imageTurn: TurnIntent["imageTurn"] = null;
-  if (input.message && aiRequested && !agent) {
+  // A filled form (CHAT_PARITY 15.3) is never a request for an image, whatever its fields say.
+  if (input.message && aiRequested && !agent && !input.result) {
     const attached = pending.filter((a) => a.kind === "image");
     const lastImage = attached.length
       ? null

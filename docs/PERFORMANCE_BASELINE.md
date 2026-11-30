@@ -953,4 +953,38 @@ Owner).
 *Where it stands*: every budget of §5 holds (FCP ≤ 300 ms, LCP ≤ 1.0 s, CLS 0, JS ≤ 425 KB, HTML ≤ 105 KB); the
 20 % rule on FCP and LCP medians does not, cold or warm. Getting there would need far fewer round trips: one SQL
 function per section (security invoker, so RLS still decides) would turn ~20 reads into ~3, but copies each module's
-query in SQL (CLAUDE.md §15.2). **Not done; the decision is open** (Mission 26's report).
+query in SQL (CLAUDE.md §15.2). **Decision (2026-11-30, at the merge)**: accepted as an explained exception to the
+20 % rule. That rule guards an existing feature against getting slower; here the old page drew a greeting and four tiles
+and the new one draws five sections of new content, while every absolute budget of §5 holds (first paint ≤ 300 ms, LCP
+≤ 1.0 s, CLS 0, JS and HTML). Follow-up in Mission 28 pass 2: fewer round trips for the home, through one query per
+section that the modules then use themselves (a single source, nothing copied), measured against this section's table.
+
+### 7.14 Forms, calculators, timelines and comparisons in answers (CHAT_PARITY 15.3, 2026-11-30)
+
+*Method*: production builds of the starting tree (`22bc33f`) and of the step, first-load chunks of
+`.next/diagnostics/route-bundle-stats.json` gzipped at level 6 (the same script for both; it reads 479.0 KB for the
+start where §7.12 reads 480.1 KB on another tree); tokens with `tests/integration/token-measure.test.ts`
+(`MEASURE_TOKENS=1 MEASURE_SCENARIOS=new`, simulated provider, 3.5 characters a token), once with the new rules and
+once with them taken out of `buildSystemPrompt` (local change, not committed); the calculator's frame in
+`e2e/interactive-blocks.spec.ts` (one key typed through the browser's own editing, the result read in the next
+`requestAnimationFrame`).
+
+| Code (build) | Before | After |
+|---|---:|---:|
+| `/chat`, `/chat/[id]` first load, gzip | 490,530 B (479.0 KB) | 491,320 B (479.8 KB): +790 B |
+| Shared by all routes | 233,721 B | 233,721 B |
+| On demand: form · calculator (with its parser) · timeline · comparison | — | 2.8 · 3.5 · 1.4 · 1.8 KB gzip |
+
+A first version with the four blocks' full checks in the registry (first load) measured +1,976 B; their checks now
+run in the views and in our server's exports, the first load only seeing JSON with its lists (+1,121 B with the
+comparison still checked there, +790 B without). Each lazy view costs about 120 B raw of loader in the first load.
+
+| Tokens, new conversations (8 questions) | Before | After |
+|---|---:|---:|
+| Input per answer (median) | 2,917 | 3,124 (+207 on every answer: `INTERACTIVE_RULES`, 722 characters) |
+| Cached prefix, breakpoints (median) · share | 2,043 · 70.0 % | 2,250 · 71.9 % |
+
+| Calculator | Measure | Budget |
+|---|---:|---:|
+| One key typed → its results changed before the next frame (e2e, desktop, 3 runs) | yes; 5.2–14.2 ms to that frame | one frame |
+| 1,000 recomputations of 12 chained results (unit, Node) | < 1 ms each | — |

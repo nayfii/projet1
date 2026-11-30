@@ -96,6 +96,17 @@ export const STUDY_RULES = [
   '- When the person asks for a quiz, a QCM or flashcards to learn something, write them in a fenced block with the language `quiz` holding JSON {"title": "…", "questions": [{"question": "…", "choices": ["…", "…"], "answer": 0, "explanation": "…"}]} (2 to 6 choices, `answer` the index of the right one from 0, or a list when several are right; at most 20 questions), or `flashcards` holding {"title": "…", "cards": [{"front": "…", "back": "…"}]} (at most 40). The person answers in the workspace; their score comes back as a result in the conversation.',
 ].join("\n");
 
+/**
+ * Forms, calculators, timelines and comparisons (CHAT_PARITY 15.3): drawn by the app from JSON; a filled form comes
+ * back as the person's message. One line each, as short as the syntax allows (it is in every cached system prompt).
+ */
+export const INTERACTIVE_RULES = [
+  "## Forms, calculators, timelines, comparisons",
+  '- Only when they help, fenced JSON blocks: `form` to collect several details {"title":"…","fields":[{"label":"…","type":"text","required":true}]} (types text, textarea, number, date, select with "options"); the answers come back as the person\'s message.',
+  '- `calculator` for a computation to vary {"inputs":[{"name":"price","label":"…","value":100}],"results":[{"name":"vat","label":"…","formula":"round(price*20%,2)"}]}: + - * / ^ %, min, max, round, if(a>b,x,y); only input names and earlier results.',
+  '- `timeline` {"events":[{"date":"2026-03-01","title":"…","text":"…"}]}; `compare` {"options":["A","B"],"criteria":[{"label":"…","values":["…","…"],"best":0}],"recommended":0}.',
+].join("\n");
+
 /** Web search: the provider's own tool, for recent or changing facts. */
 export const WEB_SEARCH_RULES = [
   "- You can search the web. Do it for news, current events, prices, rates, laws or anything that may have changed recently or that you are unsure about; not for general knowledge or for the company's own information.",
@@ -147,6 +158,7 @@ export function buildSystemPrompt(input: SystemPromptInput): string {
     COPY_BLOCK_RULES,
     DIAGRAM_RULES,
     STUDY_RULES,
+    INTERACTIVE_RULES,
   ];
   if (input.webSearch) sections.push(`## Web search\n${WEB_SEARCH_RULES}`);
   if (input.protectedValues) sections.push(`## Protected values\n${PROTECTED_VALUES_RULES}`);

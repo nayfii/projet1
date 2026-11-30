@@ -1166,12 +1166,65 @@
         "verdictReview": "à revoir",
         "saveAgain": "Réessayer"
       },
+      "form": {
+        "label": "Formulaire",
+        "submit": "Envoyer le formulaire",
+        "sending": "Envoi…",
+        "sent": "Formulaire envoyé : vos réponses sont dans la conversation.",
+        "again": "Remplir à nouveau",
+        "notSent": "Le formulaire n'a pas pu être envoyé. Réessayez.",
+        "toFix": "{count, plural, one {Un champ à corriger} other {# champs à corriger}}",
+        "tooLong": "Les réponses sont trop longues ({max} caractères au plus).",
+        "choose": "Choisir…",
+        "line": "{label} : {value}",
+        "empty": "(vide)",
+        "posted": "Formulaire « {title} » rempli.",
+        "summary": "{filled, plural, =0 {Aucun champ rempli} one {# champ rempli} other {# champs remplis}} sur {total}",
+        "mention": "@IA",
+        "mentionLabel": "Demander la suite à l'IA ({mention})",
+        "outside": "Ce formulaire s'envoie depuis une conversation.",
+        "readOnly": "Vous pouvez lire ce formulaire ; seuls les participants qui écrivent peuvent l'envoyer.",
+        "problem": {
+          "required": "Ce champ est obligatoire.",
+          "number": "Saisissez un nombre (par exemple 1 200,50).",
+          "date": "Saisissez une date valide.",
+          "option": "Choisissez une des options.",
+          "long": "Ce texte est trop long."
+        }
+      },
+      "calculator": {
+        "label": "Calculateur",
+        "reset": "Valeurs de départ",
+        "notANumber": "Saisissez un nombre.",
+        "problem": {
+          "divide": "Division par zéro",
+          "invalid": "Calcul impossible (résultat non défini)",
+          "overflow": "Nombre trop grand",
+          "input": "Une entrée n'est pas un nombre",
+          "depends": "Dépend d'un résultat en erreur",
+          "unknown": "Formule invalide : « {name} » n'est ni une entrée ni un résultat précédent",
+          "arguments": "Formule invalide : mauvais nombre de valeurs pour {name}",
+          "syntax": "Formule invalide (caractère {at})",
+          "length": "Formule trop longue",
+          "depth": "Formule trop imbriquée"
+        }
+      },
+      "timeline": {
+        "label": "Frise chronologique"
+      },
+      "compare": {
+        "label": "Comparaison",
+        "criterion": "Critère",
+        "best": "meilleur",
+        "recommended": "Recommandé"
+      },
       "result": {
         "label": "Résultat",
         "details": "Détail",
         "kind": {
           "quiz": "Quiz",
           "flashcards": "Cartes de révision",
+          "form": "Formulaire",
           "other": "Résultat"
         }
       },

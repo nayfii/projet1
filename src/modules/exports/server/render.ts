@@ -53,6 +53,9 @@ const pdfText = (text: string) =>
     .replace(/…/g, "...")
     .replace(/[  ]/g, " ")
     .replace(/[→]/g, "->")
+    // The marks of answer blocks (a quiz's right choices, a comparison's best value and recommended option).
+    .replace(/[✓✔]/g, "[x]")
+    .replace(/★/g, "[*]")
     .replace(/[^\x09\x0a\x20-\x7e -ÿŒœ€]/g, "");
 
 /**

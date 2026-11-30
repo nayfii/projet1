@@ -3,7 +3,8 @@ import { memberOrNull } from "@/lib/auth/guards";
 import { createClient } from "@/lib/supabase/server";
 import { htmlArtifactDocument } from "@/modules/artifacts/html";
 import { artifactsIn, codeExtension, slidesOf } from "@/modules/artifacts/parse";
-import { markdownToBlocks, tablesOf } from "@/modules/exports/blocks";
+import { tablesOf } from "@/modules/exports/blocks";
+import { fileBlocks } from "@/modules/exports/server/blocks";
 import { toCsv, toDocx, toHtml, toPdf, toPptx, toXlsx } from "@/modules/exports/server/render";
 import { logEvent } from "@/lib/log";
 import { rateLimitedResponse, takeRateLimit } from "@/modules/usage/server/rate-limit";
@@ -63,13 +64,13 @@ export async function GET(request: Request, ctx: RouteContext<"/api/messages/[id
   const title = artifact.title || base;
   // Read as Markdown only for the files built from it (an app's page or a code file is sent as written).
   const asWritten = format === "md" || format === "code" || format === "pptx" || (format === "html" && artifact.kind === "html");
-  const blocks = asWritten ? [] : markdownToBlocks(artifact.body);
+  const blocks = asWritten ? [] : fileBlocks(artifact.body);
   let body: Buffer | string;
   let extension: string = format;
   try {
     if (format === "docx") body = await toDocx(artifact.title, blocks);
     else if (format === "pdf") body = await toPdf(artifact.title, blocks, { slides: artifact.kind === "slides" });
-    else if (format === "pptx") body = await toPptx(title, slidesOf(artifact.body).map((slide) => markdownToBlocks(slide)));
+    else if (format === "pptx") body = await toPptx(title, slidesOf(artifact.body).map((slide) => fileBlocks(slide)));
     else if (format === "md") body = `${artifact.body}\n`;
     else if (format === "code") {
       body = `${artifact.body}\n`;

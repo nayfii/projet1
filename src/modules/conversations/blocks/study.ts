@@ -1,4 +1,6 @@
-import { RESULT_KEY } from "./result";
+import { blockKey, fingerprint, isObject, parseJsonBlock, text } from "./json";
+
+export { fingerprint };
 
 /**
  * Quizzes and flashcards in answers (docs/CHAT_PARITY.md CP-11, CP-12, step 15.2): a ```quiz or ```flashcards block
@@ -37,48 +39,13 @@ export type Quiz = { key: string; title: string; questions: QuizQuestion[]; fing
 export type Flashcard = { front: string; back: string };
 export type Flashcards = { key: string; title: string; cards: Flashcard[]; fingerprint: string };
 
-/** A short, stable fingerprint of a block's text (FNV-1a, 32 bits): a result is shown again only on the block it answers. */
-export function fingerprint(text: string): string {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < text.length; i++) {
-    hash ^= text.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(16).padStart(8, "0");
-}
-
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
-const text = (value: unknown, max: number, required = true): string | null => {
-  if (value === undefined || value === null) return required ? null : "";
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  if ((required && !trimmed) || trimmed.length > max) return null;
-  return trimmed;
-};
-
-function parse(inner: string): Record<string, unknown> | null {
-  if (!inner.trim() || inner.length > STUDY_LIMITS.text || !/^\s*\{/.test(inner)) return null;
-  try {
-    const value: unknown = JSON.parse(inner);
-    return isObject(value) ? value : null;
-  } catch {
-    return null;
-  }
-}
-
-/** The block's key in the conversation: its own `id`, or one made from its text. */
-function keyOf(value: unknown, of: "quiz" | "flashcards", print: string): string | null {
-  if (value === undefined || value === null || value === "") return `${of}-${print}`;
-  return typeof value === "string" && RESULT_KEY.test(value) ? value : null;
-}
-
 /** A ```quiz block's inside, checked (null: it stays code). */
 export function readQuiz(inner: string): Quiz | null {
-  const value = parse(inner);
+  const value = parseJsonBlock(inner, STUDY_LIMITS.text);
   if (!value || !Array.isArray(value.questions) || !value.questions.length || value.questions.length > STUDY_LIMITS.questions) return null;
   const title = text(value.title, STUDY_LIMITS.title, false);
   const print = fingerprint(inner.trim());
-  const key = keyOf(value.id, "quiz", print);
+  const key = blockKey(value.id, "quiz", print);
   if (title === null || key === null) return null;
   const questions: QuizQuestion[] = [];
   for (const item of value.questions) {
@@ -99,11 +66,11 @@ export function readQuiz(inner: string): Quiz | null {
 
 /** A ```flashcards block's inside, checked (null: it stays code). */
 export function readFlashcards(inner: string): Flashcards | null {
-  const value = parse(inner);
+  const value = parseJsonBlock(inner, STUDY_LIMITS.text);
   if (!value || !Array.isArray(value.cards) || !value.cards.length || value.cards.length > STUDY_LIMITS.cards) return null;
   const title = text(value.title, STUDY_LIMITS.title, false);
   const print = fingerprint(inner.trim());
-  const key = keyOf(value.id, "flashcards", print);
+  const key = blockKey(value.id, "flashcards", print);
   if (title === null || key === null) return null;
   const cards: Flashcard[] = [];
   for (const item of value.cards) {

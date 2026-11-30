@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useTranslations } from "next-intl";
-import { GraduationCapIcon, LayersIcon, ListChecksIcon } from "lucide-react";
+import { ClipboardListIcon, GraduationCapIcon, LayersIcon, ListChecksIcon } from "lucide-react";
 import { fencesIn } from "../../blocks/fences";
 import { MAY_HOLD_RESULT, readResult, RESULT_LANGUAGE, type BlockResult } from "../../blocks/result";
 
@@ -10,20 +10,23 @@ import { MAY_HOLD_RESULT, readResult, RESULT_LANGUAGE, type BlockResult } from "
 export type ResultToPost = Pick<BlockResult, "of" | "summary"> & Partial<Pick<BlockResult, "key" | "title" | "details" | "state">>;
 
 /**
- * Interactive blocks and the conversation (docs/CHAT_PARITY.md CP-11, CP-12, step 15.2), provided by the chat:
- * the viewer's latest result for each block (shown again after a reload or a model switch) and the way to post one
- * (the chat's silent "post" turn: the viewer's own message, masked by Hide, no AI answer). Absent outside a
- * conversation: the blocks still work, without recording.
+ * Interactive blocks and the conversation (docs/CHAT_PARITY.md CP-11, CP-12, step 15.2; CP-13, step 15.3), provided by
+ * the chat: the viewer's latest result for each block (shown again after a reload or a model switch) and the way to
+ * post one (the chat's silent "post" turn: the viewer's own message, masked by Hide, no AI answer; a filled form
+ * with `answer`: the AI continues, in a group only when the message mentions it). Absent outside a conversation: the
+ * blocks still work, without recording.
  */
 export type BlockResultsApi = {
   /** The latest result the viewer posted for this block (by kind and key), or null. */
   latest: (of: string, key: string) => BlockResult | null;
-  /** Posts a result as the viewer's own message; false when it was not saved. */
-  post: (intro: string, result: ResultToPost) => Promise<boolean>;
+  /** Posts a result as the viewer's own message; false when it was not saved. `answer`: the AI answers it (a filled form). */
+  post: (intro: string, result: ResultToPost, options?: { answer?: boolean }) => Promise<boolean>;
   /** An answer is being written: posting waits. */
   busy: boolean;
   /** The viewer can only read this conversation. */
   readOnly: boolean;
+  /** A group conversation: the AI answers a posted form only when its message mentions it. */
+  group?: boolean;
 };
 export const BlockResultsContext = React.createContext<BlockResultsApi | null>(null);
 
@@ -71,12 +74,12 @@ export function latestResults(messages: readonly { role: string; content: string
   return latest;
 }
 
-const ICONS = { quiz: ListChecksIcon, flashcards: LayersIcon } as const;
+const ICONS = { quiz: ListChecksIcon, flashcards: LayersIcon, form: ClipboardListIcon } as const;
 
-/** A posted result in the conversation: what it answers, the score, the details folded. */
+/** A posted result in the conversation: what it answers, the score, the details folded (a filled form's open). */
 export function ResultCard({ result }: { result: BlockResult }) {
   const t = useTranslations("chat.blocks.result");
-  const kind = result.of === "quiz" || result.of === "flashcards" ? result.of : "other";
+  const kind = result.of === "quiz" || result.of === "flashcards" || result.of === "form" ? result.of : "other";
   const Icon = kind === "other" ? GraduationCapIcon : ICONS[kind];
   return (
     <div data-testid="result-card" className="w-full max-w-[80%] rounded-2xl border bg-card px-4 py-3 text-[14px] sm:w-auto sm:min-w-72">
@@ -86,7 +89,7 @@ export function ResultCard({ result }: { result: BlockResult }) {
       </p>
       <p className="mt-1 text-[15px] font-semibold tabular-nums">{result.summary}</p>
       {result.details ? (
-        <details className="mt-1.5">
+        <details className="mt-1.5" open={kind === "form"}>
           <summary className="cursor-pointer text-xs text-muted-foreground hover:text-foreground">{t("details")}</summary>
           <p className="mt-2 whitespace-pre-wrap break-words text-[13px] leading-relaxed">{result.details}</p>
         </details>

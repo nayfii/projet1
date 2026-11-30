@@ -30,7 +30,7 @@ interface is reused (CLAUDE.md §13).
 
 ## Summary
 
-48 capabilities compared: **23 Done** (2 of them blocked by keys or credit), **7 Partial**, **18 Missing** (after steps 14.1, 14.2, 16.1, 15.1, 15.2, 16.2, 16.3, 16.4 and 14.3, 2026-11-29; 11 / 13 / 24 when written).
+48 capabilities compared: **26 Done** (2 of them blocked by keys or credit), **6 Partial**, **16 Missing** (after steps 14.1, 14.2, 16.1, 15.1, 15.2, 16.2, 16.3, 16.4, 14.3 and 15.3, 2026-11-29/30; 11 / 13 / 24 when written).
 Already at parity: answers in Markdown with tables and code, documents in the right panel with versions and
 downloads, ready-to-send cards, image analysis, file text analysis, dictation, downloads in PDF / Word / Excel / CSV,
 creating a reusable tool from a conversation, custom assistants and project spaces; image creation and web search are
@@ -70,9 +70,9 @@ Sources are numbered `[O…]` OpenAI (ChatGPT), `[A…]` Anthropic (Claude), `[G
 |---|---|---|---|---|---|---|---|
 | CP-11 | Quiz / QCM with answers recorded and a score | Study mode quizzes [O9]; quizzes [G7], "quiz" from a Canvas document [G1] | **Done** (15.2, 2026-11-29; scenario C): registry entry `quiz` (`conversations/blocks/study.ts`: hand-written validator, ≤ 20 questions, 2–6 choices, one or several right answers, bounded texts), view `ui/blocks/quiz-view.tsx` (native radios and checkboxes, "Valider", verdicts and explanations, `aria-live` score), result posted through the chat's post turn with a `state` that shows the same answers again after a reload (`blocks/result.ts`, `ui/blocks/block-results.tsx`); u:study-blocks; i:chat scenario C; e:study-blocks, csp | ` ```quiz ` JSON checked by a hand-written validator; lazy component; the answers and the score are posted as a "post" turn (the existing `TurnKind` of `conversations/server/chat-service.ts`, as artifact edits are), with a compact result the next model reads (CP-02). No new table (RLS of `messages`) · no server cost | P0 | 15 | — |
 | CP-12 | Flashcards | Flashcards [O9b]; flashcards [G7b] | **Done** (15.2, 2026-11-29): registry entry `flashcards` (≤ 40 cards), view `ui/blocks/flashcards-view.tsx` (a card that turns over: `.motion-flip`, faces swapped at once with reduced motion; "Je savais" / "À revoir"; the summary announced and posted; the cards to review again); e:study-blocks | ` ```flashcards `, same registry; the card turns with the motion tokens (transform and opacity; reduced motion → crossfade); "known / to review" posted as a result | P1 | 15 | — |
-| CP-13 | Forms in the chat (collect information, then the AI continues) | "Small interactive tools" [A1]; dynamic view [G9] | **Missing** in the chat; app forms exist (`agents/definitions.ts`, the app run form) | ` ```form ` reusing the app form's field kinds; the filled form is posted as the person's message (Hide masks it like any message) | P1 | 15 | — |
-| CP-14 | Calculators and simulators | Compound-interest curve and clickable tables in answers [A2]; dynamic view [G9] | **Missing** (CHAT-21) | ` ```calculator `: inputs and formulas computed live by our own small arithmetic parser (no `eval`, bounded length and depth); richer simulators as HTML artifacts (CP-20). No library · no server cost | P2 | 15 | — |
-| CP-15 | Timelines and comparators | Infographics and web pages from a document [G1]; visuals in answers [A2] | **Partial**: Markdown tables only | ` ```timeline ` and ` ```compare ` native components (dates; criteria with the best value marked); Mermaid's timeline as an alternative | P2 | 15 | — |
+| CP-13 | Forms in the chat (collect information, then the AI continues) | "Small interactive tools" [A1]; dynamic view [G9] | **Done** (15.3, 2026-11-30): registry entry `form` (`conversations/blocks/form.ts`: the app forms' kinds text, textarea, select plus number and date, ≤ 12 fields), view `ui/blocks/form-view.tsx` (the design system's `Field`, `Input`, `Textarea`, `Select` as in the app run form; problems under each field, `aria-invalid` / `aria-describedby`, the focus on the first one, counted in a live line; values checked by `blocks/form-answers.ts`); posted as the person's message — a block result (`of: form`) the AI answers, alone or, in a group, when the line mentions it ("@IA" ticked and shown) — masked by Hide; u:interactive-blocks; i:chat "CHAT_PARITY 15.3"; e:interactive-blocks, csp | ` ```form ` reusing the app form's field kinds; the filled form is posted as the person's message (Hide masks it like any message) | P1 | 15 | — |
+| CP-14 | Calculators and simulators | Compound-interest curve and clickable tables in answers [A2]; dynamic view [G9] | **Done** for calculators (15.3, 2026-11-30): registry entry `calculator` (`blocks/calculator.ts`), our own parser `blocks/arithmetic.ts` (`+ − × ÷ ^`, `x%`, comparisons, `min`, `max`, `round`, `if`; the inputs and earlier results only; ≤ 300 characters, ≤ 16 levels; no `eval` or `Function`; errors are values), view `ui/blocks/calculator-view.tsx` (computed again within the frame of the key typed; division by zero, inputs that are not numbers and formulas that do not read said in their line); exports with the results for the starting values; u:interactive-blocks; e:interactive-blocks, csp. Simulators beyond formulas: HTML apps (CP-20) | ` ```calculator `: inputs and formulas computed live by our own small arithmetic parser (no `eval`, bounded length and depth); richer simulators as HTML artifacts (CP-20). No library · no server cost | P2 | 15 | — |
+| CP-15 | Timelines and comparators | Infographics and web pages from a document [G1]; visuals in answers [A2] | **Done** (15.3, 2026-11-30): registry entries `timeline` (`blocks/timeline.ts`, view `ui/blocks/timeline-view.tsx`: an ordered list, across on a wide column, one under the other on a phone; ISO dates in the person's language) and `compare` (`blocks/compare.ts`, view `ui/blocks/compare-view.tsx`: a table with a caption and header cells, cards on a narrow column; the best value checked, the recommended option badged); exports: the timeline's list, the comparison's table (Excel and CSV too) and its note; u:interactive-blocks; e:interactive-blocks, csp | ` ```timeline ` and ` ```compare ` native components (dates; criteria with the best value marked); Mermaid's timeline as an alternative | P2 | 15 | — |
 | CP-16 | Maps | A map with local results in search answers [O8] | **Missing** | ` ```map ` points on a static SVG base map (Natural Earth, public domain; d3-geo, ISC), on demand; coordinates written by the model are labelled approximate · no server cost | P3 | 15 | street-level maps need a tile provider (paid, or a strict usage policy): founder |
 | CP-17 | Ready-to-send content (e-mail, message, post, prompt) | Writing blocks [O2] | **Done**: `CopyBlock` (`conversations/ui/blocks/copy-block.tsx`, CHAT-10), one entry of the registry of CP-01 since 14.1 | — | — | 14 | — |
 
@@ -81,7 +81,7 @@ Sources are numbered `[O…]` OpenAI (ChatGPT), `[A…]` Anthropic (Claude), `[G
 | # | Capability | Reference (source) | State in Cendr (proof) | How Cendr does it natively, provider-independent | P | M | Dependency / blocker |
 |---|---|---|---|---|---|---|---|
 | CP-18 | Documents beside the chat: versions, editing by hand, AI rewrite, PDF / Word / Markdown | Canvas [O1]; Docs artifacts [A1]; Canvas [G1]; Document Editor [L3] | **Done**: `artifacts/parse.ts`, `artifacts/ui/artifact-panel.tsx`, `src/app/api/messages/[id]/artifacts/[index]/route.ts` (CHAT-17) | — | — | — | real-model format check (keys) |
-| CP-19 | Spreadsheets: edit cells, Excel / CSV; formulas | Sheets [A1] and `.xlsx` files [A3]; sheets [O10]; spreadsheets [P1] | **Partial**: Markdown tables, cell editor, XLSX and CSV (`SheetEditor` in `artifact-panel.tsx`, `exports/server/render.ts`); no formulas | Simple formulas (`=SUM(B2:B9)`, arithmetic) computed in the view by CP-14's parser and written as real Excel formulas by exceljs (MIT, already used) · server CPU | P2 | 16 | — |
+| CP-19 | Spreadsheets: edit cells, Excel / CSV; formulas | Sheets [A1] and `.xlsx` files [A3]; sheets [O10]; spreadsheets [P1] | **Partial**: Markdown tables, cell editor, XLSX and CSV (`SheetEditor` in `artifact-panel.tsx`, `exports/server/render.ts`); no formulas | Simple formulas (`=SUM(B2:B9)`, arithmetic) computed in the view by CP-14's parser (`conversations/blocks/arithmetic.ts`, since 15.3; cell references to add) and written as real Excel formulas by exceljs (MIT, already used) · server CPU | P2 | 16 | — |
 | CP-20 | Apps, sites, dashboards, prototypes (live HTML) | Single-page websites, dashboards, interactive tools [A1]; HTML / React rendered in a sandbox [O2]; web pages [G1]; apps and dashboards [P1]; Sites [O10] | **Done** (16.1, 2026-11-29): kind `html` of the artifact engine (`artifacts/parse.ts`), Preview / Code tabs and HTML download (`artifacts/ui/artifact-panel.tsx`), frame `artifacts/ui/html-frame.tsx` (`sandbox="allow-scripts"` only) served by `src/app/api/messages/[id]/artifacts/[index]/frame/route.ts` with its own policy (`artifactFramePolicy`, `src/lib/csp.ts`); one preparation with Motion Design (`render/untrusted-html.ts`); e2e `chat-ux`, `csp`. Libraries for apps not offered yet | New kind `artifact-html` in the artifact engine; Preview / Code tabs; the document is served to a sandboxed frame (`sandbox="allow-scripts"` only) with its own policy: no network, no outside resources; HTML download; libraries, if offered, served from our own vendor route (as `/api/render/vendor/[name]`) · no server cost | P0 | 16 | — |
 | CP-21 | React components preview | React rendered in a sandbox [O2] | **Missing** | Later: JSX compiled inside the frame (sucrase, MIT) with React served from our vendor route | P2 | 16 | after CP-20 |
 | CP-22 | Asking in the chat changes the open artifact; select a passage and ask | Highlight a section to focus the edit [O1]; "Edit with Claude" on highlighted text [A1] | **Done** (16.2, 2026-11-29): the chat sends the shown version by where it is written (`artifact: { messageId, index, selection? }`); our server finds it in the history this person sees (`artifacts/edit.ts` `openArtifactIn`, `artifacts/server/chat-turn.ts`) and says so in the per-turn context (`buildTurnContext` "## Open in the workspace", `OPEN_ARTIFACT_RULES`); "Modifier ce passage" on a selection in the page or the code (`artifacts/ui/passage-edit.tsx`): the passage is written into the person's message (```` ````artifact-selection ````, masked by Hide, read as data), the model returns only ```` ````artifact-passage ````, our server puts it back (`composeEdit`) and stores the artifact in full as a new version; u:artifact-edit; i:chat "CHAT_PARITY 16.2"; e:artifact-edit | The open artifact's key and the selected passage go with the message; one line in the per-turn context (`buildTurnContext`, so the cached system prompt is unchanged); a "Modifier avec l'IA" control on a selection in the panel | P0 | 16 | — |
@@ -391,6 +391,69 @@ FEATURE_MATRIX, ARCHITECTURE §A3 (artifact engine row), SECURITY.md (new data f
   page (self-study, not an exam: said in the help text); posting counts against the chat's rate limit.
 
 **15.3 — Forms, calculators, timelines, comparators** · CP-13, CP-14, CP-15 · P1 / P2
+- *State*: **done 2026-11-30**. Four registry entries, one view each, each its own chunk loaded on demand.
+  **What the first load holds**: only that the block is JSON with its lists (`jsonBlock` in `blocks/json.ts`, shared
+  with 15.2's readers, moved there from `study.ts`); each block's full check (`blocks/form.ts`, `calculator.ts`,
+  `timeline.ts`, `compare.ts`: hand-written, bounded) runs in its view — which shows the code when it says no — and in
+  the files our server builds (`ExportOptions.full`, `exports/server/blocks.ts` `fileBlocks`, used by the three
+  download routes). In the page a comparison counts as a table for the download menu (Excel and CSV offered); if its
+  full check refuses it, the file says there is no table. **Form** (` ```form `: `fields` of the app forms' kinds
+  `text`, `textarea`, `select` — the type is tied to `agents/definitions.ts` `FieldType` — plus `number` and `date`;
+  `required`; ≤ 12 fields, distinct labels; `submit` label): the design system's `Field` (now with `messageId` for
+  `aria-describedby`), `Input`, `Textarea`, `Select` (Radix, already in the chat's first load), as the app run form;
+  checked in the page on "Envoyer" (`blocks/form-answers.ts`: required, a number as people type it —
+  `blocks/typed-number.ts` —, a real day, one of the choices, ≤ 500 / 4,000 characters, the whole ≤ 8,000): each
+  problem under its field, `aria-invalid`, the focus on the first one, "2 champs à corriger" in a live line. Sent, it
+  is a block result (14.2) `of: form` with the lines "Label : value" as details and `state: f=<fingerprint>`, posted
+  through the chat's post turn **without** `silent` (`BlockResultsApi.post(…, { answer: true })`): the AI answers like
+  a typed message; in a group only when the person's line mentions it — the form shows "Demander la suite à l'IA
+  (@IA)", ticked by default, and the line starts with "@IA" when it is ticked. The server accepts `result` without
+  `silent` for `of: form` only (`chatRequestSchema`), checks its bounds again (kind, key, title, summary, details ≤
+  8,000, state's letters), never reads it as a request for an image, and Hide masks the whole message like anything
+  typed (the model reads `[Result posted by the person in the workspace — form "…" …]` and the lines, placeholders
+  for protected values). The card in the person's message shows the lines open (`ResultCard`); after a reload the
+  form says it was sent ("Remplir à nouveau"). The post resolves when our server saved the message (`onSaved`, new in
+  `stream`), not when the answer ends. **Calculator** (` ```calculator `: `inputs` with `name`, `label`, `value`;
+  `results` with `label`, `formula`, optional `name`; names unique without case, never `min`, `max`, `round`, `if`):
+  `blocks/arithmetic.ts` reads each formula once into closures (`compileFormula`, `compileCalculator`) and computes
+  them again on every key (`runCalculator`): `+ − × ÷ ^` (`^` right-associative, above signs: −2^2 = −4), `x%`,
+  comparisons `< <= > >= == !=` (also `= ≤ ≥ ≠ <>`) giving 1 / 0, `min`, `max`, `round(x, digits)` (half away from
+  zero, through the number's decimal writing), `if` (only the branch taken is computed); only the inputs and the
+  results above; ≤ 300 characters and ≤ 16 levels of parentheses or calls; never `eval` or `Function` (a test reads
+  the source); errors are values, never thrown: `divide`, `invalid`, `overflow`, `input`, `depends`, and for a formula
+  `syntax` (with its place), `unknown` (the name), `arguments`, `length`, `depth` — each said in its line. Inputs take
+  French or English writing ("1 200,50", "1,200.5"); results in the person's language, tabular figures, changed at
+  once (they follow typing: no rolling number, docs/MOTION.md principle 1); "Valeurs de départ" when an input moved.
+  **Timeline** (` ```timeline `: `events` with `date`, `title`, `text`; ≤ 40): an ordered list, a line and dots;
+  across on a column of 36rem or more when there are ≤ 5 events (container query), one under the other otherwise; an
+  ISO day or month in the person's language with `<time dateTime>`, any other date as written. **Comparison**
+  (` ```compare `: 2–6 `options`, ≤ 20 `criteria` with one value per option and an optional `best`, optional
+  `recommended` and `note`): a table (caption, header cells for options and criteria) from a 32rem column, cards
+  below (the other form is not displayed, so screen readers meet one); the best value checked and said "(meilleur)",
+  the recommended option badged and tinted. **Exports** (Word, PDF, Markdown page, Excel / CSV for the table): a
+  printable form (labels, `*` for required, dots to fill in, `[ ]` choices), the calculator's inputs and each result
+  "= value — `formula`" for the starting values (errors as a spreadsheet writes them: `#DIV/0!`, `#NAME?`…), the
+  timeline as a list, the comparison as a table (★ recommended, ✓ best; the PDF's standard fonts get `[*]` and `[x]`)
+  then its note; an artifact's Markdown keeps the blocks as written. **Rules**: `INTERACTIVE_RULES` in the cached system
+  prompt (722 characters: +207 input tokens per answer, measured with `MEASURE_SCENARIOS=new` before and after: median
+  2,917 → 3,124; the cached part grows by the same, PERFORMANCE_BASELINE §7.14). **Simulated provider**: `[[form]]`
+  (with an IBAN field), `[[calculator]]` (one result naming an unknown input), `[[timeline]]`, `[[compare]]`,
+  `[[blocks-invalid]]` (one malformed block of each kind). **Bundle** (gzip 6, this machine): chat first load
+  490,530 → 491,320 B (+790 B, +0.77 KB; 479.0 → 479.8 KB with this script), shared chunk 233,721 B unchanged; on
+  demand: form 2.8 KB, calculator 3.5 KB (its parser included), timeline 1.4 KB, comparison 1.8 KB. A first version
+  with the four full checks in the first load cost +1.9 KB; moving them to the views and our server's exports brought
+  it under the 1 KB budget. Tests: u:interactive-blocks (30: the parser — precedence, identifiers, division by zero,
+  caps, never throws, no eval, 1,000 recomputations of 12 results in < 1 ms each —, each validator and its fallback,
+  the form's checks and posted text, the exports incl. Word / PDF / page, the rules' size, the views' first HTML, text
+  escaped), prompt-cache (the reference prompt follows the new rules); i:chat "CHAT_PARITY 15.3" (3: a form masked
+  for the model — client name and IBAN — and answered, never an image; in a group posted without a mention, answered
+  with "@IA"; the schema); e:interactive-blocks (4: a form by keyboard only, problems announced, posted, masked, the AI
+  continues, reload; a calculator — one key typed, results new before the next frame, ≈ 5–14 ms to that frame —, a
+  division by zero, an input that is not a number, back to the starting values; timeline across and comparison table,
+  malformed blocks as code; dark and phone width with reduced motion: one under the other, cards, no overflow), csp
+  (+1: the four drawn and a form sent, nothing refused). Not done: a calculation posted to the conversation (the person
+  types it); a sent form's values shown again in the form after a reload (they are in the person's message); maps
+  (CP-16).
 - *Extends*: the registry (` ```form ` reusing the app form's field kinds from `agents/definitions.ts`; ` ```calculator `
   with our own arithmetic parser: + − × ÷ ^ %, min, max, round, if, inputs only, bounded; ` ```timeline `,
   ` ```compare `); the filled form posted as the person's message.
