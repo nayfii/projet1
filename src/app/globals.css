@@ -255,6 +255,13 @@
   .animate-panel-in {
     animation: panel-in var(--dur-panel) var(--ease-out) backwards;
   }
+  /* With reduced motion the panel is there at once: no 1 ms cycle, whose first frame (its `from`, transparent)
+   * could still be painted before it ends. */
+  @media (prefers-reduced-motion: reduce) {
+    .animate-panel-in {
+      animation: none;
+    }
+  }
   .animate-space-in {
     animation: space-in var(--dur-complex) var(--ease-out) backwards;
   }
