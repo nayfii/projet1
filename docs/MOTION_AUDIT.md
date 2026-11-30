@@ -96,7 +96,8 @@ Rejected:
 - **Keyboard**: the artifact card opens the panel with Enter; the panel's resize handle keeps its focus ring; nothing
   animates on a keyboard action any more in Studio's editor and Knowledge search.
 - **Reduced motion** (`e2e/motion.spec.ts`, Playwright `reducedMotion: "reduce"`): the panel is at full opacity with no
-  transform 30 ms after the click; `.motion-pulse`, the nudge's ring, the model's ring and the text light run one 1 ms
+  transform at once (with reduced motion it has no entrance at all since 2026-11-30: a 1 ms cycle could still paint
+  its transparent first frame on a busy machine); `.motion-pulse`, the nudge's ring, the model's ring and the text light run one 1 ms
   cycle and stay still and visible. With full motion the panel's animation is `panel-in` and it rests in place.
 - **Performance** (docs/PERFORMANCE_BASELINE.md §7.19): transform and opacity only in everything added; the right panel's
   opening adds no frame (desktop and CPU 4×); streaming and animation frames within budget; `/chat` +65 B, shared chunk

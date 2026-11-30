@@ -151,7 +151,7 @@ Use motion/react only for what CSS cannot do: exits, layout moves, springs, a se
 | A confirmation on a button ("Copied") | `.motion-pop` on the check icon. Toasts (sonner) for everything else. |
 | Something being prepared | `Skeleton`/`.motion-shimmer`; text: `.text-shimmer`. |
 | A small mark of something under way (a dot beside a conversation) | `.motion-pulse`. |
-| A side panel that opens from its edge | `animate-panel-in` on the panel, once per opening (the page beside it takes its new width at once; its content comes with it). |
+| A side panel that opens from its edge | `animate-panel-in` on the panel, once per opening (the page beside it takes its new width at once; its content comes with it). With reduced motion it has no entrance at all (`animation: none`), not the global 1 ms cycle. |
 | A panel whose content loads after it opens | The frame enters once; the loading line and the loaded content share it, the content fades (`.motion-fade`) inside. |
 | Content that replaces content | `.motion-fade`, or `PRESET.fade`. |
 
