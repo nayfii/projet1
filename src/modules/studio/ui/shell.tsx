@@ -30,6 +30,7 @@ import { LiquidGlass } from "@/components/ui/liquid-glass";
 import { HoverPill } from "@/components/shell/hover-pill";
 import { useSidebarFold } from "@/components/shell/use-sidebar-fold";
 import { NavigationPending, NavigationProvider, useShownPathname } from "@/components/shell/navigation-pending";
+import { SkipLink } from "@/components/shell/skip-link";
 import { cn } from "@/lib/utils";
 import { CommandMenu } from "./command";
 import { CreateDialog, type CreateKind, type CreateDefaults } from "./create";
@@ -115,9 +116,10 @@ export function StudioShell({ children }: { children: React.ReactNode }) {
     <NavigationProvider>
       <ShellContext.Provider value={ui}>
         <RememberSpacePath space="studio" />
+        <SkipLink label={t("skipToContent")} target="studio-main" />
         {/* The same glass frame as our console: the theme's background shows through. */}
         <div className="flex min-h-dvh overflow-x-clip" data-space="studio">
-          <aside ref={asideRef} data-shell-sidebar className="shell-sidebar sticky top-0 hidden h-dvh shrink-0 md:block">
+          <aside ref={asideRef} data-shell-sidebar aria-label={t("sidebar")} className="shell-sidebar sticky top-0 hidden h-dvh shrink-0 md:block">
             <div className="shell-panel-frame">
               <LiquidGlass material="panel" reach={56} className="flex h-full flex-col overflow-hidden rounded-[22px]">
                 <SidebarBody collapsed={collapsed} onToggle={toggleSidebar} />
@@ -145,7 +147,7 @@ export function StudioShell({ children }: { children: React.ReactNode }) {
                 <NewMenu compact />
               </div>
             </LiquidGlass>
-            <main className="min-w-0 flex-1 animate-space-in" id="studio-main">
+            <main className="min-w-0 flex-1 animate-space-in outline-none" id="studio-main" tabIndex={-1}>
               <NavigationPending variant="studio">{children}</NavigationPending>
             </main>
           </div>

@@ -42,7 +42,7 @@ export function ClientsSidebarSection({ clients, canRestrict }: { clients: Sideb
           </Tooltip>
         </div>
         {clients.length === 0 ? (
-          <button type="button" onClick={() => setAdding(true)} className="px-2.5 py-1 text-left text-[13px] text-muted-foreground/80 hover:text-foreground">
+          <button type="button" onClick={() => setAdding(true)} className="px-2.5 py-1 text-left text-[13px] text-muted-foreground hover:text-foreground">
             {t("sidebarEmpty")}
           </button>
         ) : (
@@ -68,7 +68,7 @@ export function ClientsSidebarSection({ clients, canRestrict }: { clients: Sideb
             );
           })
         )}
-        <Link href="/clients" className="flex h-[26px] items-center px-2.5 text-[12px] text-muted-foreground/80 transition-colors hover:text-foreground">
+        <Link href="/clients" className="flex h-[26px] items-center px-2.5 text-[12px] text-muted-foreground transition-colors hover:text-foreground">
           {t("sidebarAll")}
         </Link>
       </div>

@@ -554,7 +554,7 @@ export function Field({ label, children, className, hint }: { label: string; chi
     <div className={cn("grid grid-cols-[8.5rem_1fr] items-start gap-x-3 gap-y-1 py-1 max-sm:grid-cols-1", className)}>
       <span className="pt-1.5 text-[13px] text-muted-foreground">
         {label}
-        {hint ? <span className="block text-[11px] leading-snug text-muted-foreground/70">{hint}</span> : null}
+        {hint ? <span className="block text-[11px] leading-snug text-muted-foreground">{hint}</span> : null}
       </span>
       <div className="min-w-0">{children}</div>
     </div>

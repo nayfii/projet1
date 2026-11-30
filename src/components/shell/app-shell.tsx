@@ -64,6 +64,7 @@ import { cn } from "@/lib/utils";
 import { HoverPill } from "./hover-pill";
 import { useSidebarFold } from "./use-sidebar-fold";
 import { NavigationPending, NavigationProvider, useShownPathname } from "./navigation-pending";
+import { SkipLink } from "./skip-link";
 import { APPEARANCE_COOKIE_MAX_AGE, SIDEBAR_WIDTH, SIDEBAR_WIDTH_COOKIE } from "@/lib/theme";
 import { useActionTransition } from "@/lib/action-client";
 
@@ -124,6 +125,10 @@ export type ShellLabels = {
   collapseSidebar: string;
   expandSidebar: string;
   resizeSidebar: string;
+  /** "Aller au contenu": the keyboard's first stop, past the menu (WCAG 2.4.1). */
+  skipToContent: string;
+  /** The desktop menu's landmark name (it sits beside other complementary areas: the right panel, a client's notes). */
+  sidebar: string;
   /** "Version v1.2": the version running, shown at the bottom of the account menu. */
   version: string;
 };
@@ -152,10 +157,11 @@ export function AppShell(props: ShellProps) {
   return (
     // The menu marks a clicked link's page at once; the page area shows a skeleton if it waits (navigation-pending.tsx).
     <NavigationProvider>
+      <SkipLink label={props.labels.skipToContent} target="main-content" />
       <div className="flex min-h-dvh">
         {/* Desktop: a floating panel (a widget) along the left; collapsed, a narrow rail of icons (widths in
             appearance.css). The small round arrow on its edge folds and unfolds it. */}
-        <aside ref={asideRef} data-shell-sidebar className="shell-sidebar sticky top-0 hidden h-dvh shrink-0 md:block">
+        <aside ref={asideRef} data-shell-sidebar aria-label={props.labels.sidebar} className="shell-sidebar sticky top-0 hidden h-dvh shrink-0 md:block">
           <div className="shell-panel-frame">
             <LiquidGlass material="panel" reach={56} className="shell-panel flex h-full flex-col overflow-hidden rounded-[22px]">
               <SidebarBody {...props} rail={collapsed} />
@@ -191,7 +197,7 @@ export function AppShell(props: ShellProps) {
             </Sheet>
             <Logo />
           </LiquidGlass>
-          <main className={cn("flex-1", props.spaceSwitch && "animate-space-in")}>
+          <main id="main-content" tabIndex={-1} className={cn("flex-1 outline-none", props.spaceSwitch && "animate-space-in")}>
             <NavigationPending>{props.children}</NavigationPending>
           </main>
         </div>
@@ -493,7 +499,7 @@ function UserMenu({
             </button>
           </DropdownMenuItem>
         </form>
-        <p className="px-2 pb-1 pt-1.5 text-[11px] text-muted-foreground/80" data-testid="app-version">
+        <p className="px-2 pb-1 pt-1.5 text-[11px] text-muted-foreground" data-testid="app-version">
           {labels.version}
         </p>
       </DropdownMenuContent>
@@ -510,15 +516,25 @@ function UserMenu({
 function SidebarResizer({ label, aside }: { label: string; aside: React.RefObject<HTMLElement | null> }) {
   const drag = React.useRef<{ x: number; width: number } | null>(null);
   const current = () => aside.current?.getBoundingClientRect().width ?? SIDEBAR_WIDTH.default;
+  // A focusable separator says where it stands (WCAG 4.1.2): the menu's width in pixels, written on the element
+  // itself (no React state, so dragging still redraws nothing).
+  const handle = React.useRef<HTMLDivElement | null>(null);
+  const announce = (w: number) => handle.current?.setAttribute("aria-valuenow", String(Math.round(w)));
+  const measure = (el: HTMLDivElement | null) => {
+    handle.current = el;
+    el?.setAttribute("aria-valuenow", String(Math.round(aside.current?.getBoundingClientRect().width ?? SIDEBAR_WIDTH.default)));
+  };
   const apply = (width: number | null) => {
     const root = document.documentElement;
     if (width === null) {
       root.style.removeProperty("--sidebar-expanded-w");
       document.cookie = `${SIDEBAR_WIDTH_COOKIE}=; path=/; max-age=0; samesite=lax`;
+      announce(SIDEBAR_WIDTH.default);
       return;
     }
     const w = Math.round(Math.min(SIDEBAR_WIDTH.max, Math.max(SIDEBAR_WIDTH.min, width)));
     root.style.setProperty("--sidebar-expanded-w", `${w}px`);
+    announce(w);
     return w;
   };
   const save = (w: number | undefined) => {
@@ -526,9 +542,13 @@ function SidebarResizer({ label, aside }: { label: string; aside: React.RefObjec
   };
   return (
     <div
+      ref={measure}
       role="separator"
       aria-orientation="vertical"
       aria-label={label}
+      aria-valuemin={SIDEBAR_WIDTH.min}
+      aria-valuemax={SIDEBAR_WIDTH.max}
+      aria-valuenow={SIDEBAR_WIDTH.default}
       title={label}
       tabIndex={0}
       onPointerDown={(e) => {

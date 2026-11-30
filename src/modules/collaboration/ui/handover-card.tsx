@@ -68,7 +68,7 @@ export function HandoverCard({ handover, className }: { handover: Handover; clas
             }}
           >
             <PencilIcon />
-            <span className="hidden sm:inline">{t("edit")}</span>
+            <span className="sr-only sm:not-sr-only">{t("edit")}</span>
           </Button>
         ) : null}
         <Button variant="ghost" size="icon-sm" aria-label={open ? t("hide") : t("show")} aria-expanded={open} onClick={() => setOpen((v) => !v)}>

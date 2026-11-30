@@ -176,6 +176,8 @@ export const ChatComposer = React.memo(function ChatComposer({
   const [liveDictation, setLiveDictation] = React.useState("");
   const fileInput = React.useRef<HTMLInputElement>(null);
   const textarea = React.useRef<HTMLTextAreaElement>(null);
+  // The "+" menu closed with Escape gives the focus back to "+" (where the keyboard was); a choice returns to the text.
+  const plusEscaped = React.useRef(false);
   const [inputScroll, setInputScroll] = React.useState(0);
   const [previewKey, setPreviewKey] = React.useState<string | null>(null);
   const hide = useHideComposer({
@@ -575,8 +577,15 @@ export const ChatComposer = React.memo(function ChatComposer({
               align="start"
               side="top"
               className="w-72"
-              // The message box keeps the focus: typing goes on where it was.
+              // The message box keeps the focus: typing goes on where it was. Escape returns to "+" (WCAG 2.4.3).
+              onEscapeKeyDown={() => {
+                plusEscaped.current = true;
+              }}
               onCloseAutoFocus={(e) => {
+                if (plusEscaped.current) {
+                  plusEscaped.current = false;
+                  return;
+                }
                 e.preventDefault();
                 textarea.current?.focus();
               }}
@@ -718,7 +727,7 @@ export const ChatComposer = React.memo(function ChatComposer({
           )}
         </div>
       </LiquidGlass>
-      <p className="text-center text-[11px] text-muted-foreground/80">{fakeMode ? t("fakeMode") : t("disclaimer")}</p>
+      <p className="text-center text-[11px] text-muted-foreground">{fakeMode ? t("fakeMode") : t("disclaimer")}</p>
       <FilePreview file={hide.files.find((f) => f.key === previewKey) ?? null} state={hide} onClose={() => setPreviewKey(null)} />
     </>
   );

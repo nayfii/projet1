@@ -294,7 +294,7 @@ function KnowledgeSearch() {
           }}
           placeholder={t("searchPlaceholder")}
           aria-label={t("searchPlaceholder")}
-          className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground/80"
+          className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground"
         />
         {searching ? <span className="text-xs text-muted-foreground">{t("searching")}</span> : null}
       </label>
