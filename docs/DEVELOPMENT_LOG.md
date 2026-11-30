@@ -3,6 +3,38 @@
 Newest first. One entry per significant piece of work: what, why, files, tests, performance, problems, next.
 Details stay in the domain docs and docs/STATUS.md; this is the chronological trail.
 
+## 2026-11-30 — Mission 28 pass 3: the home and conversation pages' server time (page reads in SQL)
+- **Why**: MASTER_PLAN §28 pass 2 left the home page's round trips (31 requests, first paint +53–61 % over the old page,
+  PERFORMANCE_BASELINE §7.13 / §7.18 item 4) and the conversations' first paint (328–368 ms, over 300).
+- **Found first** (traces, `pg_stat_statements`, CPU profiles; §7.20): every request costs our server ≈ 1 ms of CPU on
+  the cores that also render; the home's sections started a round trip late; two reads were slow inside the database
+  (the recent artifacts: the messages policy on every message, 62 ms; the plan: the plans policy walking every company on
+  the plan, 51 ms); a conversation's newest 100 of 600 messages paid the per-message check too (106 ms in a bitmap plan);
+  the conversation page is mostly rendering (≈ 200 ms of server CPU).
+- **What**: migration `20261130700001_page_reads.sql` (additive): 16 module functions returning the rows the requests
+  returned, each used by its module's loader and mapper (meetings, memory, workflows, integrations, organizations,
+  knowledge import, conversations), 4 home section functions composing them, and a private helper; the old requests
+  deleted. Security invoker except `private.conversation_page_messages`, `recent_artifact_messages` and `company_plan`
+  (definer, the policy's own rule checked once). Home: `preloadHome` (sections start beside the frame), `loadSetup`,
+  each section one request. Conversation page: timeline in one request, address-only reads before the session's
+  context, colleagues once the row is back (`conversationClientId`), credits with the membership's deletion date. The
+  sidebar's list embeds the reader's participant row; `favoriteApps` cached; the export blocks' Markdown reader built
+  once. Page files changed in their data loading only (the motion pass owned the UI).
+- **Results** (three builds alternated, §7.20): home 30 → 11 requests, server last byte 75–81 ms (old page 57–94, start
+  104–126), cold LCP 480–500 → 192–216 ms, warm FCP +17 % over the old page, cold FCP +37–42 % (the five sections'
+  painting, not the reads). Conversations: content at 260–292 ms (30 messages) and 300–304 ms (600) in a quiet pass.
+- **Tests**: typecheck, lint, unit 1,132; integration 588 passed / 6 skipped (47 files, new `page-reads` 10: every new
+  function against the request it replaced for an Owner, a restricted client's member, a member without it, a group
+  participant with part of the history, another company, our team; paging and ids; anon refused); build; e2e on :3800 —
+  home 5, chat 14 of 15, chat-ux 16, long-pages 3, collab 8, hide 5, answer-blocks 6, interactive-blocks 5, data-rights 6
+  of 7, meetings 12, workflows 9, agent-engine 5, home-perf (6 runs), perf-baseline cold loads (2 pairs). The two
+  failures sign in as our shared team account: its two-step factor was enrolled again during this run and its secret,
+  kept in the worktree's `test-results`, was removed when Playwright cleared that folder; not related to the change.
+  `collab` follows invitation links to :3000: run with Chromium mapping localhost:3000 to :3800; `long-pages`' console
+  count failed once while other runs created companies, then passed.
+- **Next**: the conversation page's rendering (the second Markdown parse per answer for the table check, ≈ 15 ms), the
+  chat screen's data in module functions, the session's context in one request.
+
 ## 2026-11-30 — Mission 28 pass 2: blocks hydrated once, conversation pages of 100 messages, console lists by page
 - **Why**: MASTER_PLAN §28 pass 2; HANDOFF known issue (answer blocks mounted twice, a form typed into lost its text);
   PERFORMANCE_BASELINE §7.5 (a conversation page sent up to 1,000 messages), §7.13 (the home's round trips), hotspots

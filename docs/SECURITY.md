@@ -169,6 +169,41 @@ Decisions still to confirm: docs/DEPENDENCIES_AND_BLOCKERS.md #14.
   to everyone but their owner; the administration's "À faire" by scope; the mailbox read is the person's own),
   `tests/unit/home.test.ts`, `e2e/home.spec.ts`.
 
+### Page reads in SQL (Mission 28 pass 3, 2026-11-30)
+
+The home page and a conversation page read through SQL functions (migration `20261130700001_page_reads.sql`,
+docs/ARCHITECTURE.md §A1.12). Nothing they return is more than the requests they replaced returned to the same person.
+- **Security invoker** (the caller's RLS decides every row, as before): `meetings_list`, `meeting_actions_of_mine`,
+  `memory_todos_for`, `my_failed_documents`, `my_recent_documents`, `memory_decisions_waiting`,
+  `workflow_approvals_pending`, `my_workflow_problem_runs`, `my_pending_plugin_actions`, `my_connection_problems`,
+  `plugin_requests_pending`, `company_todo_reads`, `has_imported`, `conversation_timeline`, and the home's section
+  functions `home_today`, `home_attention`, `home_continue`, `home_setup`. "Mine" always means the session's user
+  (`auth.uid()`), never an argument. The flags of `home_attention` / `company_todo_reads` (which parts a role shows)
+  only choose what is read; the definer functions they call (`my_quota_status`, `my_video_credits`,
+  `admin_member_credits`) keep their own checks and refuse anyone outside the company or without the scope.
+  `memory_todos_for` matches a name as literal text (`%`, `_` and `\` escaped; the app also keeps it to letters).
+- **Security definer, each re-checking the caller's rights inside with the policy's own rule** — because the policy,
+  evaluated on every row, cost more than the read:
+  - `private.conversation_page_messages` (not exposed by the API; called by `conversation_timeline`) and
+    `recent_artifact_messages`: the messages policy (`messages_select` + the restrictive `messages_mfa`) depends only
+    on the conversation and the message's `seq`, so it is evaluated once per conversation —
+    `private.mfa_satisfied()`, `private.can_access_conversation()`, then only messages from
+    `private.visible_from_seq()` (a group participant's starting point) — exactly as `conversation_older_messages`
+    already did. Per row it cost ≈ 85 µs (106 ms for the newest 100 of 600 messages in a direct query). The authors,
+    attachments, sources, learning and app writes of those messages are still read under their own policies.
+  - `company_plan`: the plans policy found a member's plan by walking every company on that plan (≈ 25 ms with 4,000
+    companies on one plan); the company is checked once instead — an active member of it, past two-step sign-in when
+    they set it up (`private.mfa_satisfied()`, `private.is_company_member()`), the rule both the companies and the
+    plans policies give members. Our team gets nothing (before, its plans policy let it read plans).
+- **Grants**: `authenticated` only (revoked from `public` and `anon`), like every RPC.
+- Tests: `tests/integration/page-reads.test.ts` (10): every function's result equals the request it replaced, run as
+  the same person — an Owner, a member assigned to a restricted client, a member who is not, a group participant
+  added from message 4 (no earlier message, artifact or count, no source from a memory she may not read, no
+  colleague's app write), another company's Owner naming this company, our team past two-step sign-in (nothing) —;
+  paging and reads by id stop at the same point; the private helper is not reachable through the API; signed-out
+  callers are refused; the home's sections are the modules' functions put together. `home`, `timeline-pages`,
+  `data-lifecycle` and the other existing suites run through the new functions unchanged.
+
 ### The agent engine (Mission 23, 2026-11-30)
 
 - **One path.** An app (built-in agent or team tool) runs as a conversation through the chat's own turn: the same
