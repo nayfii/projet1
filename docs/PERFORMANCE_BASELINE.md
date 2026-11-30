@@ -864,3 +864,33 @@ A first version of the split added 1.8 KB: the bundler (Turbopack) groups a rout
 it meets them, and importing the parts in another order split one chat chunk in two (+0.8 KB gzip, the memory page's
 code then shared with `/memory/[spaceId]`). Importing the timeline, then the header, then the composer keeps the 29
 chunks as they were; the rest is the parts' props and boundaries (+1.0 KB gzip, +2.5 KB raw).
+
+### 7.13 Forms, calculators, timelines and comparisons in answers (CHAT_PARITY 15.3, 2026-11-30)
+
+*Method*: production builds of the starting tree (`22bc33f`) and of the step, first-load chunks of
+`.next/diagnostics/route-bundle-stats.json` gzipped at level 6 (the same script for both; it reads 479.0 KB for the
+start where §7.12 reads 480.1 KB on another tree); tokens with `tests/integration/token-measure.test.ts`
+(`MEASURE_TOKENS=1 MEASURE_SCENARIOS=new`, simulated provider, 3.5 characters a token), once with the new rules and
+once with them taken out of `buildSystemPrompt` (local change, not committed); the calculator's frame in
+`e2e/interactive-blocks.spec.ts` (one key typed through the browser's own editing, the result read in the next
+`requestAnimationFrame`).
+
+| Code (build) | Before | After |
+|---|---:|---:|
+| `/chat`, `/chat/[id]` first load, gzip | 490,530 B (479.0 KB) | 491,320 B (479.8 KB): +790 B |
+| Shared by all routes | 233,721 B | 233,721 B |
+| On demand: form · calculator (with its parser) · timeline · comparison | — | 2.8 · 3.5 · 1.4 · 1.8 KB gzip |
+
+A first version with the four blocks' full checks in the registry (first load) measured +1,976 B; their checks now
+run in the views and in our server's exports, the first load only seeing JSON with its lists (+1,121 B with the
+comparison still checked there, +790 B without). Each lazy view costs about 120 B raw of loader in the first load.
+
+| Tokens, new conversations (8 questions) | Before | After |
+|---|---:|---:|
+| Input per answer (median) | 2,917 | 3,124 (+207 on every answer: `INTERACTIVE_RULES`, 722 characters) |
+| Cached prefix, breakpoints (median) · share | 2,043 · 70.0 % | 2,250 · 71.9 % |
+
+| Calculator | Measure | Budget |
+|---|---:|---:|
+| One key typed → its results changed before the next frame (e2e, desktop, 3 runs) | yes; 5.2–14.2 ms to that frame | one frame |
+| 1,000 recomputations of 12 chained results (unit, Node) | < 1 ms each | — |

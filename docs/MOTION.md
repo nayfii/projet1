@@ -212,11 +212,14 @@ can an existing pattern do it? Can it be CSS? Does it survive reduced motion and
 - **AI**: Source Proof and web sources pop in one after another, generated images pop, "used / learned" memory
   chips pop, copy checks pop, a file being read shimmers; charts in answers grow and draw once; diagrams, formulas,
   quizzes and flashcards hold their place with a shimmer while their view loads and fade in once drawn; a quiz's
-  verdicts fade in and its checks pop; flashcards turn over (`.motion-flip`) and each new card fades in (2026-11-29).
+  verdicts fade in and its checks pop; flashcards turn over (`.motion-flip`) and each new card fades in (2026-11-29);
+  forms, calculators, timelines and comparisons fade in once drawn, a form's problems fade in under their fields and
+  its "sent" check pops (2026-11-30).
 - **In place**: the Smart Handover file, Studio's archived milestones, every `<details>`.
 - **Sign-in and onboarding**: CSS entrances (they used to stay invisible until JavaScript arrived).
 
-Deliberately still: the chat's message list, the composer and dictation (owned by the chat; already tuned),
+Deliberately still: a calculator's results (they follow typing: principle 1, so no `AnimatedNumber` there; tabular
+figures keep them from jumping), the chat's message list, the composer and dictation (owned by the chat; already tuned),
 typing-driven filters (clients, apps, tasks), Studio's Tasks list (drag and drop, quick add with Enter), the roadmap
 timeline (drag), the command palette (⌘K), menus' items (no stagger), the apps' department filter (an inverted pill
 cannot glide cleanly), the language switch (it reloads the page).

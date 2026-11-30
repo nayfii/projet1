@@ -12,6 +12,7 @@ function Field({
   htmlFor,
   hint,
   error,
+  messageId,
   className,
   children,
 }: {
@@ -19,6 +20,8 @@ function Field({
   htmlFor?: string;
   hint?: React.ReactNode;
   error?: React.ReactNode;
+  /** The id of the error or hint line, for the control's `aria-describedby`. */
+  messageId?: string;
   className?: string;
   children: React.ReactNode;
 }) {
@@ -27,9 +30,13 @@ function Field({
       <Label htmlFor={htmlFor}>{label}</Label>
       {children}
       {error ? (
-        <p className="text-[13px] text-destructive">{error}</p>
+        <p id={messageId} className="m-0 text-[13px] text-destructive">
+          {error}
+        </p>
       ) : hint ? (
-        <p className="text-[13px] text-muted-foreground">{hint}</p>
+        <p id={messageId} className="m-0 text-[13px] text-muted-foreground">
+          {hint}
+        </p>
       ) : null}
     </div>
   );

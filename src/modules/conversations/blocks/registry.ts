@@ -3,21 +3,25 @@ import { parseChartSpec, type ChartSpec } from "../chart-spec";
 import { readDiagram, type Diagram } from "./diagram";
 import { readFormula } from "./math";
 import { flashcardsAsMarkdown, quizAsMarkdown, readFlashcards, readQuiz, type Flashcards, type Quiz } from "./study";
+import { jsonBlock, type JsonBlock } from "./json";
 import { readResult, resultForModel, RESULT_LANGUAGE, type BlockResult } from "./result";
 import { PASSAGE_LANGUAGE, passageOfSelection, SELECTION_LANGUAGE } from "@/modules/artifacts/edit";
 
 /**
  * Answer blocks (docs/CHAT_PARITY.md CP-01): the fenced blocks of a message that Cendr reads as something other
  * than code — a chart, an artifact card, a ready-to-send card, a Motion Design composition, a Video Editor plan,
- * a diagram and a display formula (15.1), a quiz and flashcards (15.2), and a block's result posted by a person
- * (`result.ts`, 14.2). ONE registry, read by the chat's Markdown
+ * a diagram and a display formula (15.1), a quiz and flashcards (15.2), a form, a calculator, a timeline and a
+ * comparison (15.3), and a block's result posted by a person (`result.ts`, 14.2). ONE registry, read by the chat's Markdown
  * (`ui/blocks/answer-block.tsx`), the exports (`exports/blocks.ts`) and the message parts (`conversations/parts.ts`).
  * A new kind of block is one entry here (its fence languages, its validator, its export form) and one view in
  * `ui/blocks/answer-block.tsx`.
  *
  * Pure: no React, no zod. It runs in the chat's first load for every answer and on our server. Each entry's
  * reader is the block's validator, hand-written with bounds (like `chart-spec.ts`); when it says no, the block
- * stays shown as code. A heavy check (zod, a parser) belongs to the entry's view, loaded on demand.
+ * stays shown as code. A heavy check (zod, a parser) belongs to the entry's view, loaded on demand: a form, a
+ * calculator, a timeline and a comparison (15.3) are only seen to be JSON with their lists here (`jsonBlock`); their
+ * full check (`form.ts`, `calculator.ts`, `timeline.ts`, `compare.ts`) runs in their view, which shows the code when
+ * it says no, and in the exports our server builds (`ExportOptions.full`).
  */
 
 export const COPY_KINDS = ["email", "message", "linkedin", "prompt", "text"] as const;
@@ -40,6 +44,14 @@ export type BlockData = {
   quiz: Quiz;
   /** Flashcards (15.2): front and back; "known / to review" posted as a result. */
   flashcards: Flashcards;
+  /** A form (15.3, `form.ts`): fields the person fills in; the filled form is posted as their message, and the AI continues. */
+  form: JsonBlock;
+  /** A calculator (15.3, `calculator.ts`): named inputs and formulas, computed in the page by our own parser (`arithmetic.ts`). */
+  calculator: JsonBlock;
+  /** A timeline (15.3, `timeline.ts`): dated events in order. */
+  timeline: JsonBlock;
+  /** A comparison (15.3, `compare.ts`): options on criteria, the best value and the recommended option marked. */
+  compare: JsonBlock;
   /** What a person did with an interactive block (a quiz's score…), posted as their message. */
   result: BlockResult;
   /** A passage a person selected in an artifact to change (16.2), in their message (`artifacts/edit.ts`). */
@@ -50,10 +62,23 @@ export type BlockData = {
 export type BlockId = keyof BlockData;
 export type AnswerBlock = { [K in BlockId]: { id: K; lang: string; data: BlockData[K] } }[BlockId];
 
+/** The blocks checked in full in their view and in our server's exports (15.3). */
+export type FullyCheckedLater = "form" | "calculator" | "timeline" | "compare";
+
+/**
+ * What our server adds to the exports (`exports/server/blocks.ts`, 15.3): the export form of the blocks checked in
+ * full later (a printable form, a calculator with its results, a timeline's list, a comparison's table; null when
+ * the block does not read). In the page, where only the exports' table check runs (the download menu), their checks
+ * stay out of the first load: they are code, and a comparison counts as a table (its cells come from our server; if
+ * it does not read there, the download says there is no table).
+ */
+export type ExportOptions = { full?: { [K in FullyCheckedLater]?: (text: string) => ExportForm | null } };
+
 /** How a block goes into the Word, PDF, Excel and CSV exports (`exports/blocks.ts`). */
 export type ExportForm =
   | { as: "code"; text: string }
-  | { as: "table"; title?: string; header: string[]; rows: string[][] }
+  /** A table (in Excel and CSV too), under its title, then its note (15.3). */
+  | { as: "table"; title?: string; header: string[]; rows: string[][]; note?: string }
   /** Markdown read again by the exports, under `title` when it does not start with a heading. */
   | { as: "markdown"; title: string; body: string };
 
@@ -69,10 +94,15 @@ type Entry<K extends BlockId> = {
    */
   whileWriting: "draw" | "code";
   /** Its form in the exports. */
-  exported: (data: BlockData[K]) => ExportForm;
+  exported: (data: BlockData[K], options: ExportOptions) => ExportForm;
 };
 
 const asCode = ({ text }: { text: string }): ExportForm => ({ as: "code", text });
+/** A block checked in full later: our server's export form, or what stands for it in the page. */
+const fullOr =
+  (id: FullyCheckedLater, inPage: (data: JsonBlock) => ExportForm = asCode) =>
+  (data: JsonBlock, options: ExportOptions): ExportForm =>
+    options.full ? (options.full[id]?.(data.text) ?? asCode(data)) : inPage(data);
 
 const ENTRIES: { [K in BlockId]: Entry<K> } = {
   chart: {
@@ -146,6 +176,17 @@ const ENTRIES: { [K in BlockId]: Entry<K> } = {
     whileWriting: "code",
     exported: (cards) => ({ as: "markdown", title: cards.title || "Flashcards", body: flashcardsAsMarkdown(cards) }),
   },
+  // A printable form; a calculator's inputs and results (computed); a timeline's list — built by our server.
+  form: { languages: ["form"], read: (text) => jsonBlock(text, ["fields"]), whileWriting: "code", exported: fullOr("form") },
+  calculator: { languages: ["calculator"], read: (text) => jsonBlock(text, ["inputs", "results"]), whileWriting: "code", exported: fullOr("calculator") },
+  timeline: { languages: ["timeline"], read: (text) => jsonBlock(text, ["events"]), whileWriting: "code", exported: fullOr("timeline") },
+  // A comparison's table, its note after it (in Excel and CSV too).
+  compare: {
+    languages: ["compare"],
+    read: (text) => jsonBlock(text, ["options", "criteria"]),
+    whileWriting: "code",
+    exported: fullOr("compare", () => ({ as: "table", header: [], rows: [] })),
+  },
   result: {
     languages: [RESULT_LANGUAGE],
     read: (text) => readResult(text),
@@ -191,12 +232,12 @@ export function readBlock(lang: string | null | undefined, text: string, options
 }
 
 /** A block's form in the exports. */
-export function exportForm(block: AnswerBlock): ExportForm {
-  return (ENTRIES[block.id] as Entry<BlockId>).exported(block.data as never);
+export function exportForm(block: AnswerBlock, options: ExportOptions = {}): ExportForm {
+  return (ENTRIES[block.id] as Entry<BlockId>).exported(block.data as never, options);
 }
 
 /** Languages whose block exports as a table (a quick look for "is there a table to export?"). */
-export const TABLE_LANGUAGES = ["chart"] as const;
+export const TABLE_LANGUAGES = ["chart", "compare"] as const;
 
 function isJsonObject(text: string): boolean {
   if (!/^\s*\{/.test(text)) return false;

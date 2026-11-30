@@ -1,7 +1,7 @@
 import { getTranslations } from "next-intl/server";
 import { platformAdminOrNull } from "@/lib/auth/guards";
 import { createClient } from "@/lib/supabase/server";
-import { markdownToBlocks } from "@/modules/exports/blocks";
+import { fileBlocks } from "@/modules/exports/server/blocks";
 import { toDocx, toPdf } from "@/modules/exports/server/render";
 import { blocksToMarkdown, linkedDocumentIds, type Block } from "@/modules/studio/logic/blocks";
 
@@ -31,8 +31,8 @@ export async function GET(request: Request, ctx: RouteContext<"/api/studio/docum
   const markdown = blocksToMarkdown(doc.title, blocks, { hypothesis: t("hypothesis"), fact: t("fact"), decision: t("decision"), image: t("image") }, (docId) => titles.get(docId) ?? null);
   const base = doc.title.normalize("NFD").replace(/\p{M}+/gu, "").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60).toLowerCase() || "document";
   let body: Buffer | string = markdown;
-  if (format === "docx") body = await toDocx(doc.title, markdownToBlocks(markdown.replace(/^# .*\n+/, "")));
-  if (format === "pdf") body = await toPdf(doc.title, markdownToBlocks(markdown.replace(/^# .*\n+/, "")));
+  if (format === "docx") body = await toDocx(doc.title, fileBlocks(markdown.replace(/^# .*\n+/, "")));
+  if (format === "pdf") body = await toPdf(doc.title, fileBlocks(markdown.replace(/^# .*\n+/, "")));
   return new Response(new Uint8Array(typeof body === "string" ? Buffer.from(body, "utf8") : body), {
     headers: { "Content-Type": TYPES[format], "Content-Disposition": `attachment; filename="${base}.${format}"`, "Cache-Control": "no-store" },
   });

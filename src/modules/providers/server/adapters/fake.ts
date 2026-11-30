@@ -233,6 +233,14 @@ export function createFakeProvider(id: ProviderId): ChatProvider {
         // Quiz and flashcards (CHAT_PARITY 15.2, scenario C): built from the attached files' text, as a model would.
         ...(text.includes("[[quiz]]") ? ["", ...sampleQuiz(text)] : []),
         ...(text.includes("[[flashcards]]") ? ["", ...sampleFlashcards(text)] : []),
+        // Forms, calculators, timelines and comparisons (CHAT_PARITY 15.3): "[[form]]", "[[calculator]]" (one result
+        // divides by an input, one names something unknown), "[[timeline]]", "[[compare]]"; "[[blocks-invalid]]" one
+        // malformed block of each kind, which stays code.
+        ...(text.includes("[[form]]") ? ["", ...SAMPLE_FORM] : []),
+        ...(text.includes("[[calculator]]") ? ["", ...SAMPLE_CALCULATOR] : []),
+        ...(text.includes("[[timeline]]") ? ["", ...SAMPLE_TIMELINE] : []),
+        ...(text.includes("[[compare]]") ? ["", ...SAMPLE_COMPARE] : []),
+        ...(text.includes("[[blocks-invalid]]") ? ["", ...SAMPLE_INVALID_BLOCKS] : []),
         // Tools that ask for a table or a chart get sample ones, so exports and charts can be tested.
         ...(tool && /Present the result as a Markdown table/.test(request.system) ? ["", ...SAMPLE_TABLE] : []),
         ...(/```chart|language is `chart`/.test(request.system) ? ["", ...SAMPLE_CHART] : []),
@@ -814,6 +822,90 @@ function sampleFlashcards(text: string): string[] {
   const cards = facts.map((fact, i) => ({ front: `[TEST] Point ${i + 1} du document`, back: fact }));
   return ["[TEST] Voici des cartes de révision.", "", "```flashcards", JSON.stringify({ title: `[TEST] Cartes — ${name || "document"}`, cards }), "```"];
 }
+
+const fenced = (lang: string, value: unknown) => ["```" + lang, JSON.stringify(value, null, 1), "```"];
+
+const SAMPLE_FORM = [
+  "[TEST] Pour préparer le brief, remplissez ce formulaire.",
+  "",
+  ...fenced("form", {
+    id: "brief-test",
+    title: "[TEST] Brief de campagne",
+    fields: [
+      { label: "Client", type: "text", required: true },
+      { label: "Budget (€)", type: "number", required: true },
+      { label: "Canal", type: "select", options: ["E-mail", "LinkedIn", "Salon"] },
+      { label: "Lancement", type: "date" },
+      { label: "IBAN de facturation", type: "text" },
+      { label: "Notes", type: "textarea" },
+    ],
+    submit: "Envoyer le brief",
+  }),
+];
+
+const SAMPLE_CALCULATOR = [
+  "[TEST] Voici un calculateur de mensualité.",
+  "",
+  ...fenced("calculator", {
+    title: "[TEST] Mensualité d'un prêt",
+    inputs: [
+      { name: "capital", label: "Capital (€)", value: 20000 },
+      { name: "taux", label: "Taux annuel (%)", value: 3.5 },
+      { name: "mois", label: "Durée (mois)", value: 48 },
+    ],
+    results: [
+      { name: "t", label: "Taux mensuel", formula: "taux% / 12" },
+      { name: "mensualite", label: "Mensualité (€)", formula: "round(if(t == 0, capital / mois, capital * t / (1 - (1 + t) ^ -mois)), 2)" },
+      { label: "Coût du crédit (€)", formula: "round(mensualite * mois - capital, 2)" },
+      { label: "Capital par mois (€)", formula: "round(capital / mois, 2)" },
+      { label: "Frais de dossier (€)", formula: "frais * 2" },
+    ],
+  }),
+];
+
+const SAMPLE_TIMELINE = [
+  "[TEST] Voici le planning.",
+  "",
+  ...fenced("timeline", {
+    title: "[TEST] Projet Atlas",
+    events: [
+      { date: "2026-01-15", title: "Lancement", text: "Réunion avec le client" },
+      { date: "2026-02", title: "Maquettes" },
+      { date: "Mars 2026", title: "Première livraison", text: "Version de test" },
+      { date: "2026-04-30", title: "Mise en ligne" },
+    ],
+  }),
+];
+
+const SAMPLE_COMPARE = [
+  "[TEST] Voici la comparaison.",
+  "",
+  ...fenced("compare", {
+    title: "[TEST] Quel CRM choisir ?",
+    options: ["HubSpot", "Pipedrive", "Zoho"],
+    criteria: [
+      { label: "Prix par mois", values: ["45 €", "14 €", "20 €"], best: 1 },
+      { label: "Prise en main", values: ["Très simple", "Simple", "Moyenne"], best: 0 },
+      { label: "Application mobile", values: ["Oui", "Oui", "Oui"] },
+    ],
+    recommended: 1,
+    note: "[TEST] Pipedrive : le meilleur rapport qualité-prix pour une équipe de 8.",
+  }),
+];
+
+const SAMPLE_INVALID_BLOCKS = [
+  "[TEST] Des blocs mal formés.",
+  "",
+  ...fenced("form", { title: "[TEST] Sans champs", fields: [] }),
+  "",
+  ...fenced("calculator", { inputs: [{ name: "x", label: "X", value: "dix" }], results: [{ label: "Double", formula: "x * 2" }] }),
+  "",
+  "```timeline",
+  '{"events": [{"date": "2026-01-01"',
+  "```",
+  "",
+  ...fenced("compare", { options: ["A", "B"], criteria: [{ label: "Prix", values: ["1 €"] }] }),
+];
 
 const SAMPLE_SHEET = [
   "[TEST] Voici le tableau.",

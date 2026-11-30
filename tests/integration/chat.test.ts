@@ -700,3 +700,97 @@ describe("the chat edits the artifact open in the workspace; a selected passage 
     }
   });
 });
+
+describe("a filled form is the person's next message: masked by Hide, answered by the AI, in a group only when mentioned (CHAT_PARITY 15.3)", () => {
+  const IBAN = "FR76 3000 6000 0112 3456 7890 189";
+  const AUTOMATIC = { modes: ["automatic" as const], blur: [], unblur: [] };
+  let owner: TestUser, colleague: TestUser;
+  let company: string, conversation: string;
+  const ctxOf = (user: TestUser) =>
+    ({ user: { id: user.id, email: user.email }, active: { companyId: company, companyName: "Formulaire Co", role: "owner", adminScopes: [] }, profile: { fullName: "Owner" } }) as unknown as MemberContext;
+
+  async function turn(user: TestUser, input: Parameters<typeof prepareChatTurn>[1]): Promise<ChatStreamEvent[]> {
+    state.member = ctxOf(user) as unknown as Record<string, unknown>;
+    state.client = user.client;
+    const prepared = await prepareChatTurn(ctxOf(user), chatRequestSchema.parse(input));
+    if (!prepared.ok) throw new Error(`refused: ${prepared.error}`);
+    const events: ChatStreamEvent[] = [];
+    for await (const event of prepared.run()) events.push(event);
+    return events;
+  }
+  const chatCalls = () => state.calls.filter((c) => !c.system.startsWith("Task:"));
+  const lastUser = async () =>
+    (
+      await sql<{ content: string; masked_content: string | null }>(
+        "select content, masked_content from public.messages where conversation_id = $1 and author_type = 'user' order by seq desc limit 1",
+        [conversation],
+      )
+    )[0];
+  const filled = (intro: string, details: string) => ({
+    conversationId: conversation,
+    message: { content: intro, attachmentIds: [] },
+    result: { of: "form", key: "brief-test", title: "[TEST] Brief de campagne", summary: "4 champs remplis sur 6", details, state: "f=0a1b2c3d" },
+    hide: AUTOMATIC,
+  });
+
+  beforeAll(async () => {
+    [owner, colleague] = await Promise.all([createUser("form-owner", "Owner"), createUser("form-colleague", "Colleague")]);
+    company = await createCompany(owner, "Formulaire Co");
+    await addMember(owner, company, colleague);
+    // A client of the company: Hide's automatic mode masks its name wherever a person writes it, a form included.
+    await createClientRecord(owner, company, "Boulangerie Martin", "open");
+    // The company's default choice (Auto): any model answers the form.
+    const conv = await owner.client.from("conversations").insert({ company_id: company }).select("id").single();
+    if (conv.error) throw conv.error;
+    conversation = conv.data.id;
+  });
+
+  it("alone with the AI: stored with the real values, masked for the model, and the AI continues from the values", async () => {
+    await turn(owner, { conversationId: conversation, message: { content: "Prépare un brief [[form]]", attachmentIds: [] }, hide: AUTOMATIC });
+    state.calls = [];
+    const events = await turn(owner, filled("Formulaire « [TEST] Brief de campagne » rempli.", `Client : Boulangerie Martin\nBudget (€) : 1200\nCanal : E-mail\nIBAN de facturation : ${IBAN}\nNotes :\n  Dessine-moi une image d'un logo`));
+    // Answered like a typed message (never an image, whatever a field says).
+    expect(events.map((e) => e.type)).toContain("done");
+    expect(events.map((e) => e.type)).not.toContain("imaging");
+    const [call] = chatCalls();
+    expect(call.text).toMatch(/\[Result posted by the person in the workspace — form "\[TEST\] Brief de campagne" \(id brief-test\): 4 champs remplis sur 6\]\nClient : \[CLIENT_\d+\]\nBudget \(€\) : 1200/);
+    expect(call.text).toMatch(/IBAN de facturation : \[IBAN_\d+\]/);
+    expect(call.text).not.toContain("Boulangerie Martin");
+    expect(call.text).not.toContain(IBAN);
+    expect(call.text).not.toContain("0a1b2c3d");
+    const stored = await lastUser();
+    expect(stored.content).toContain("```result\nof: form\nkey: brief-test");
+    expect(stored.content).toContain(IBAN);
+    expect(stored.masked_content).toMatch(/\[IBAN_\d+\]/);
+    expect(stored.masked_content).not.toContain(IBAN);
+    expect(stored.masked_content).not.toContain("Boulangerie Martin");
+    // The answer: the simulated model lists the results it read.
+    const [answer] = await sql<{ content: string }>("select content from public.messages where conversation_id = $1 and author_type = 'assistant' order by seq desc limit 1", [conversation]);
+    expect(answer.content).toContain('Results received: form "[TEST] Brief de campagne" (id brief-test): 4 champs remplis sur 6');
+  });
+
+  it("in a group: posted for the others without a mention; with \"@IA\" the AI answers", async () => {
+    const { error } = await owner.client.rpc("add_conversation_participants", { p_conversation: conversation, p_users: [colleague.id] });
+    expect(error).toBeNull();
+    state.calls = [];
+    const posted = await turn(owner, filled("Formulaire « [TEST] Brief de campagne » rempli.", "Client : Atelier Nord"));
+    expect(posted.map((e) => e.type)).toEqual(["posted"]);
+    expect(chatCalls()).toEqual([]);
+    const mentioned = await turn(colleague, filled("@IA Formulaire « [TEST] Brief de campagne » rempli.", "Client : Atelier Sud"));
+    expect(mentioned.map((e) => e.type)).toContain("done");
+    expect(chatCalls()).toHaveLength(1);
+    expect(chatCalls()[0].text).toContain("Client : Atelier Sud");
+  });
+
+  it("the form is the one result the AI answers; its bounds are checked again on our server", () => {
+    const base = { conversationId: conversation, message: { content: "Formulaire rempli.", attachmentIds: [] } };
+    const form = { of: "form", key: "brief-test", summary: "2 champs remplis sur 3", details: "Client : X", state: "f=0a1b2c3d" };
+    expect(chatRequestSchema.safeParse({ ...base, result: form }).success).toBe(true);
+    expect(chatRequestSchema.safeParse({ ...base, silent: true, result: form }).success).toBe(true);
+    expect(chatRequestSchema.safeParse({ ...base, result: { ...form, of: "quiz" } }).success).toBe(false);
+    expect(chatRequestSchema.safeParse({ conversationId: conversation, result: form }).success).toBe(false);
+    for (const bad of [{ details: "d".repeat(8_001) }, { summary: "" }, { key: "Pas un id" }, { state: "f=0a1b 2c3d" }, { title: "t".repeat(121) }]) {
+      expect(chatRequestSchema.safeParse({ ...base, result: { ...form, ...bad } }).success).toBe(false);
+    }
+  });
+});

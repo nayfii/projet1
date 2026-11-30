@@ -359,27 +359,54 @@ export function ChatView(props: Props) {
    * message without an AI answer: our server writes the ```result block after their line, Hide masks it like anything
    * they type, and the next model reads it whichever it is.
    */
-  async function postBlockResult(intro: string, result: ResultToPost): Promise<boolean> {
-    if (!conversationId || busy || readOnly) return false;
-    return postSilently(postedResult(intro, result), { message: { content: intro, attachmentIds: [] }, result });
+  async function postBlockResult(intro: string, result: ResultToPost, options: { answer?: boolean } = {}): Promise<boolean> {
+    // A filled form (CHAT_PARITY 15.3) is answered like a typed message: alone, the AI continues; in a group, only
+    // when the person's line mentions it (the server's rule).
+    const answer = options.answer === true;
+    if (!conversationId || busy || readOnly || (answer && (pendingElsewhere || inputBlocked))) return false;
+    const id = conversationId;
+    return postSilently(postedResult(intro, result), { message: { content: intro, attachmentIds: [] }, result }, !answer, () => answer && refreshTitle(id, intro));
   }
 
-  /** A message of the person's posted without an AI answer, shown at once (replaced by the saved one, or removed if refused). */
-  async function postSilently(shown: string, payload: Record<string, unknown>): Promise<boolean> {
+  /** The automatic title (like ChatGPT or Claude), once the AI has answered a message: kept unless renamed by hand. */
+  function refreshTitle(id: string, text: string) {
+    if (group && !parseMention(text)) return;
+    void refreshTitleAction({ conversationId: id }).then((result) => {
+      if (!result || !mounted.current) return;
+      setTitle(result.title);
+      chatList.upsert({ id, title: result.title });
+    });
+  }
+
+  /**
+   * A message of the person's posted without an AI answer (`silent`; or with one, for a filled form), shown at once
+   * (replaced by the saved one, or removed if refused). True as soon as our server saved it (an answer may still be
+   * coming); `ended` runs once the stream is over and the message was kept.
+   */
+  function postSilently(shown: string, payload: Record<string, unknown>, silent = true, ended?: () => void): Promise<boolean> {
     const draft = composer.current?.draft();
-    if (!draft) return false;
-    let ok = true;
+    if (!draft) return Promise.resolve(false);
     setMessages((list) => [...list, pendingUserMessage(shown, { id: props.me.id, name: props.me.name })]);
-    await stream(
-      { conversationId, modelChoice, ...payload, hide: draft.hide.payload(), silent: true },
-      {
-        onRefused: () => {
-          ok = false;
-          setMessages((list) => list.filter((m) => m.id !== "pending-user"));
+    return new Promise<boolean>((resolve) => {
+      let ok = true;
+      void stream(
+        { conversationId, modelChoice, ...payload, hide: draft.hide.payload(), ...(silent ? { silent: true } : {}) },
+        {
+          onSaved: () => resolve(true),
+          onRefused: () => {
+            ok = false;
+            setMessages((list) => list.filter((m) => m.id !== "pending-user"));
+            resolve(false);
+          },
         },
-      },
-    );
-    return ok;
+      ).then(
+        () => {
+          resolve(ok);
+          if (ok) ended?.();
+        },
+        () => resolve(false),
+      );
+    });
   }
 
   /** The provisional title of a new conversation with Hide on: from the masked message (or the text when nothing was masked). */
@@ -393,7 +420,7 @@ export function ChatView(props: Props) {
     chatList.upsert({ id: pending.id, title: derived, clientId: pending.clientId, clientName: pending.clientName });
   }
 
-  async function stream(payload: Record<string, unknown>, options: { replaced?: TimelineMessage; onRefused?: () => void; confrontation?: Confrontation } = {}) {
+  async function stream(payload: Record<string, unknown>, options: { replaced?: TimelineMessage; onRefused?: () => void; onSaved?: () => void; confrontation?: Confrontation } = {}) {
     setBusy(true);
     setRequestError(null);
     scroll.follow();
@@ -485,8 +512,12 @@ export function ChatView(props: Props) {
             // Group conversation without a mention: posted for the others, no answer.
             applyProvisionalTitle(event.userMessage);
             setMessages((list) => confirmPending(list, event.userMessage));
+            options.onSaved?.();
           } else if (event.type === "meta") {
-            if (event.userMessage) applyProvisionalTitle(event.userMessage);
+            if (event.userMessage) {
+              applyProvisionalTitle(event.userMessage);
+              options.onSaved?.();
+            }
             currentLive = event.assistantMessage.id;
             liveRef.current = currentLive;
             setLiveId(currentLive);
@@ -700,14 +731,7 @@ export function ChatView(props: Props) {
         },
       },
     );
-    // Automatic title (like ChatGPT or Claude), once the AI has answered: kept unless renamed by hand.
-    if (!group || parseMention(text)) {
-      void refreshTitleAction({ conversationId: id }).then((result) => {
-        if (!result || !mounted.current) return;
-        setTitle(result.title);
-        chatList.upsert({ id, title: result.title });
-      });
-    }
+    refreshTitle(id, text);
   }
 
   /** Edit an earlier prompt: it and what follows are set aside on the server, then the new version is sent. */
@@ -815,8 +839,8 @@ export function ChatView(props: Props) {
     postResultRef.current = postBlockResult;
   });
   const blockResultsApi = React.useMemo<BlockResultsApi>(
-    () => ({ latest: (of, key) => myResults.get(`${of}:${key}`) ?? null, post: (intro, result) => postResultRef.current(intro, result), busy, readOnly }),
-    [myResults, busy, readOnly],
+    () => ({ latest: (of, key) => myResults.get(`${of}:${key}`) ?? null, post: (intro, result, options) => postResultRef.current(intro, result, options), busy, readOnly, group }),
+    [myResults, busy, readOnly, group],
   );
   const artifactsApi = React.useMemo<ArtifactsApi>(
     () => ({ versions: artifactVersions, openKey: openArtifact?.key ?? null, open: (key, version) => setOpenArtifact({ key, version: version ?? null }) }),

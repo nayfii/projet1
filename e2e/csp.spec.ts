@@ -93,7 +93,7 @@ test("sign-in, onboarding and the chat with an answer: nothing refused", async (
   // The theme script ran (it sets the scheme before the first paint).
   await expect(page.locator("html")).toHaveAttribute("data-scheme", /light|dark/);
   await page.getByRole("textbox", { name: "Écrivez votre message…" }).fill("Bonjour, peux-tu résumer notre offre ?");
-  await page.getByRole("button", { name: "Envoyer" }).click();
+  await page.getByRole("button", { name: "Envoyer", exact: true }).click();
   await expect(page.getByRole("main").locator("article").last()).toContainText("[TEST]", { timeout: 30_000 });
   await page.reload();
   await expect(page.getByRole("main").locator("article").last()).toContainText("[TEST]");
@@ -102,7 +102,7 @@ test("sign-in, onboarding and the chat with an answer: nothing refused", async (
 
 test("an app written by the AI runs in its sandbox: no cookie, storage, request, pop-up or reach into the page; nothing refused in the page", async () => {
   await page.getByRole("textbox", { name: "Écrivez votre message…" }).fill("Fais un compteur [[app]]");
-  await page.getByRole("button", { name: "Envoyer" }).click();
+  await page.getByRole("button", { name: "Envoyer", exact: true }).click();
   const app = page.frameLocator('[data-testid="artifact-frame"]');
   await expect(app.getByText("Prêt")).toBeVisible({ timeout: 30_000 });
   await expect(app.getByText("Réseau : bloqué")).toBeVisible();
@@ -177,7 +177,7 @@ test("an app written by the AI runs in its sandbox: no cookie, storage, request,
 
 test("diagrams (Mermaid, strict), formulas (KaTeX) and highlighted code in an answer: drawn, nothing refused", async () => {
   await page.getByRole("textbox", { name: "Écrivez votre message…" }).fill("Schémas, formules et code [[diagram]] [[diagrams]] [[math]] [[code]]");
-  await page.getByRole("button", { name: "Envoyer" }).click();
+  await page.getByRole("button", { name: "Envoyer", exact: true }).click();
   const answer = page.getByRole("main").locator("article").last();
   await expect(answer.getByRole("img", { name: /Processus de commande/ })).toBeVisible({ timeout: 30_000 });
   for (const kind of ["Diagramme de séquence", "Carte mentale", "Diagramme de Gantt"]) await expect(answer.getByRole("img", { name: new RegExp(kind) })).toBeVisible();
@@ -190,7 +190,7 @@ test("diagrams (Mermaid, strict), formulas (KaTeX) and highlighted code in an an
 
 test("a quiz and flashcards in an answer, answered and posted: nothing refused", async () => {
   await page.getByRole("textbox", { name: "Écrivez votre message…" }).fill("Un QCM et des cartes [[quiz]] [[flashcards]]");
-  await page.getByRole("button", { name: "Envoyer" }).click();
+  await page.getByRole("button", { name: "Envoyer", exact: true }).click();
   const answer = page.getByRole("main").locator("article").last();
   const quiz = answer.getByTestId("quiz");
   await expect(quiz.getByRole("group").first()).toBeVisible({ timeout: 30_000 });
@@ -202,10 +202,29 @@ test("a quiz and flashcards in an answer, answered and posted: nothing refused",
   expect(await refusals(page)).toEqual([]);
 });
 
+test("a form, a calculator (our own parser, no eval), a timeline and a comparison in an answer: drawn, the form sent, nothing refused", async () => {
+  const before = await page.getByRole("main").locator("article").count();
+  await page.getByRole("textbox", { name: "Écrivez votre message…" }).fill("Les quatre [[form]] [[calculator]] [[timeline]] [[compare]]");
+  await page.getByRole("button", { name: "Envoyer", exact: true }).click();
+  // This answer, by its place: the form's own answer comes after it.
+  const answer = page.getByRole("main").locator("article").nth(before);
+  await expect(answer.getByTestId("calculator-result").nth(1)).toHaveText("447,12", { timeout: 30_000 });
+  await expect(answer.getByTestId("timeline").locator("time")).toHaveCount(4);
+  // A table, or cards when the workspace beside the chat leaves a narrow column.
+  await expect(answer.getByTestId("compare")).toBeVisible();
+  const form = answer.getByTestId("answer-form");
+  await form.getByLabel("Client *").fill("Atelier CSP");
+  await form.getByLabel("Budget (€) *").fill("1200");
+  await form.getByRole("button", { name: "Envoyer le brief" }).click();
+  await expect(form.getByText("Formulaire envoyé")).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('article[aria-busy="true"]')).toHaveCount(0, { timeout: 20_000 });
+  expect(await refusals(page)).toEqual([]);
+});
+
 test("a document: a passage changed from the workspace, two versions compared (jsdiff on demand): nothing refused", async () => {
   const before = await page.getByRole("main").locator("article").count();
   await page.getByRole("textbox", { name: "Écrivez votre message…" }).fill("Une facture [[invoice]]");
-  await page.getByRole("button", { name: "Envoyer" }).click();
+  await page.getByRole("button", { name: "Envoyer", exact: true }).click();
   const panel = page.getByTestId("artifact-panel");
   await expect(panel.getByTestId("artifact-page")).toContainText("Facture n° 2026-042", { timeout: 30_000 });
   await panel.getByTestId("artifact-page").locator("p", { hasText: "Client :" }).evaluate((el) => {

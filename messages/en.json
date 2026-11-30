@@ -1064,12 +1064,65 @@
         "verdictReview": "to review",
         "saveAgain": "Try again"
       },
+      "form": {
+        "label": "Form",
+        "submit": "Send the form",
+        "sending": "Sending…",
+        "sent": "Form sent: your answers are in the conversation.",
+        "again": "Fill in again",
+        "notSent": "The form could not be sent. Try again.",
+        "toFix": "{count, plural, one {One field to fix} other {# fields to fix}}",
+        "tooLong": "The answers are too long ({max} characters at most).",
+        "choose": "Choose…",
+        "line": "{label}: {value}",
+        "empty": "(empty)",
+        "posted": "Filled in the form “{title}”.",
+        "summary": "{filled, plural, =0 {No field filled} one {# field filled} other {# fields filled}} of {total}",
+        "mention": "@AI",
+        "mentionLabel": "Ask the AI to continue ({mention})",
+        "outside": "This form is sent from a conversation.",
+        "readOnly": "You can read this form; only participants who write can send it.",
+        "problem": {
+          "required": "This field is required.",
+          "number": "Enter a number (for example 1,200.50).",
+          "date": "Enter a valid date.",
+          "option": "Choose one of the options.",
+          "long": "This text is too long."
+        }
+      },
+      "calculator": {
+        "label": "Calculator",
+        "reset": "Starting values",
+        "notANumber": "Enter a number.",
+        "problem": {
+          "divide": "Division by zero",
+          "invalid": "Cannot be computed (undefined result)",
+          "overflow": "Number too large",
+          "input": "An input is not a number",
+          "depends": "Depends on a result in error",
+          "unknown": "Invalid formula: “{name}” is neither an input nor an earlier result",
+          "arguments": "Invalid formula: wrong number of values for {name}",
+          "syntax": "Invalid formula (character {at})",
+          "length": "Formula too long",
+          "depth": "Formula nested too deeply"
+        }
+      },
+      "timeline": {
+        "label": "Timeline"
+      },
+      "compare": {
+        "label": "Comparison",
+        "criterion": "Criterion",
+        "best": "best",
+        "recommended": "Recommended"
+      },
       "result": {
         "label": "Result",
         "details": "Details",
         "kind": {
           "quiz": "Quiz",
           "flashcards": "Flashcards",
+          "form": "Form",
           "other": "Result"
         }
       },

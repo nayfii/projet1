@@ -1,7 +1,8 @@
 import { getLocale, getTranslations } from "next-intl/server";
 import { memberOrNull } from "@/lib/auth/guards";
 import { createClient } from "@/lib/supabase/server";
-import { markdownToBlocks, tablesOf } from "@/modules/exports/blocks";
+import { tablesOf } from "@/modules/exports/blocks";
+import { fileBlocks } from "@/modules/exports/server/blocks";
 import { titleOf, toCsv, toDocx, toPdf, toXlsx } from "@/modules/exports/server/render";
 import { rateLimitedResponse, takeRateLimit } from "@/modules/usage/server/rate-limit";
 
@@ -37,7 +38,7 @@ export async function GET(request: Request, ctx: RouteContext<"/api/messages/[id
   if (!rate.ok) return rateLimitedResponse(rate.retryAfter);
 
   const t = await getTranslations("exports");
-  const blocks = markdownToBlocks(message.content);
+  const blocks = fileBlocks(message.content);
   const fallback = message.conversation?.title?.trim() || t("defaultTitle");
   const title = titleOf(blocks, fallback);
   const base = (title.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "export").toLowerCase();
