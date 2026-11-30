@@ -85,6 +85,7 @@ backwards`: they hold their first frame only while they wait their turn, then re
 | `.motion-fade` | Fades in (200 ms). | content replacing content: empty states, a panel's body |
 | `.motion-fade-late` | Fades in only after 150 ms. | loading skeletons: a fast page never flashes them |
 | `motion-rise` (keyframe) | Rises 6 px, no fade. | the page header inside `.motion-page` (automatic); the largest text of a page |
+| `.motion-rise` (on a direct child of `.motion-page`) | That block keeps its place in the page's rhythm but only rises (no fade). | a block below the header that may be the page's largest text: Plugins' closing note, our console home's alerts (principle 6) |
 | `.motion-lift` | Lifts by 1 px under the mouse (gated to devices that hover), presses to 0.99 when clicked. | clickable cards (the link or button itself) |
 | `.motion-shimmer` | A soft light passes over the shape. | anything being prepared (`Skeleton` uses it; a file being read) |
 | `.motion-meter` | A fill slides in from its start a beat after its card, then glides to each new value (transform). | `Meter` |

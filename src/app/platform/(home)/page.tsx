@@ -140,7 +140,8 @@ export default async function PlatformHomePage() {
         ))}
       </section>
 
-      <section className="mt-4" aria-label={t("attention")}>
+      {/* Often the page's largest text: rises without fading (MOTION principle 6). */}
+      <section className="motion-rise mt-4" aria-label={t("attention")}>
         {alerts.length === 0 ? (
           <p className="flex items-center gap-2 rounded-xl border px-4 py-3 text-[13px] text-muted-foreground">
             <CircleCheckIcon className="size-4 text-success" />
