@@ -29,29 +29,29 @@ Do not reread the whole repository: docs/ARCHITECTURE.md maps it.
 5. Render worker: `cd worker && SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_SECRET_KEY=<from .env.local> HYPERFRAMES_BROWSER_PATH=$(find /opt/pw-browsers -name chrome-headless-shell -type f | head -1) node dist/index.js`.
 6. Playwright: `PLAYWRIGHT_CHROMIUM_PATH=/opt/pw-browsers/chromium npx playwright test --trace off`.
 
-## Current state (2026-11-29, night)
-- Done and pushed on `preview/audit-securite-perf-visuel` (CI green up to a03c18b; 3905394 running):
-  - Missions 01–05, 06, 07 (part 2 2026-11-29: export my data, the company's export, delete my account, delete the company after a grace period; migration 20261129960001), 08, 09, 10, 11–13 (Consciousness 2.0), 18 and 20 (plugins in the chat, catalogue), 21, 27 (light mode), 28 pass 1 + follow-ups;
-  - Cendr Meeting steps A and B (24–25; migration 20261129950001): speakers, report templates per kind, actions, follow-up e-mail, next meeting, comparison, the "meeting finished" workflow trigger;
-  - chat parity 14.1, 14.2, 14.3 (the chat page split into header, composer, timeline and workspace: 94 components drawn per key instead of 249), 15.1, 15.2 and all of 16 (16.1 sandboxed HTML apps; 16.2 the chat edits the open document or a passage; 16.3 restore, undo, compare; 16.4 PowerPoint, web page, present mode);
-  - memory rights checks in PL/pgSQL (14× faster), restricted memories never embedded at save time.
-- Tests on the 16.2–16.4 merge (eb04c40, same tree as the agent's): unit 938; integration 483 passed / 6 skipped and e2e 58 (the agent's run on an identical tree); typecheck, lint, build clean.
-- `pnpm-workspace.yaml` overrides `image-size` to 2.0.4: pptxgenjs declares 1.x (two high advisories) but never imports it; the CI audit fails on high advisories.
-- Agent work runs in git worktrees under `.claude/worktrees/` (ignored by git). Check each new worktree's base commit: they have been created at an old commit; reset to the branch head before work starts. Merge each branch with `--no-ff` after its checks, then run the checks on the merged tree.
-- In progress (agents, in worktrees):
-  - Chat parity 15.3: forms, calculators, timelines, comparators (port 3700).
-  - Mission 26: the home page (Today, needs your attention, continue working, briefing from real sources only) (port 3900).
-
-- Known e2e interference between parallel runs: `e2e/global-setup.ts` deletes the two-step factor of our shared team account `platform@demo.local`, so two agents running e2e at once can break each other's console specs. Agents use a copy of the setup without that reset. Fix in Mission 29 (one team account per run).
+## Current state (2026-11-30, early morning)
+- Done and pushed on `preview/audit-securite-perf-visuel`:
+  - Missions 01–05, 06, 07 (both parts: export and deletion of an account and a company), 08, 09, 10, 11–13 (Consciousness 2.0), 14, 15, 16 (chat parity: blocks, typed parts, page split, diagrams, formulas, quizzes, forms, calculators, timelines, comparisons, live apps, artifact editing, versions, PowerPoint), 18 and 20 (plugins), 21, 24–25 steps A and B (Cendr Meeting), 26 (the home page as a daily view), 27 (light mode), 28 pass 1 + follow-ups.
+- Tests on d842c2f (merge of 26 and 15.3): unit 1,031; integration 533 passed / 6 skipped; typecheck, lint, build clean; e2e home, interactive-blocks, chat, chat-ux, answer-blocks, study-blocks, csp, data-rights, artifact-edit: 71/71.
+- Decisions taken at the merges (technical, documented):
+  - The home's first paint is 34–46 % slower than the old greeting-and-tiles page (about 20 reads instead of 8); every absolute budget holds. Accepted as new content, not a slower existing feature; fewer round trips planned in Mission 28 pass 2 (PERFORMANCE_BASELINE §7.13).
+  - `pnpm-workspace.yaml` overrides `image-size` to 2.0.4 (pptxgenjs declares 1.x, never imports it).
+- Known issues:
+  - Answer blocks (quiz, form…) are drawn from the server page, then mounted again about half a second later when a conversation opens; a form typed into in that half-second loses its text. Pre-existing; to fix in Mission 28 pass 2.
+  - `e2e/global-setup.ts` deletes the two-step factor of our shared team account `platform@demo.local`, so two agents running e2e at once can break each other's console specs. Agents use a copy of the setup without that reset. Fix in Mission 29 (one team account per run).
+  - Specs that follow e-mail links go to localhost:3000; on another port, map it in Chromium.
+- Agent work runs in git worktrees under `.claude/worktrees/` (ignored by git). Reset each new worktree to the branch head first (they are created at an old commit). Merge with `--no-ff` after its checks; run the checks on the merged tree.
 
 ## Next exact action
 1. Merge each agent branch when it reports. Run typecheck, lint, unit, integration, build and full e2e. Push, then watch CI.
-2. Then:
-   - 17 (deep research, reading aloud, scheduled tasks from the chat; code execution waits for the founder's choice).
+2. In progress (agents, in worktrees):
+   - 17.1 read aloud (device voices only) and 17.4 deep research (port 3700);
+   - 17.2 scheduled tasks from the chat, 17.3 a workflow from the conversation, and Mission 22 (guided mode, cost per run) (port 3800).
+   17.5 (code execution) waits for the founder's choice.
 3. Remaining, in plan order:
    - 19 is blocked by the OAuth apps;
-   - 22–23;
+   - 23;
    - Meeting C (blocked);
    - 27b and 27c (accessibility, the global motion pass with the skills);
-   - 28 pass 2 (task list: slow-profile first visits, fewer messages per conversation page, console lists);
+   - 28 pass 2 (slow-profile first visits, fewer messages per conversation page, console lists, fewer round trips for the home, answer blocks mounted twice);
    - 29, 30;
