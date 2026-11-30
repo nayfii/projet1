@@ -1,5 +1,6 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
+import type { Json } from "@/lib/supabase/database.types";
 import { MODEL_CHOICE_AUTO, toCatalogModel, type CatalogModel } from "../catalog";
 import type { ModelHealth } from "../health";
 import { nextTier, routeRequest, tierOf, type RouterInput, type RoutingDecision } from "../router";
@@ -38,11 +39,8 @@ export type CompanyModelRows = {
 export async function getCompanyModels(companyId: string, rows?: CompanyModelRows): Promise<CompanyModels> {
   const read = async (): Promise<CompanyModelRows> => {
     const supabase = await createClient();
-    const [allowedRes, settingsRes] = await Promise.all([
-      supabase.from("company_allowed_models").select("model_id").eq("company_id", companyId),
-      supabase.from("company_ai_settings").select("auto_enabled, default_model_id, model_fallback_enabled").eq("company_id", companyId).maybeSingle(),
-    ]);
-    return { allowedIds: (allowedRes.data ?? []).map((r) => r.model_id), settings: settingsRes.data ?? null };
+    const { data } = await supabase.rpc("company_model_rules", { p_company: companyId });
+    return modelRulesFrom(data);
   };
   const [catalogRows, own] = await Promise.all([readCatalog(), rows ?? read()]);
   const catalog = catalogRows.filter((r) => r.is_enabled && r.kind === "chat").map(toCatalogModel);
@@ -51,6 +49,15 @@ export async function getCompanyModels(companyId: string, rows?: CompanyModelRow
   const autoEnabled = own.settings?.auto_enabled ?? true;
   const defaultModelId = own.settings?.default_model_id && allowedIds.has(own.settings.default_model_id) ? own.settings.default_model_id : null;
   return { catalog, allowed, autoEnabled, defaultModelId, configured: configuredProviders(), fallbackEnabled: own.settings?.model_fallback_enabled === true, health: modelHealth() };
+}
+
+/**
+ * The company's rules as SQL `company_model_rules` gives them (one request; also read inside the chat screen's
+ * `chat_page_data`): the models it allows and its settings row (null without one).
+ */
+export function modelRulesFrom(value: Json | null | undefined): CompanyModelRows {
+  const rules = value as { allowed_ids: string[] | null; settings: CompanyModelRows["settings"] } | null | undefined;
+  return { allowedIds: rules?.allowed_ids ?? [], settings: rules?.settings ?? null };
 }
 
 /** The choice preselected in a new conversation: the company default, else Auto, else the first usable model. */

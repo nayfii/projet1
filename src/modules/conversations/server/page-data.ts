@@ -1,46 +1,70 @@
 import "server-only";
 import type { MemberContext } from "@/lib/auth/guards";
 import { fakeProviderEnabled } from "@/lib/env";
-import { listClients } from "@/modules/clients/server/queries";
+import { clientsFrom } from "@/modules/clients/server/queries";
 import { canRestrictClients } from "@/lib/auth/context";
-import { defaultChoice, getCompanyModels } from "@/modules/providers/server/models";
-import { getMyQuota } from "@/modules/usage/server/quota";
+import { defaultChoice, getCompanyModels, modelRulesFrom } from "@/modules/providers/server/models";
+import { quotaFrom } from "@/modules/usage/server/quota";
 import type { PickerModel } from "../ui/model-picker";
 import { getTranslations } from "next-intl/server";
 import { createClient } from "@/lib/supabase/server";
-import { myMemorySpaces, ownerNamesOf } from "@/modules/memory/server/retrieval";
+import type { Json } from "@/lib/supabase/database.types";
+import { memorySpacesFrom, ownerNamesFrom } from "@/modules/memory/server/retrieval";
 import { memoryLabel } from "@/modules/memory/labels";
-import { getHideSettings } from "@/modules/hide/server/masker";
+import { hideSettingsFrom } from "@/modules/hide/server/masker";
 import { hasScope } from "@/lib/auth/context";
+import { logEvent } from "@/lib/log";
+import { readCatalog } from "@/modules/providers/server/catalog-store";
 
-/** What the chat screen needs besides the conversation itself. */
+/** `chat_page_data`'s answer: each part is one module's function, read with that module's mapper. */
+type ChatPageRows = {
+  models: Json;
+  clients: Json;
+  quota: Json;
+  spaces: Json;
+  owner_names: Json;
+  hide: Json;
+  team_id: string | null;
+  features: { dictation_enabled: boolean; image_generation_enabled: boolean } | null;
+};
+
+/**
+ * What the chat screen needs besides the conversation itself: one request (SQL `chat_page_data`, Mission 28 pass 4 —
+ * docs/ARCHITECTURE.md §A1.12), made of the modules' own functions — the company's model rules (`company_model_rules`),
+ * its clients (`clients_list`), the person's credits (`my_quota_status`) and memories (`my_memory_spaces`, with the
+ * names of their team and project memories: `memory_owner_names`), the Hide settings (`hide_settings`) — and the
+ * screen's own two (the person's team, the company's dictation and image switches). Read with the person's session:
+ * RLS decides every row, as for the requests it replaced. The model catalogue is our server's (no customer data).
+ */
 export async function getChatPageData(ctx: MemberContext) {
   const companyId = ctx.active.companyId;
   const supabase = await createClient();
-  const [models, clients, quota, spaces, tMemory, hide, { data: membership }, { data: features }] = await Promise.all([
-    getCompanyModels(companyId),
-    listClients(companyId),
-    // The membership already holds the company's deletion date (no read of the company for it).
-    getMyQuota(companyId, { deletionDueAt: ctx.active.deletionDueAt ?? null }),
-    myMemorySpaces(supabase, companyId),
-    getTranslations("memory"),
-    getHideSettings(supabase, companyId),
-    supabase.from("company_members").select("team_id").eq("company_id", companyId).eq("user_id", ctx.user.id).maybeSingle(),
-    supabase.from("company_ai_settings").select("dictation_enabled, image_generation_enabled").eq("company_id", companyId).maybeSingle(),
-  ]);
+  // The catalogue (React-cached, then taken by getCompanyModels) is read beside the company's data, as before.
+  const [{ data, error }, tMemory] = await Promise.all([supabase.rpc("chat_page_data", { p_company: companyId }), getTranslations("memory"), readCatalog()]);
+  // A failed read shows the screen without its lists, as each request failing did before (logged).
+  if (error) logEvent("warn", "chat.page_data_failed", { code: error.code ?? "error" });
+  const rows = (data ?? null) as ChatPageRows | null;
+  const [models, clients, spaces] = [getCompanyModels(companyId, modelRulesFrom(rows?.models)), clientsFrom(rows?.clients), memorySpacesFrom(rows?.spaces)];
+  // The membership already holds the company's deletion date (no read of the company for it).
+  const quota = quotaFrom(rows?.quota, ctx.active.deletionDueAt ?? null);
+  const hide = hideSettingsFrom(rows?.hide);
   const clientName = new Map(clients.map((c) => [c.id, c.name]));
-  const ownerNames = await ownerNamesOf(supabase, spaces.filter((sp) => sp.kind === "team" || sp.kind === "project"));
-  const picker: PickerModel[] = models.allowed.map((m) => ({
+  const ownerNames = ownerNamesFrom(
+    spaces.filter((sp) => sp.kind === "team" || sp.kind === "project"),
+    rows?.owner_names,
+  );
+  const company = await models;
+  const picker: PickerModel[] = company.allowed.map((m) => ({
     id: m.id,
     provider: m.provider,
     label: m.label,
     tier: m.tier,
-    available: models.configured.has(m.provider),
+    available: company.configured.has(m.provider),
   }));
   return {
     models: picker,
-    autoEnabled: models.autoEnabled,
-    defaultChoice: defaultChoice(models),
+    autoEnabled: company.autoEnabled,
+    defaultChoice: defaultChoice(company),
     // Only clients the user can work on (an Admin may see restricted clients' names without access).
     clients: clients
       .filter((c) => c.visibility === "open" || ctx.active.role === "owner" || c.assignees.some((a) => a.userId === ctx.user.id))
@@ -63,10 +87,10 @@ export async function getChatPageData(ctx: MemberContext) {
     me: { id: ctx.user.id, name: ctx.profile.fullName },
     canRestrictClients: canRestrictClients(ctx.active),
     // Voice dictation (the company can switch it off).
-    dictation: features?.dictation_enabled ?? true,
+    dictation: rows?.features?.dictation_enabled ?? true,
     // Images in the chat (ChatGPT's image model; the company can switch it off).
-    images: features?.image_generation_enabled ?? true,
+    images: rows?.features?.image_generation_enabled ?? true,
     // "Turn into a tool": what the tool editor needs.
-    toolEditor: { models: picker, autoEnabled: models.autoEnabled, hasTeam: Boolean(membership?.team_id), canApprove: hasScope(ctx.active, "agents") },
+    toolEditor: { models: picker, autoEnabled: company.autoEnabled, hasTeam: Boolean(rows?.team_id), canApprove: hasScope(ctx.active, "agents") },
   };
 }

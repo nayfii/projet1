@@ -1,6 +1,7 @@
 import "server-only";
 import type { MemberContext } from "@/lib/auth/guards";
 import type { UserClient } from "@/lib/supabase/server";
+import type { Database, Json } from "@/lib/supabase/database.types";
 import { readPages } from "@/lib/supabase/pages";
 import { keywordQuery } from "../keywords";
 import type { KnowledgePassage, MemoryKind } from "../types";
@@ -47,7 +48,14 @@ export function blockedProvidersOf(spaces: readonly { blockedProviders: readonly
  */
 export async function myMemorySpaces(supabase: UserClient, companyId: string): Promise<MemorySpace[]> {
   const data = await readPages((from, to) => supabase.rpc("my_memory_spaces", { p_company: companyId }).order("space_id").range(from, to));
-  return data.map((s) => ({
+  return memorySpacesFrom(data);
+}
+
+type MemorySpaceRow = Database["public"]["Functions"]["my_memory_spaces"]["Returns"][number];
+
+/** Rows of `my_memory_spaces` (also read inside the chat screen's `chat_page_data`) as memories. */
+export function memorySpacesFrom(rows: readonly MemorySpaceRow[] | Json | null | undefined): MemorySpace[] {
+  return ((rows ?? []) as MemorySpaceRow[]).map((s) => ({
     spaceId: s.space_id,
     kind: s.kind,
     clientId: s.client_id,
@@ -100,12 +108,16 @@ export async function retrievePassages(
 /** Name of what each memory of a scope belongs to (client, team or project), by memory id, to label passages. */
 export async function ownerNamesOf(supabase: UserClient, scope: MemorySpace[]): Promise<Map<string, string>> {
   const ids = (key: "clientId" | "teamId" | "projectId") => [...new Set(scope.map((s) => s[key]).filter((id): id is string => Boolean(id)))];
-  const [clients, teams, projects] = await Promise.all([
-    ids("clientId").length ? supabase.from("clients").select("id, name").in("id", ids("clientId")) : null,
-    ids("teamId").length ? supabase.from("teams").select("id, name").in("id", ids("teamId")) : null,
-    ids("projectId").length ? supabase.from("projects").select("id, name").in("id", ids("projectId")) : null,
-  ]);
-  const byId = new Map([...(clients?.data ?? []), ...(teams?.data ?? []), ...(projects?.data ?? [])].map((r) => [r.id, r.name]));
+  const [clients, teams, projects] = [ids("clientId"), ids("teamId"), ids("projectId")];
+  if (!clients.length && !teams.length && !projects.length) return new Map();
+  // One request (SQL `memory_owner_names`): the clients, teams and projects this person may see.
+  const { data } = await supabase.rpc("memory_owner_names", { p_clients: clients, p_teams: teams, p_projects: projects });
+  return ownerNamesFrom(scope, data);
+}
+
+/** Each memory's owner name from rows of `memory_owner_names` (also read inside the chat screen's `chat_page_data`). */
+export function ownerNamesFrom(scope: readonly MemorySpace[], rows: Json | null | undefined): Map<string, string> {
+  const byId = new Map(((rows ?? []) as { id: string; name: string }[]).map((r) => [r.id, r.name]));
   const names = new Map<string, string>();
   for (const s of scope) {
     const name = byId.get(s.clientId ?? s.teamId ?? s.projectId ?? "");
