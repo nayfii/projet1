@@ -149,6 +149,11 @@ async function personalContents(supabase: UserClient, job: ExportJob, out: Conte
   out.add(json("personal-memory/personal-memory.json", notes.map((n) => ({ company: companies.get(n.company_id) ?? null, content: n.content, createdAt: n.created_at, updatedAt: n.updated_at }))));
   out.add(text("personal-memory/personal-memory.md", notesMarkdown(notes.map((n) => ({ content: n.content, createdAt: n.created_at })), labels, when)));
 
+  // Their own to-dos on the home page (Mission 26): theirs only, like the notes.
+  const tasks = await readPages((a, b) => supabase.from("personal_tasks").select("id, company_id, title, due_on, done_at, created_at").eq("user_id", me).order("created_at").order("id").range(a, b), strict);
+  out.add(json("tasks/tasks.json", tasks.map((x) => ({ company: companies.get(x.company_id) ?? null, title: x.title, dueOn: x.due_on, doneAt: x.done_at, createdAt: x.created_at }))));
+  out.add(text("tasks/tasks.md", `# ${labels.tasks}\n\n${tasks.length ? tasks.map((x) => `- [${x.done_at ? "x" : " "}] ${x.title}${x.due_on ? ` (${x.due_on})` : ""}`).join("\n") : labels.noContent}\n`));
+
   // Conversations they are in: what RLS shows them (their own, and in shared ones from their starting point).
   const seats = await readPages((a, b) => supabase.from("conversation_participants").select("conversation_id").eq("user_id", me).order("conversation_id").range(a, b), strict);
   const conversations: ExportConversation[] = [];

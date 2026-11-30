@@ -119,6 +119,8 @@ export async function setActionDoneAction(input: { actionId: string; done: boole
   const { error } = await (await createClient()).rpc("set_meeting_action_done", { p_action: parsed.data.actionId, p_done: parsed.data.done });
   if (error) return { ok: false, error: toErrorCode(error) };
   revalidatePath("/meetings", "layout");
+  // The home page lists the same actions ("Aujourd'hui", Mission 26).
+  revalidatePath("/");
   return { ok: true };
 }
 

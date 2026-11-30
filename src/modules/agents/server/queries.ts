@@ -256,6 +256,28 @@ export async function listFavoriteApps(ctx: MemberContext): Promise<Set<string>>
   return new Set((data ?? []).map((f) => f.agent_id));
 }
 
+/**
+ * The viewer's favourite apps that they may run now, by name (the home page's shortcuts, Mission 26): the
+ * same rows and rules as the Applis page (RLS, launch switches, enabled for their role), bounded.
+ */
+export async function favoriteApps(ctx: MemberContext, limit = 4): Promise<AgentDetail[]> {
+  const favorites = await listFavoriteApps(ctx);
+  if (favorites.size === 0) return [];
+  await ensureBuiltinAgents();
+  const supabase = await createClient();
+  const [{ data }, settings, availability] = await Promise.all([
+    supabase.from("agents").select(SELECT).in("id", [...favorites].slice(0, 50)),
+    settingsFor(supabase, ctx.active.companyId),
+    appAvailability(supabase),
+  ]);
+  return (data ?? [])
+    .filter((a) => (a.company_id === null || a.company_id === ctx.active.companyId) && !hiddenAtLaunch(a.builtin_key, availability))
+    .map((a) => toDetail(a, settings.get(a.id), ctx, availability))
+    .filter((a) => a.usable)
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .slice(0, limit);
+}
+
 /** How often each app was started in the company over 30 days (counts only). */
 export async function popularApps(ctx: MemberContext): Promise<Map<string, number>> {
   const supabase = await createClient();

@@ -143,6 +143,32 @@ Decisions still to confirm: docs/DEPENDENCIES_AND_BLOCKERS.md #14.
   with its files and accounts, nothing found again by search, Source Proof or the AI context);
   `tests/unit/data-export-format.test.ts`; `e2e/data-rights.spec.ts` (the four journeys, our console, phone width).
 
+### The home page's daily view (Mission 26, 2026-11-29)
+
+- **What it reads, and how.** "Aujourd'hui", "À regarder", "Reprendre" and the shortcuts are read with the person's
+  own session (RLS) from the modules that own each list (docs/ARCHITECTURE.md §A1.10), in their company, bounded.
+  No service role for any list. Nothing new is readable: each item is one the person already sees on its own page
+  (their meetings' actions, the memories they may read, approvals and confirmation cards asked of them, their own
+  workflows, connections and documents; the administration's "À faire" only for the scopes that show it on
+  `/admin`). Conversation titles and artifacts come from conversations they take part in, and in a group only from
+  the messages they may see (`visible_from_seq`). The Owner and Admins see no colleague's item, conversation or
+  to-do; our team gets nothing (no membership).
+- **"Agenda et e-mails".** Asked by the page once it is shown (`loadAppsBriefingAction`, the person's session). The person's own mailbox and calendar only (connections they own, never a colleague's
+  or the company's), read through the integration door (`runCapability`: tokens server-side, the company's
+  switch, the app granted), only capabilities registered with `uses: "home"` (reads of mail and calendar), shown
+  to that person, stored nowhere, sent to no model; a slow provider is cut at 4 s. Logs carry the provider and an
+  outcome code only. Without a connected app it says why (Google's and Microsoft's apps wait for the founder's OAuth
+  registration, DEPENDENCIES #6) — never invented events or e-mails.
+- **A person's own to-dos** (`personal_tasks`): readable and writable by their owner only (RLS; the owner is the
+  session — no `user_id` grant; no Owner, Admin, Manager, colleague or platform policy), 200 open at most, deleted
+  with the account or the company, included in "Exporter mes données" (`tasks/`).
+- **No model call** when the page opens (no AI summary, docs/ARCHITECTURE.md §A1.10): no Hide question arises.
+- Tests: `tests/integration/home.test.ts` (each section shows only what the person may see; another company and
+  our team get nothing; a member never sees a colleague's to-do, meeting action, approval, card, restricted
+  client's task or private conversation; in a group, only the artifacts written after they joined; to-dos refused
+  to everyone but their owner; the administration's "À faire" by scope; the mailbox read is the person's own),
+  `tests/unit/home.test.ts`, `e2e/home.spec.ts`.
+
 ## 2. Data sent to AI providers
 
 Every AI call is built by our server. Providers receive one self-contained request and are not asked to keep anything (no assistants, threads, files or vector stores on their side).
@@ -251,6 +277,7 @@ Every AI call is built by our server. Providers receive one self-contained reque
 | Data exports (Mission 07 part 2) | `data_exports` (kind, status, parts' paths and sizes, dates), bucket `data-exports` (private, 50 MB per file, ZIP only) | Readable by the person who asked only (RLS and storage rules; no Owner, colleague or our team); kept 24 hours, then removed by our clock |
 | Files to remove (Mission 07 part 2) | `storage_purge_queue` (bucket, path, reason, attempts) | Paths of files whose rows were deleted (an account, a company, an expired export), removed by our server; **no access for signed-in people**; no content |
 | Company deletion (Mission 07 part 2) | `companies.deletion_requested_at`, `deletion_due_at`, `deletion_requested_by` | Readable by the company's members (the banner) and, as a date, by our console |
+| A person's own to-dos (Mission 26) | `personal_tasks` (company, owner, title, optional day, done or not, dates) | Readable and writable by their owner only (RLS; no Owner, Admin or our team); 200 open per person; deleted with the account or the company; in the person's data export |
 | Usage | `usage_events` | Token counts, credits, estimated cost, model, status (chat, embeddings, memory tasks). No content |
 | Activity | `audit_log` | Ids and settings only (e.g. "request blocked: personal limit"). No content |
 

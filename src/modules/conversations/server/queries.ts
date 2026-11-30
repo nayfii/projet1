@@ -63,6 +63,32 @@ export async function listConversations(
 
 export type ConversationListItem = Awaited<ReturnType<typeof listConversations>>[number];
 
+/**
+ * The sidebar's recent conversations (30), read once per request: the member layout and the home page
+ * (Mission 26, "Reprendre") share this one query.
+ */
+export const recentConversations = cache((companyId: string, meId: string) => listConversations(companyId, { limit: 30, meId }));
+
+/**
+ * The newest answers holding an artifact (a document, a sheet, slides, code, an app) in the given
+ * conversations — the person's recent ones —, read with their session (RLS: only messages they may see, from
+ * their starting point in a group). Bounded: a few messages; the caller reads the artifacts' titles.
+ */
+export async function recentArtifactMessages(conversationIds: string[], limit = 6) {
+  if (conversationIds.length === 0) return [];
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("messages")
+    .select("id, conversation_id, content, created_at")
+    .in("conversation_id", conversationIds.slice(0, 8))
+    .eq("author_type", "assistant")
+    .is("superseded_at", null)
+    .like("content", "%```artifact-%")
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  return (data ?? []).map((m) => ({ id: m.id, conversationId: m.conversation_id, content: m.content, createdAt: m.created_at }));
+}
+
 /** Loaded once per request (the page and its title both need it). */
 export const getConversation = cache(async function getConversation(conversationId: string) {
   const supabase = await createClient();

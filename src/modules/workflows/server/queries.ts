@@ -88,6 +88,41 @@ export async function workflowForEditor(ctx: MemberContext, id: string) {
   };
 }
 
+/** A run that stopped on an error or a limit rather than by someone's choice (a pause, a refusal). */
+const CHOSEN_STOPS = new Set(["paused", "cancelled", "approval_refused"]);
+
+/**
+ * The workflows this person is the author of whose latest real run (not a test) in the last 7 days failed or
+ * was stopped by a limit (approval expired, budget, steps…): for the home page's "À regarder". Bounded; read with
+ * their session (a run is readable by whoever may edit its workflow).
+ */
+export async function myWorkflowProblems(ctx: MemberContext, limit = 5): Promise<{ workflowId: string; name: string; status: "failed" | "cancelled"; errorCode: string | null; at: string }[]> {
+  const supabase = await createClient();
+  const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  // One request: the runs of the workflows they are the author of (the join filters on the workflow's author).
+  const { data: runs } = await supabase
+    .from("workflow_runs")
+    .select("workflow_id, status, error_code, created_at, finished_at, workflow:workflows!inner(name, owner_id)")
+    .eq("company_id", ctx.active.companyId)
+    .eq("workflow.owner_id", ctx.user.id)
+    .eq("mode", "live")
+    .gte("created_at", since)
+    .order("created_at", { ascending: false })
+    .limit(200);
+  const latest = new Map<string, NonNullable<typeof runs>[number]>();
+  for (const r of runs ?? []) if (!latest.has(r.workflow_id)) latest.set(r.workflow_id, r);
+  return [...latest.values()]
+    .filter((r) => r.status === "failed" || (r.status === "cancelled" && r.error_code !== null && !CHOSEN_STOPS.has(r.error_code)))
+    .slice(0, limit)
+    .map((r) => ({
+      workflowId: r.workflow_id,
+      name: (r.workflow as unknown as { name: string } | null)?.name ?? "",
+      status: r.status as "failed" | "cancelled",
+      errorCode: r.error_code,
+      at: r.finished_at ?? r.created_at,
+    }));
+}
+
 /**
  * What waits for this person's yes or no ("À valider"): live requests only, newest first. Read with
  * their own session: the database shows a request to the person asked and nobody else.

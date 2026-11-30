@@ -42,7 +42,7 @@ database changes are additive migrations only (`migrations-safety.test.ts`); pro
 | 23 | Agent engine | 08, 18, 21 | Planned | matrix AGT rows |
 | 24 | Cendr Meeting capture | 07, 06 | **Step A done 2026-11-29** (record / import, background transcription and report, link, chat with Source Proof, rights, deletion; docs/MEETINGS.md). Left: real-model checks (OpenAI credit), the worker hosted for video imports; step B | dictation pipeline to reuse |
 | 25 | Cendr Meeting intelligence | 24, 12 | **Step B done 2026-11-29** (speakers with manual correction, report templates per kind, actions with owner and state, follow-up draft sent only through a confirmation card, next meeting's brief, comparison, workflow trigger, access audit; docs/MEETINGS.md §11). Left: founder decisions (retention, consent, memory from meetings — DEP #12), real-model checks (OpenAI credit), CRM (needs a CRM plugin), step C | Meeting Minutes app to reuse |
-| 26 | Daily intelligence & home | 12, 18, 21 | Planned | home page, Studio overview patterns |
+| 26 | Daily intelligence & home | 12, 18, 21 | **Done 2026-11-29** (HOME-01–07: Today, À regarder, Reprendre, Agenda et e-mails, shortcuts by role; every list from its own module with the person's session, streamed, no model call). Left: scenario G's real mail and calendar (OAuth apps, DEPENDENCIES #6), PM tools | home page, Studio overview patterns |
 | 27 | Design system & light mode | — | **Light mode done 2026-11-28** (pulled forward); accessibility and visual checks planned | CLAUDE.md §14, MOTION.md |
 | 28 | Performance, fluidity & cost | 04 | Continuous (gate in every mission) + dedicated pass. **Pass 1 done 2026-11-29** (hotspots 1–7 of PERFORMANCE_BASELINE, measured: §7); pass 2 planned | PERFORMANCE_BASELINE |
 | 29 | End-to-end & enterprise readiness | most | Planned | scenarios A–O |
@@ -222,6 +222,23 @@ Reuses dictation's capture and transcription, the Meeting Minutes app, clients/p
 
 ### 26 — Daily intelligence & home
 - **Plan**: keep the home's checklist and tiles; add Today (manual tasks + tasks from meetings/workflows/agents with their source), Attention Center (approvals, blocked workflows, expired connections), Continue Working; briefing from real sources only (calendar/mail once connected); snapshots computed in the background, never LLM calls on open. **Acceptance**: scenario G (needs integrations).
+- **Done 2026-11-29** (docs/ARCHITECTURE.md §A1.10, FEATURE_MATRIX HOME-01–07): the greeting, date and setup steps
+  stay; five cards stream on their own (`home/ui/sections.tsx`): **Aujourd'hui** — a person's own to-dos (new minimal
+  table `personal_tasks`, owner-only, why in ARCHITECTURE §A1.10), their meetings' actions (ticked with the meetings'
+  own action), tasks and deadlines from the memories they may read that name them, workflow approvals and
+  confirmation cards waiting for them, each with its source and link, ordered by urgency; **À regarder** — failed or
+  limit-stopped workflows they own, expired connections, failed documents, credits, memory decisions waiting, and the
+  administration's "À faire" by scope (one shared rule with `/admin`); **Reprendre** — recent conversations (the
+  sidebar's own read), meetings, documents, artifacts (in a group, only what they may see) and clients; **Agenda et
+  e-mails** — the person's own connected mailbox and calendar through the integration door, or why not yet (honest
+  "Pas encore disponible" in production); **Raccourcis** by role and favourite apps. A one-line briefing is counted
+  from the lists. **No AI summary** (decided: the lists already say it; no model call on open, nothing to
+  pre-compute). Migration `20261129972601_home_today.sql` (additive). Tests: `tests/unit/home.test.ts`,
+  `tests/integration/home.test.ts` (each section shows only what the person may see; another company and our team
+  get nothing), `e2e/home.spec.ts`; measures: PERFORMANCE_BASELINE §7.13.
+- **Left**: real Google / Microsoft mail and calendar (OAuth apps, DEPENDENCIES #6; the calendar path has no simulated
+  provider, so it is untested until then); PM tools (none connectable: "Bientôt"); ticking a memory task from the home
+  (it opens its memory); an AI-written summary if the founder wants one (background, per reader, credits).
 
 ### 27 — Design system & light mode (pulled forward)
 - **Objective**: in Clair, a light-grey background and whiter foreground surfaces, each nested level distinct (founder, master protocol Part XII), without touching Sombre.

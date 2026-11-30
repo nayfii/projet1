@@ -63,6 +63,8 @@ export const ERROR_CODES = [
   "deletion_scheduled",
   "grace_over",
   "company_deleting",
+  // A person's own lists (personal memory notes, the home page's to-dos, Mission 26).
+  "limit_reached",
   "unknown",
 ] as const;
 

@@ -138,3 +138,112 @@ export async function projectsAvailable(): Promise<boolean> {
   const { error } = await (await createClient()).from("projects").select("id", { head: true }).limit(1);
   return !error;
 }
+
+// ─── For the home page's daily view (Mission 26) ────────────────────────────────────────────────
+
+type SpaceRef = {
+  kind: "company" | "client" | "team" | "project";
+  client: { name: string; archived_at: string | null } | null;
+  team: { name: string } | null;
+  project: { name: string; archived_at: string | null } | null;
+} | null;
+
+/** A task or a deadline (Consciousness 2.0 kinds, docs/CONSCIOUSNESS.md §10.1) from a memory this person may read. */
+export type MemoryTodo = {
+  id: string;
+  kind: "task" | "deadline";
+  title: string;
+  owner: string | null;
+  authoredByMe: boolean;
+  due: string | null;
+  createdAt: string;
+  spaceId: string;
+  where: { kind: "company" | "client" | "team" | "project"; name: string | null };
+};
+
+/**
+ * Current tasks and deadlines that may concern this person, newest first, bounded: in the memories they may read
+ * (RLS on every row), not done, not of an archived client or project, written by them or naming them
+ * (`firstName`, matched loosely here; the caller keeps those that really concern them, `home/rules.ts`).
+ */
+export async function memoryTodosFor(ctx: MemberContext, firstName: string | null, limit = 40): Promise<MemoryTodo[]> {
+  const supabase = await createClient();
+  // A name goes into the filter only as letters (no PostgREST syntax can come from a profile).
+  const word = (firstName ?? "").normalize("NFC").replace(/[^\p{L}'-]+/gu, "").slice(0, 40);
+  const filter = word.length >= 2 ? `author_id.eq.${ctx.user.id},attributes->>owner.ilike.*${word}*` : `author_id.eq.${ctx.user.id}`;
+  const { data } = await supabase
+    .from("memory_entries")
+    .select(
+      "id, kind, title, attributes, author_id, created_at, space_id, space:memory_spaces!memory_entries_space_id_company_id_fkey(kind, client:clients(name, archived_at), team:teams(name), project:projects(name, archived_at))",
+    )
+    .eq("company_id", ctx.active.companyId)
+    .in("kind", ["task", "deadline"])
+    .eq("status", "active")
+    .or(filter)
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  return (data ?? []).flatMap((e) => {
+    const attributes = (e.attributes ?? {}) as { owner?: unknown; due?: unknown; date?: unknown; done?: unknown };
+    if (attributes.done === true) return [];
+    const space = e.space as unknown as SpaceRef;
+    if (space?.client?.archived_at || space?.project?.archived_at) return [];
+    const due = typeof attributes.due === "string" ? attributes.due : typeof attributes.date === "string" ? attributes.date : null;
+    return [
+      {
+        id: e.id,
+        kind: e.kind as MemoryTodo["kind"],
+        title: e.title,
+        owner: typeof attributes.owner === "string" && attributes.owner.trim() ? attributes.owner.trim() : null,
+        authoredByMe: e.author_id === ctx.user.id,
+        due,
+        createdAt: e.created_at,
+        spaceId: e.space_id,
+        where: { kind: space?.kind ?? "company", name: space?.client?.name ?? space?.team?.name ?? space?.project?.name ?? null },
+      },
+    ];
+  });
+}
+
+/** Documents this person added whose reading failed in the last 30 days (newest first, bounded). */
+export async function myFailedDocuments(ctx: MemberContext, limit = 5) {
+  const supabase = await createClient();
+  const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
+  const { data } = await supabase
+    .from("documents")
+    .select("id, filename, space_id, error_code, updated_at")
+    .eq("company_id", ctx.active.companyId)
+    .eq("uploaded_by", ctx.user.id)
+    .eq("status", "failed")
+    .gte("updated_at", since)
+    .order("updated_at", { ascending: false })
+    .limit(limit);
+  return (data ?? []).map((d) => ({ id: d.id, filename: d.filename, spaceId: d.space_id, errorCode: d.error_code, at: d.updated_at }));
+}
+
+/** The documents this person added lately and that are ready (to open again from the home). */
+export async function myRecentDocuments(ctx: MemberContext, limit = 4) {
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("documents")
+    .select("id, filename, space_id, created_at")
+    .eq("company_id", ctx.active.companyId)
+    .eq("uploaded_by", ctx.user.id)
+    .eq("status", "ready")
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  return (data ?? []).map((d) => ({ id: d.id, filename: d.filename, spaceId: d.space_id, at: d.created_at }));
+}
+
+/**
+ * What the Conscience page asks this person to decide, counted: proposals waiting for them (their own
+ * contradictions and suggestions, promotions into a memory they may write — RLS decides) and requests for
+ * access to a client they may grant (not their own).
+ */
+export async function memoryDecisionsWaiting(ctx: MemberContext): Promise<{ proposals: number; accessRequests: number }> {
+  const supabase = await createClient();
+  const [proposals, requests] = await Promise.all([
+    supabase.from("memory_suggestions").select("id", { count: "exact", head: true }).eq("company_id", ctx.active.companyId).eq("status", "pending"),
+    supabase.from("client_access_requests").select("id", { count: "exact", head: true }).eq("company_id", ctx.active.companyId).eq("status", "pending").neq("requester_id", ctx.user.id),
+  ]);
+  return { proposals: proposals.count ?? 0, accessRequests: requests.count ?? 0 };
+}

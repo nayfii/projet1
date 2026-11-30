@@ -103,7 +103,8 @@
     "company_name_mismatch": "The name you typed does not match the company's name.",
     "deletion_scheduled": "The company's deletion is already scheduled.",
     "grace_over": "The grace period is over: the deletion is under way and can no longer be cancelled.",
-    "company_deleting": "The company's deletion is scheduled: AI and connected apps are stopped."
+    "company_deleting": "The company's deletion is scheduled: AI and connected apps are stopped.",
+    "limit_reached": "Limit reached: finish or delete some before adding more."
   },
   "auth": {
     "signInTitle": "Sign in",
@@ -359,22 +360,123 @@
   "home": {
     "greeting": "Hello",
     "greetingNamed": "Hello {name}",
-    "subtitle": "Your workspace at {company}.",
     "finishSetup": "Your workspace isn't fully set up yet.",
     "finishSetupCta": "Finish setup",
     "askTitle": "Ask the AI",
-    "askBody": "ChatGPT, Claude and Gemini in one place.",
     "clientsTitle": "Your clients",
-    "clientsBody": "{count, plural, =0 {No clients yet} one {# client available} other {# clients available}}",
     "memoryTitle": "Company memory",
-    "memoryBody": "Procedures, offers and rules, always up to date.",
     "libraryTitle": "Apps",
-    "libraryBody": "Ready-made apps for every team: proposals, invoices, contracts, minutes…",
     "setupTitle": "Getting started · {done}/{total}",
     "setup": {
       "invite": "Invite your team",
       "client": "Add a first client",
       "document": "Add a first document"
+    },
+    "today": {
+      "title": "Today",
+      "listLabel": "What you have to do",
+      "emptyTitle": "Nothing to do for now",
+      "emptyBody": "Your meetings' actions, the tasks in your memories and what waits for your approval will show here. Add your own tasks too.",
+      "markDone": "Mark “{title}” as done",
+      "delete": "Delete “{title}”",
+      "failed": "This change could not be saved. Try again.",
+      "doneToast": "Done.",
+      "expires": "expires {when}",
+      "dueText": "due: {due}",
+      "overdue": "{days, plural, =1 {one day late} other {# days late}}",
+      "dueToday": "today",
+      "dueTomorrow": "tomorrow",
+      "dueOn": "due {date}",
+      "approvalTitle": "Approve: {workflow}",
+      "pluginTitle": "{what} · {app}",
+      "review": "Review",
+      "confirm": "Confirm or cancel",
+      "showMore": "{count, plural, =1 {Show 1 more} other {Show # more}}",
+      "showLess": "Show less",
+      "addPlaceholder": "Add a task…",
+      "addLabel": "New task",
+      "addDue": "Due date (optional)",
+      "add": "Add",
+      "source": {
+        "task": "Added by you",
+        "meeting": "Meeting “{title}”",
+        "memoryTask": "Task · {where}",
+        "deadline": "Deadline · {where}",
+        "approval": "A workflow waits for your approval",
+        "pluginChat": "Proposed in “{title}”",
+        "pluginMeeting": "Meeting “{title}”"
+      }
+    },
+    "briefing": {
+      "line": "Today: {parts}.",
+      "calm": "Nothing urgent today.",
+      "todo": "{count, plural, =1 {1 thing to do} other {# things to do}}",
+      "late": "{count, plural, =1 {1 late} other {# late}}",
+      "waiting": "{count, plural, =1 {1 waits for your answer} other {# wait for your answer}}",
+      "attention": "{count, plural, =1 {1 thing to look at} other {# things to look at}}"
+    },
+    "attention": {
+      "title": "Worth a look",
+      "none": "All good: nothing blocked or close to a limit.",
+      "unknownReason": "a step failed",
+      "items": {
+        "workflowFailed": "The workflow “{name}” stopped: {reason}",
+        "connectionExpired": "Your {provider} connection has expired: reconnect it.",
+        "connectionError": "Your {provider} connection is not answering properly.",
+        "documentFailed": "The document “{name}” could not be read.",
+        "memoryProposals": "{count, plural, =1 {1 memory proposal waits for your opinion.} other {# memory proposals wait for your opinion.}}",
+        "accessRequests": "{count, plural, =1 {1 request for access to a client waits for your decision.} other {# requests for access to a client wait for your decision.}}",
+        "pluginRequests": "{count, plural, =1 {1 request to allow a plugin waits for your decision.} other {# requests to allow plugins wait for your decision.}}"
+      }
+    },
+    "continue": {
+      "title": "Pick up where you left off",
+      "emptyTitle": "Your recent work will show here",
+      "emptyBody": "Your recent conversations, meetings, documents and clients, to continue where you left off.",
+      "untitled": "New conversation",
+      "clients": "Your recent clients",
+      "kind": {
+        "conversation": "Conversation",
+        "meeting": "Meeting",
+        "document": "Document",
+        "artifact": "In a conversation"
+      },
+      "artifactKind": {
+        "document": "Document",
+        "sheet": "Spreadsheet",
+        "slides": "Presentation",
+        "code": "Code",
+        "html": "App"
+      }
+    },
+    "apps": {
+      "title": "Calendar and e-mail",
+      "noTitle": "(no title)",
+      "plugins": "Plugins",
+      "expired": "Your {app} connection has expired.",
+      "unreachable": "{app} did not answer for now.",
+      "calendar": {
+        "title": "Your calendar today",
+        "empty": "Nothing left in your {app} calendar today.",
+        "connect": "Connect your calendar to see today's meetings here:",
+        "unavailable": "Not available yet: Google and Microsoft must first approve Cendr's apps."
+      },
+      "email": {
+        "title": "Your latest e-mails",
+        "empty": "No recent e-mail in {app}.",
+        "connect": "Connect your mailbox to see your latest e-mails here:",
+        "unavailable": "Not available yet: Google and Microsoft must first approve Cendr's apps."
+      },
+      "failed": "Your calendar and e-mail could not be read for now."
+    },
+    "shortcuts": {
+      "title": "Shortcuts",
+      "meeting": "Record a meeting",
+      "clientAccess": "Client access",
+      "invite": "Invite a colleague",
+      "admin": "Administration",
+      "favorites": "Your favourite apps",
+      "noFavorites": "Add favourites from"
     }
   },
   "profile": {
@@ -3935,7 +4037,8 @@
       "chat": "chat",
       "memory": "Consciousness",
       "workflow": "workflows",
-      "meeting": "meetings"
+      "meeting": "meetings",
+      "home": "home page"
     },
     "capability": {
       "gmail_search": "Search e-mails",
@@ -5051,6 +5154,7 @@
       "client": "Client",
       "files": "Files",
       "personalMemory": "What the AI knows about me",
+      "tasks": "My tasks",
       "memoryEntries": "Memory entries",
       "transcript": "Transcript",
       "summary": "Summary",
@@ -5096,6 +5200,7 @@
       "parts": {
         "profile": "your profile and settings",
         "personal-memory": "what the AI knows about you",
+        "tasks": "your own tasks (home page)",
         "conversations": "your conversations (in shared ones, the messages you see) and the files you attached",
         "memory": "memory entries",
         "documents": "documents (original files)",

@@ -38,7 +38,7 @@ export async function listClients(companyId: string, { includeArchived = false }
 export type ClientRow = Awaited<ReturnType<typeof listClients>>[number];
 
 /** Clients this person can open (RLS), for the sidebar, pickers and client detection in the chat. */
-export async function listClientsLite(companyId: string) {
+export const listClientsLite = cache(async function listClientsLite(companyId: string) {
   const supabase = await createClient();
   const { data } = await supabase
     .from("clients")
@@ -48,6 +48,17 @@ export async function listClientsLite(companyId: string) {
     .order("name")
     .limit(500);
   return (data ?? []).map((c) => ({ id: c.id, name: c.name, visibility: c.visibility }));
+});
+
+/**
+ * The clients worked on lately first (from the person's recent conversations), then the others by name: the
+ * sidebar's Clients and the home page's "Reprendre" (Mission 26).
+ */
+export function recentClientsFirst<C extends { id: string }>(clients: C[], conversations: { clientId: string | null }[], limit: number): C[] {
+  const recentIds = [...new Set(conversations.flatMap((c) => (c.clientId ? [c.clientId] : [])))];
+  const byId = new Map(clients.map((c) => [c.id, c]));
+  const recent = recentIds.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []));
+  return [...recent, ...clients.filter((c) => !recentIds.includes(c.id))].slice(0, limit);
 }
 
 export type ClientLite = Awaited<ReturnType<typeof listClientsLite>>[number];
