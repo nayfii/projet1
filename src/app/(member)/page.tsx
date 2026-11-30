@@ -11,41 +11,43 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { hasImported } from "@/modules/knowledge-import/server/queries";
 import { AppsBriefingCard } from "@/modules/home/ui/apps-briefing";
-import { recentConversations } from "@/modules/conversations/server/queries";
 import { listClientsLite } from "@/modules/clients/server/queries";
+import { companyMembers } from "@/modules/home/server/daily";
 import { AttentionSection, BriefingLine, ContinueSection, HomeCard, RowsSkeleton, ShortcutsSection, TodaySection } from "@/modules/home/ui/sections";
 
-/** The setup checklist (CLAUDE.md §11): what onboarding no longer asks, done when the company has it. */
+/**
+ * The setup checklist (CLAUDE.md §11): what onboarding no longer asks, done when the company has it. The members and
+ * clients are reads the member layout and the home's sections already make (React cache: no second request).
+ */
 async function setupCounts(ctx: MemberContext) {
   const supabase = await createClient();
   const companyId = ctx.active.companyId;
-  const [members, invitations, documents, clients] = await Promise.all([
-    supabase.from("company_members").select("user_id", { count: "exact", head: true }).eq("company_id", companyId).eq("status", "active"),
+  const [members, clients, invitations, documents] = await Promise.all([
+    companyMembers(companyId),
+    listClientsLite(companyId),
     supabase.from("invitations").select("id", { count: "exact", head: true }).eq("company_id", companyId).is("accepted_at", null).is("revoked_at", null),
     supabase.from("documents").select("id", { count: "exact", head: true }).eq("company_id", companyId),
-    supabase.from("clients").select("id", { count: "exact", head: true }).eq("company_id", companyId).is("archived_at", null),
   ]);
-  return { team: (members.count ?? 0) > 1 || (invitations.count ?? 0) > 0, documents: (documents.count ?? 0) > 0, clients: (clients.count ?? 0) > 0 };
+  return { team: members.filter((m) => m.status === "active").length > 1 || (invitations.count ?? 0) > 0, documents: (documents.count ?? 0) > 0, clients: clients.length > 0 };
 }
 
 /**
- * The home page (Mission 26): a calm daily view. The greeting and the setup steps come at once; then, each
- * streamed on its own so the page never waits for its slowest part: "Aujourd'hui" (what is mine to do, from
- * every source), "À regarder" (what is broken or close to a limit), "Reprendre" (recent work), "Agenda et
- * e-mails" (from the person's own connected apps, or why not yet) and shortcuts. Everything is read with the
- * person's own session; no model is called when the page opens.
+ * The home page (Mission 26): a calm daily view. The greeting and the setup steps come at once (the only reads the
+ * page waits for); then, each streamed on its own so the page never waits for its slowest part: "Aujourd'hui" (what
+ * is mine to do, from every source), "À regarder" (what is broken or close to a limit), "Reprendre" (recent work)
+ * and shortcuts; "Agenda et e-mails" (from the person's own connected apps, or why not yet) is asked once the page
+ * is shown. Everything is read with the person's own session; no model is called when the page opens.
  */
 export default async function HomePage() {
   const ctx = await requireMember();
-  const [t, tPassword, tImport, format] = await Promise.all([getTranslations("home"), getTranslations("password"), getTranslations("knowledgeImport"), getFormatter()]);
   const canSetUp = hasScope(ctx.active, "company");
-  const [counts, imported] = await Promise.all([
+  const [t, tPassword, tImport, format, counts, imported] = await Promise.all([
+    getTranslations("home"),
+    getTranslations("password"),
+    getTranslations("knowledgeImport"),
+    getFormatter(),
     canSetUp ? setupCounts(ctx) : Promise.resolve(null),
     hasImported(ctx),
-    // The member layout's own reads (the same requests, React cache): the sections below start theirs once the
-    // frame's are done, so the frame is sent without waiting behind them (PERFORMANCE_BASELINE §7.13).
-    recentConversations(ctx.active.companyId, ctx.user.id),
-    listClientsLite(ctx.active.companyId),
   ]);
   const firstName = ctx.profile.fullName?.split(" ")[0];
   const setupPending = canSetUp && !ctx.active.onboardingCompletedAt;

@@ -14,7 +14,7 @@ import type { CompanyTodo } from "@/modules/organizations/company-todos";
 import { listMembers } from "@/modules/organizations/server/queries";
 import { getMyQuota } from "@/modules/usage/server/quota";
 import { myWorkflowProblems, pendingApprovals } from "@/modules/workflows/server/queries";
-import { concernsMe, HOME_LIMITS, mixRecent, plainName, readDay, sortToday, type ContinueItem, type TodayItem } from "../rules";
+import { concernsMe, HOME_LIMITS, mixRecent, readDay, sortToday, type ContinueItem, type TodayItem } from "../rules";
 
 /**
  * The home page's daily view (Mission 26, docs/ARCHITECTURE.md §A3 "Daily view"). Each section is read on its
@@ -24,7 +24,8 @@ import { concernsMe, HOME_LIMITS, mixRecent, plainName, readDay, sortToday, type
  * without it rather than failing the page.
  */
 
-const members = cache(listMembers);
+/** The company's people, read once per request: the checklist, "Aujourd'hui" (whose task) and the administration's "À faire" share it. */
+export const companyMembers = cache(listMembers);
 
 async function safe<T>(source: string, read: Promise<T>, fallback: T): Promise<T> {
   try {
@@ -55,17 +56,17 @@ export const TODAY_MAX = 30;
 /** "Aujourd'hui": what is mine to do, from every source, in one order (`sortToday`). */
 export const loadToday = cache(async (ctx: MemberContext): Promise<TodayItem[]> => {
   const firstName = ctx.profile.fullName?.trim().split(/\s+/)[0] ?? null;
-  const [tasks, actions, todos, approvals, cards] = await Promise.all([
+  // The colleagues' names are read beside the rest (not after the tasks: no second wait); shared, see `companyMembers`.
+  const [tasks, actions, todos, approvals, cards, people] = await Promise.all([
     safe("tasks", myTasks(ctx), []),
     safe("meeting_actions", myMeetingActions(ctx, 20), []),
     safe("memory_todos", memoryTodosFor(ctx, firstName, 40), []),
     safe("approvals", pendingApprovals(ctx), []),
     safe("plugin_cards", myPendingPluginActions(ctx, 10), []),
+    firstName ? safe("members", companyMembers(ctx.active.companyId), []) : Promise.resolve([]),
   ]);
   // A task naming only a first name is theirs unless a colleague has the same first name (as meetings assign).
-  const mine = ctx.profile.fullName ? plainName(ctx.profile.fullName) : "";
-  const needColleagues = todos.some((t) => t.owner && plainName(t.owner) !== mine);
-  const colleagues = needColleagues ? (await safe("members", members(ctx.active.companyId), [])).filter((m) => m.status === "active" && m.userId !== ctx.user.id).map((m) => m.fullName ?? "") : [];
+  const colleagues = people.filter((m) => m.status === "active" && m.userId !== ctx.user.id).map((m) => m.fullName ?? "");
   const items: TodayItem[] = [
     ...tasks,
     ...actions.map((a): TodayItem => ({ kind: "meeting_action", id: a.id, title: a.action, dueText: a.due, dueOn: readDay(a.due), createdAt: a.meetingDate, meetingId: a.meetingId, meetingTitle: a.meetingTitle })),
@@ -93,7 +94,7 @@ export const loadAttention = cache(async (ctx: MemberContext): Promise<Attention
     safe("documents", myFailedDocuments(ctx, 3), []),
     safe("memory_decisions", memoryDecisionsWaiting(ctx), { proposals: 0, accessRequests: 0 }),
     safe("plugin_requests", pluginRequestsToDecide(ctx), 0),
-    safe("company_todos", loadCompanyTodos(ctx, quota, members), []),
+    safe("company_todos", loadCompanyTodos(ctx, quota, companyMembers), []),
     quota,
   ]);
   const items: AttentionItem[] = [];
@@ -113,23 +114,15 @@ export const loadAttention = cache(async (ctx: MemberContext): Promise<Attention
   return items.slice(0, HOME_LIMITS.attention);
 });
 
-/**
- * What is mine to do comes first: "Aujourd'hui" and "À regarder" (and the briefing line counted from them, the page's
- * largest text) are read before the other sections start theirs. Measured (PERFORMANCE_BASELINE §7.13): some twenty
- * reads started at once queue on the database's connections, and the line people read first waited for all of them.
- * The others follow at once; a failure of either never holds them.
- */
-export const afterEssentials = cache(async (ctx: MemberContext): Promise<void> => {
-  await Promise.allSettled([loadToday(ctx), loadAttention(ctx)]);
-});
-
 /** "Reprendre": recent conversations (the sidebar's), meetings, documents and artifacts; the clients worked on lately. */
 export const loadContinue = cache(async (ctx: MemberContext): Promise<{ items: ContinueItem[]; clients: { id: string; name: string }[] }> => {
-  const conversations = (await safe("conversations", recentConversations(ctx.active.companyId, ctx.user.id), [])).filter((c) => !c.archivedAt);
-  const [meetings, documents, artifactMessages, clients] = await Promise.all([
+  // Everything starts at once; only the artifacts wait for the conversations (the layout's read, usually done).
+  const conversationsRead = safe("conversations", recentConversations(ctx.active.companyId, ctx.user.id), []).then((list) => list.filter((c) => !c.archivedAt));
+  const [conversations, meetings, documents, artifactMessages, clients] = await Promise.all([
+    conversationsRead,
     safe("meetings", listMeetings(ctx, 4), []),
     safe("documents", myRecentDocuments(ctx, 4), []),
-    safe("artifacts", recentArtifactMessages(conversations.slice(0, 6).map((c) => c.id), 6), []),
+    conversationsRead.then((list) => safe("artifacts", recentArtifactMessages(list.slice(0, 6).map((c) => c.id), 6), [])),
     safe("clients", listClientsLite(ctx.active.companyId), []),
   ]);
   const artifacts: ContinueItem[] = [];

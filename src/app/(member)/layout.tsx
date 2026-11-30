@@ -15,10 +15,16 @@ import { CompanyDeletionBanner } from "@/modules/lifecycle/ui/deletion-banner";
 /** Member app: every signed-in employee of an active company. */
 export default async function MemberLayout({ children }: { children: React.ReactNode }) {
   const ctx = await requireMember();
-  const t = await getTranslations("nav");
-  const tRoles = await getTranslations("roles");
-  // One read each per request, shared with the home page (React cache).
-  const [conversations, clients] = await Promise.all([recentConversations(ctx.active.companyId, ctx.user.id), listClientsLite(ctx.active.companyId)]);
+  // Everything the frame needs, at once (the reads are shared with the home page through React cache).
+  const [t, tRoles, conversations, clients, messages, locale, labels] = await Promise.all([
+    getTranslations("nav"),
+    getTranslations("roles"),
+    recentConversations(ctx.active.companyId, ctx.user.id),
+    listClientsLite(ctx.active.companyId),
+    clientMessages("member"),
+    getLocale(),
+    getShellLabels(),
+  ]);
   // The clients worked on lately first (from recent conversations), then the others by name.
   const sidebarClients = recentClientsFirst(clients, conversations, 6);
 
@@ -45,7 +51,7 @@ export default async function MemberLayout({ children }: { children: React.React
 
   return (
     // The member app's client components get its messages only (src/i18n/client-namespaces.ts).
-    <NextIntlClientProvider messages={await clientMessages("member")}>
+    <NextIntlClientProvider messages={messages}>
       <ChatListProvider initial={conversations} meId={ctx.user.id}>
         <AppShell
           sections={sections}
@@ -63,8 +69,8 @@ export default async function MemberLayout({ children }: { children: React.React
               <ChatSidebarSection />
             </>
           }
-          locale={(await getLocale()) as "fr" | "en"}
-          labels={await getShellLabels()}
+          locale={locale as "fr" | "en"}
+          labels={labels}
         >
           {/* The company's deletion is scheduled: when, and why the AI stopped (Mission 07 part 2). */}
           <CompanyDeletionBanner dueAt={ctx.active.deletionDueAt} owner={ctx.active.role === "owner"} />

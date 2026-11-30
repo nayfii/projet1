@@ -914,3 +914,43 @@ no duplicates); the place to win next is the database's per-request cost (`priva
 *Animations*: the two columns rise once (`.motion-stagger-rise`, no fade); streamed content replaces its skeleton
 (which appears only after 150 ms) without a fade, because the largest text is streamed (MOTION principle 6); a tick,
 an added to-do or a refresh keeps the same elements (no entrance replayed). CLS 0 in every run.
+
+**Round 2 (2026-11-30): is it the measuring, and what the server still costs.** The 20 % rule is not met; asked to
+check whether `next start` serving the stylesheet from the same busy process explains it, and to cut the server's
+cost, with the same method and a **warm** variant (one visit first in the same context, then 7 measured visits with
+the static files in the HTTP cache: what a person who comes back every morning sees).
+
+*Changes measured (built, not by guess)*: the page waits only for what its frame draws (no up-front wait on the
+layout's reads; they are shared through React `cache`); the layout awaits its seven inputs together instead of one
+after another; no section waits for another (`afterEssentials` removed; the shortcuts drawn at once, only the
+favourites stream); inside a section every read starts at once (the colleagues' names beside the tasks, "Reprendre"'s
+reads beside the conversations); the checklist reuses the shared members and clients reads (2 requests fewer for an
+Owner).
+
+| Home, busy day, Owner (median) | Before (`1b2a386`), load 5.0–5.2 | Round 2, load 3.0–3.7 | Round 2 again, load 3.9–4.0 | Round 2 + the page awaiting the layout's reads, load 4.2–4.7 |
+|---|---:|---:|---:|---:|
+| Server first byte / last byte | 62 / 70 ms | 85 / 102 ms | 105 / 123 ms | 108 / 161 ms |
+| Cold: TTFB · document complete · stylesheet received | 60 · 75 · 93 ms | 112 · 124 · 156 ms | 99 · 151 · 148 ms | 92 · 130 · 139 ms |
+| Cold: FCP · LCP (p90) | 200 · 200 (284) | 268 · 280 (536) | 268 · 516 (632) | 244 · 292 (584) |
+| Warm: TTFB · document complete · stylesheet ready | 62 · 77 · 82 ms | 93 · 136 · 114 ms | 97 · 132 · 115 ms | 99 · 138 · 118 ms |
+| Warm: FCP · LCP (p90) | 140 · 140 (160) | 196 · 268 (532) | 204 · 208 (516) | 188 · 472 (656) |
+| CLS · HTML · JS transferred cold | 0 · 63 KB · 393.6 KB | 0 · 74 KB · 398.6 KB | 0 · 74 KB · 398.6 KB | 0 · 75 KB · 398.6 KB |
+
+*What it shows*:
+1. **Not a measuring artifact.** With the stylesheet and scripts already cached (warm), the first paint still comes
+   about 60 ms after the document is complete, before and after; FCP follows the server's last byte, not the
+   stylesheet. Warm FCP is +40–46 % (140 → 196–204 ms), cold +34 % (200 → 268 ms) — measured with the baseline under
+   a *higher* load than the new page.
+2. **The server is the cost.** Last byte 70 → 102–123 ms. A probe through PostgREST on this machine: one read
+   ~2.8 ms alone, 5 at once 7 ms, 10 at once 12 ms, 20 at once 31 ms (a read with RLS on `memory_entries`: 3.5 ms
+   alone, 29 ms × 20). The home makes ~20 reads for an Owner on a busy day (Today 6, À regarder ~10 with the
+   administration's "À faire", Reprendre 4, favourites 1–4) against ~8 before: their queueing (~30 ms) plus drawing
+   the five sections (the page's HTML 241 → 319 KB decoded) is the difference.
+3. **Awaiting the layout's reads up front does not help** (last column: same or worse at a similar load); dropped.
+4. **LCP varies widely** (p90 500–650 ms) because the largest text is the streamed briefing line: when the scripts are
+   cached, hydration runs early and the line's paint can wait behind it.
+
+*Where it stands*: every budget of §5 holds (FCP ≤ 300 ms, LCP ≤ 1.0 s, CLS 0, JS ≤ 425 KB, HTML ≤ 105 KB); the
+20 % rule on FCP and LCP medians does not, cold or warm. Getting there would need far fewer round trips: one SQL
+function per section (security invoker, so RLS still decides) would turn ~20 reads into ~3, but copies each module's
+query in SQL (CLAUDE.md §15.2). **Not done; the decision is open** (Mission 26's report).

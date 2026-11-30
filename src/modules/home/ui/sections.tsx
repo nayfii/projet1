@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { getFormatter, getTranslations } from "next-intl/server";
 import {
@@ -28,7 +29,7 @@ import { PROVIDERS, isProviderId } from "@/modules/integrations/providers";
 import { favoriteApps } from "@/modules/agents/server/queries";
 import { agentText, type DynamicT } from "@/modules/agents/labels";
 import { briefingCounts, dayOf, type ContinueItem } from "../rules";
-import { afterEssentials, loadAttention, loadContinue, loadToday } from "../server/daily";
+import { loadAttention, loadContinue, loadToday } from "../server/daily";
 import { TodayList, type PluginLabel } from "./today-list";
 
 /**
@@ -183,7 +184,6 @@ function continueHref(item: ContinueItem): string {
 }
 
 export async function ContinueSection({ ctx }: { ctx: MemberContext }) {
-  await afterEssentials(ctx);
   const [{ items, clients }, t, format] = await Promise.all([loadContinue(ctx), getTranslations("home.continue"), getFormatter()]);
   if (items.length === 0 && clients.length === 0) {
     return (
@@ -244,9 +244,9 @@ export async function ContinueSection({ ctx }: { ctx: MemberContext }) {
 
 // ─── Raccourcis ──────────────────────────────────────────────────────────────
 
+/** The shortcuts by role are drawn with the page (no read); only the favourite apps stream in on their own. */
 export async function ShortcutsSection({ ctx }: { ctx: MemberContext }) {
-  await afterEssentials(ctx);
-  const [t, tHome, tTools, favorites] = await Promise.all([getTranslations("home.shortcuts"), getTranslations("home"), getTranslations("tools"), favoriteApps(ctx, 4).catch(() => [])]);
+  const [t, tHome] = await Promise.all([getTranslations("home.shortcuts"), getTranslations("home")]);
   const role = ctx.active.role;
   // What a person of this role does most (each one a page they may open).
   const links = [
@@ -277,26 +277,34 @@ export async function ShortcutsSection({ ctx }: { ctx: MemberContext }) {
           <StarIcon className="size-3" />
           {t("favorites")}
         </p>
-        {favorites.length ? (
-          <ul className="space-y-0.5" data-testid="home-favorites">
-            {favorites.map((a) => (
-              <li key={a.id}>
-                <Link href={`/apps/${a.id}`} className="flex items-center gap-2 rounded-lg px-1 py-1 text-[13px] hover:underline">
-                  <SparklesIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                  <span className="truncate">{agentText(a, tTools as unknown as DynamicT).name}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-xs text-muted-foreground">
-            {t("noFavorites")}{" "}
-            <Link href="/apps" className="font-medium text-foreground underline-offset-4 hover:underline">
-              {tHome("libraryTitle")}
-            </Link>
-          </p>
-        )}
+        <Suspense fallback={<Skeleton className="motion-fade-late h-4 w-40" />}>
+          <FavoriteApps ctx={ctx} />
+        </Suspense>
       </div>
     </div>
+  );
+}
+
+/** The person's favourite apps they may run now (the Applis page's rules), or where to add some. */
+async function FavoriteApps({ ctx }: { ctx: MemberContext }) {
+  const [t, tHome, tTools, favorites] = await Promise.all([getTranslations("home.shortcuts"), getTranslations("home"), getTranslations("tools"), favoriteApps(ctx, 4).catch(() => [])]);
+  return favorites.length ? (
+    <ul className="space-y-0.5" data-testid="home-favorites">
+      {favorites.map((a) => (
+        <li key={a.id}>
+          <Link href={`/apps/${a.id}`} className="flex items-center gap-2 rounded-lg px-1 py-1 text-[13px] hover:underline">
+            <SparklesIcon className="size-3.5 shrink-0 text-muted-foreground" />
+            <span className="truncate">{agentText(a, tTools as unknown as DynamicT).name}</span>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  ) : (
+    <p className="text-xs text-muted-foreground">
+      {t("noFavorites")}{" "}
+      <Link href="/apps" className="font-medium text-foreground underline-offset-4 hover:underline">
+        {tHome("libraryTitle")}
+      </Link>
+    </p>
   );
 }

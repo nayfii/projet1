@@ -184,11 +184,14 @@ e-mails** (`AppsBriefingCard`, client) is asked once the page is shown (`loadApp
 calendar answering slowly never holds the page's document. A one-line briefing under the greeting is counted from
 the same lists (`briefingCounts`, React-cached loaders: no second read).
 
-- **Order of the reads** (measured, PERFORMANCE_BASELINE §7.13). The page awaits the member layout's own reads
-  (`recentConversations`, `listClientsLite`: the same requests, React cache) before its sections start theirs, so
-  the frame is not sent behind them. "Aujourd'hui" and "À regarder" (and the briefing line, the page's largest text)
-  are read first; "Reprendre" and the favourite apps start once those are done (`afterEssentials`): some twenty reads
-  started at once queue on the database's connections (each ~13–18 ms alone, ~40–70 ms in the crowd).
+- **Order of the reads** (measured, PERFORMANCE_BASELINE §7.13). The page waits only for what its frame draws (the
+  greeting's translations, the checklist, the import card); the layout's own reads are shared through React `cache`
+  (`recentConversations`, `listClientsLite`, `companyMembers` for the checklist, "Aujourd'hui" and the
+  administration's "À faire"), never awaited twice. No section waits for another; inside each, every read starts at
+  once (the colleagues' names beside the tasks; only the artifacts wait for the conversations list). The shortcuts
+  are drawn with the page; only the favourite apps stream. The layout awaits its seven inputs together. Each read
+  costs ~3 ms alone through PostgREST here, ~30 ms for twenty at once (they queue): the page's ~20 reads (Owner, busy
+  day) are its remaining cost.
 
 - **Sources, no copies.** Each list comes from the module that owns it (§A3 "Daily view"); the home adds no second
   query for anything a module already reads. Ticking a meeting's action calls the meetings' own action
