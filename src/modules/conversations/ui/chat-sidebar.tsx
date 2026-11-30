@@ -322,7 +322,7 @@ function ConversationRow({ item, active }: { item: ChatListItem; active: boolean
       <span className="pointer-events-none absolute right-2 top-1/2 z-[2] -translate-y-1/2 group-focus-within/row:opacity-0 group-hover/row:opacity-0">
         {busy ? (
           <span className="flex size-4 items-center justify-center" role="status" aria-label={t("generating")} data-testid="row-generating">
-            <span className="size-1.5 animate-ping rounded-full bg-brand" />
+            <span className="motion-pulse size-1.5 rounded-full bg-brand" />
           </span>
         ) : done ? (
           <span className="block size-1.5 rounded-full bg-brand" aria-label={t("answerReady")} data-testid="row-finished" />

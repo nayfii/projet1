@@ -280,7 +280,7 @@ export function JumpToLatest({ onJump }: { onJump: () => void }) {
         aria-label={t("jumpToLatest")}
         title={t("jumpToLatest")}
         onClick={onJump}
-        className="pointer-events-auto absolute -top-14 left-1/2 flex size-9 -translate-x-1/2 items-center justify-center rounded-full border bg-card text-muted-foreground shadow-md transition-colors hover:text-foreground animate-message-in"
+        className="pointer-events-auto absolute -top-14 left-1/2 flex size-9 -translate-x-1/2 items-center justify-center rounded-full border bg-card text-muted-foreground shadow-md transition-colors hover:text-foreground motion-fade"
       >
         <ArrowDownIcon className="size-4" />
       </button>

@@ -136,7 +136,7 @@ function PaletteChoice({ palette, selected, onSelect }: { palette: (typeof PALET
       aria-checked={selected}
       onClick={onSelect}
       className={cn(
-        "group relative overflow-hidden rounded-2xl border text-left transition-[box-shadow,border-color,transform] duration-[var(--dur-panel)] active:scale-[0.99]",
+        "group relative overflow-hidden rounded-2xl border text-left transition-[box-shadow,border-color,transform] duration-[var(--dur-panel)] active:scale-[var(--press-scale-soft)]",
         selected ? "border-transparent ring-2 ring-brand" : "hover:border-[var(--glass-border-strong)]",
       )}
     >

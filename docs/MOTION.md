@@ -18,7 +18,9 @@ the shared components themselves.
 3. **Ease-out for what enters or answers, never ease-in.** Nothing bounces. Nothing scales from 0 (0.97 at least).
 4. **Short.** UI motion stays under 300 ms; a page's blocks 420 ms; numbers and charts up to 700 ms.
 5. **Only `transform` and `opacity` move.** Exceptions: the height of a part that opens in place, the stroke of a
-   line being drawn.
+   line being drawn, the light passing inside a label being prepared (`.text-shimmer`: `background-position`, a short
+   label only), the avatar studio's photo softening once (`filter`, under 20 px, rare). A ring or a glow that pulses
+   is its own layer whose opacity moves (`.animate-nudge`), never an animated `box-shadow`.
 6. **Never hide content while waiting for JavaScript.** Entrances are CSS, play from the first paint and end visible.
    **The largest text of a page is never faded in**: the browser counts a page as drawn (LCP) only once its largest
    text is visible, so a fade on it made pages look ready 400–600 ms later than they were (PERFORMANCE_BASELINE
@@ -43,8 +45,11 @@ uses them: `--default-transition-duration: var(--dur-micro)`, `--default-transit
 | `--dur-standard` | `standard` | 200 ms | menus, popovers, a view switching, `pop`, `fade` |
 | `--dur-panel` | — | 220 ms | panels, sheets' content |
 | `--dur-complex` | `complex` | 300 ms | dialogs, a part opening in place, layout changes |
+| `--dur-layout` | `complex` | 300 ms (`--dur-complex`) | the menu folding to a rail and back (its page slides, its lens glides) |
 | `--dur-entrance` | `entrance` | 420 ms | a page's blocks coming in, once |
-| `--dur-data` | `data` | 700 ms | numbers rolling, meters filling, bars and lines drawing |
+| `--dur-data` | `data` | 700 ms | numbers rolling, meters filling, bars and lines drawing, the living background appearing |
+| `--dur-loop` | — (CSS only) | 1.6 s | one cycle of something that waits: a breathing pulse, a skeleton's light, the model's ring, the nudge |
+| `--dur-loop-slow` | — (CSS only) | 2.4 s | a light passing over a label (`.text-shimmer`), the avatar studio's ring |
 
 In Tailwind: `duration-[var(--dur-complex)]`, `ease-[var(--ease-out)]`.
 
@@ -54,7 +59,12 @@ In Tailwind: `duration-[var(--dur-complex)]`, `ease-[var(--ease-out)]`.
 |---|---|---|---|
 | `--ease-out` | `out` | `cubic-bezier(0.23, 1, 0.32, 1)` | everything that enters or answers (default) |
 | `--ease-in-out` | `inOut` | `cubic-bezier(0.77, 0, 0.175, 1)` | something moving on screen from one place to another |
-| `--ease-drawer` | `drawer` | `cubic-bezier(0.32, 0.72, 0, 1)` | drawers and side sheets |
+| `--ease-drawer` | `drawer` | `cubic-bezier(0.32, 0.72, 0, 1)` | drawers and side sheets, the menu's hover pill |
+| `--ease-standard` | — (CSS only) | `cubic-bezier(0.3, 0.6, 0.2, 1)` | the shell's moving parts: the menu folding, its lens gliding, glass rows |
+| `--ease-loop` | — (CSS only) | `cubic-bezier(0.37, 0, 0.63, 1)` (sine in and out) | loops that breathe (`motion-pulse`, the model's ring, the nudge); a light that sweeps stays `linear` or `--ease-in-out` |
+
+Loops have no JavaScript token on purpose: motion/react never animates a loop, and `motion.ts` is in the bundle every
+page loads, which stays as it is.
 
 Springs (JS only, no bounce): `SPRING.glide` (0.3 s) for a selection gliding to its option, `SPRING.layout`
 (0.35 s) for items taking their new place in a list.
@@ -65,7 +75,8 @@ Springs (JS only, no bounce): `SPRING.glide` (0.3 s) for a selection gliding to 
 |---|---|---|
 | `--stagger` / `STAGGER` | 40 ms | the first gap in a group; the gaps then shrink: 40, 35, 30, 25, 20, 15, 10 ms (`staggerDelay()`), the 9th item onwards comes with the 8th (175 ms) |
 | `--rise` / `RISE` | 6 px | how far an entrance travels |
-| `--press-scale` | 0.97 | a pressed button |
+| `--press-scale` | 0.97 | a pressed button, checkbox or handle |
+| `--press-scale-soft` | 0.99 | a pressed large surface: a clickable card (`.motion-lift`), a glass row, a theme card |
 | `--pop-scale` | 0.97 | where menus, dialogs and pops start (never 0) |
 
 ## 3. CSS utilities (`src/app/globals.css`)
@@ -84,6 +95,7 @@ backwards`: they hold their first frame only while they wait their turn, then re
 | `.motion-pop` | Pops in where it was asked for. | a chip, a check after "Copy", a card just created |
 | `.motion-fade` | Fades in (200 ms). | content replacing content: empty states, a panel's body |
 | `.motion-fade-late` | Fades in only after 150 ms. | loading skeletons: a fast page never flashes them |
+| `.motion-pulse` (2026-11-30) | Breathes: its opacity rises and falls (0.35 ↔ 1) on `--dur-loop` / `--ease-loop`, for as long as it is there. Still with reduced motion (fully visible). | a small mark of something under way: the sidebar's dot while an answer is written (the dictation wave uses the same keyframe, a bar an eighth of a cycle behind the last) |
 | `motion-rise` (keyframe) | Rises 6 px, no fade. | the page header inside `.motion-page` (automatic); the largest text of a page |
 | `.motion-rise` (on a direct child of `.motion-page`) | That block keeps its place in the page's rhythm but only rises (no fade). | a block below the header that may be the page's largest text: Plugins' closing note, our console home's alerts (principle 6) |
 | `.motion-lift` | Lifts by 1 px under the mouse (gated to devices that hover), presses to 0.99 when clicked. | clickable cards (the link or button itself) |
@@ -95,8 +107,11 @@ backwards`: they hold their first frame only while they wait their turn, then re
 | `.motion-flip` (2026-11-29) | A card that turns over in place: its two faces share one grid cell, `data-flipped` turns it on the Y axis (transform only, `--dur-complex`, ease-out, the hidden face `backface-visibility: hidden`). With reduced motion it does not turn: the faces swap (opacity), at once. Markup: `<button class="motion-flip" data-flipped?><span data-card><span data-face="front">…</span><span data-face="back">…</span></span></button>`; the hidden face is `aria-hidden`. | flashcards in answers (CHAT_PARITY 15.2) |
 | `<details>` | Opens and closes the same way where the browser can animate to its content's height (Chromium: `::details-content`, `interpolate-size`); elsewhere it simply opens. Automatic. | every `<details>` |
 
-Older named animations (`animate-message-in` for chat messages, `animate-panel-in`, `animate-space-in`,
-`animate-reveal-pop`, `animate-nudge`) are on the same tokens.
+Older named animations are on the same tokens: `animate-message-in` (chat messages, the copilot's messages, a panel
+that opens under a chip), `animate-panel-in` (a side panel coming from its edge: Studio's panel and, since 2026-11-30,
+the chat's right panel, once per opening), `animate-space-in` (switching between Workspace and Studio),
+`animate-reveal-pop` (the avatar appearing, from `--pop-scale`), `animate-nudge` (a ring around a suggestion that
+pulses three times: a `::after` layer whose opacity moves).
 
 ## 4. JavaScript presets (`src/lib/motion.ts`)
 
@@ -135,6 +150,9 @@ Use motion/react only for what CSS cannot do: exits, layout moves, springs, a se
 | Chips or results that arrive with an answer | `.motion-stagger-pop` on their container. |
 | A confirmation on a button ("Copied") | `.motion-pop` on the check icon. Toasts (sonner) for everything else. |
 | Something being prepared | `Skeleton`/`.motion-shimmer`; text: `.text-shimmer`. |
+| A small mark of something under way (a dot beside a conversation) | `.motion-pulse`. |
+| A side panel that opens from its edge | `animate-panel-in` on the panel, once per opening (the page beside it takes its new width at once; its content comes with it). |
+| A panel whose content loads after it opens | The frame enters once; the loading line and the loaded content share it, the content fades (`.motion-fade`) inside. |
 | Content that replaces content | `.motion-fade`, or `PRESET.fade`. |
 
 ## 7. Accessibility
@@ -175,6 +193,12 @@ Use motion/react only for what CSS cannot do: exits, layout moves, springs, a se
   inline (`style={{ animationDelay: "var(--dur-data)" }}`).
 - **A gliding indicator over the wrong label**: the container needs `isolate` and options `relative`, never
   `isolate` on the option itself.
+- **A glide costs a route its weight**: `GlideGroup`/`GlideIndicator` (and any `motion.*` layout) bring motion's layout
+  code into a page that does not already load it. Measured on the workflow editor: +47 KB gzip of first load for a tab
+  pill (docs/MOTION_AUDIT.md O2, reverted). Check the route's first load before adding one; a colour change is enough
+  feedback where the code is not already there.
+- **An entrance class swapped for a state class replays**: `className={loading ? "opacity-60" : "animate-…"}` makes the
+  content come in again after every refresh. Keep the entrance class constant and change opacity with a transition.
 - **Glass and opacity** (Atmosphère): an ancestor with opacity < 1 cuts the backdrop blur of glass inside it while
   it fades; prefer animating the glass element itself (stagger children). Clair and Sombre have no blur.
 
@@ -217,10 +241,19 @@ can an existing pattern do it? Can it be CSS? Does it survive reduced motion and
   forms, calculators, timelines and comparisons fade in once drawn, a form's problems fade in under their fields and
   its "sent" check pops (2026-11-30).
 - **In place**: the Smart Handover file, Studio's archived milestones, every `<details>`.
-- **Sign-in and onboarding**: CSS entrances (they used to stay invisible until JavaScript arrived).
+- **Sign-in and onboarding**: CSS entrances (they used to stay invisible until JavaScript arrived); a step's check pops
+  in onboarding's progress (2026-11-30).
+- **Mission 27c (2026-11-30, docs/MOTION_AUDIT.md)**: the chat's right panel slides in from its edge once per opening;
+  the workflow editor's panel content switches at once (it faded in on every tab switch); the sidebar's "writing" dot breathes
+  (`.motion-pulse`); the "link to a client" nudge pulses a ring layer; a memory chip's panel enters once, its content
+  fades in inside; the client summary dims on refresh instead of coming in again; dialog and sheet veils share their
+  surface's timing (the sheet's veil is tinted only in Clair and Sombre, its blur is Atmosphère's); every remaining
+  hand-written duration, curve and scale is a token.
 
 Deliberately still: a calculator's results (they follow typing: principle 1, so no `AnimatedNumber` there; tabular
 figures keep them from jumping), the chat's message list, the composer and dictation (owned by the chat; already tuned),
-typing-driven filters (clients, apps, tasks), Studio's Tasks list (drag and drop, quick add with Enter), the roadmap
+typing-driven filters (clients, apps, tasks, Studio Knowledge's search results), Studio's format toolbar (it comes with a
+text selection, often made with the keyboard), a tab's content (only the selection glides), the jump-to-latest
+button (it only fades: it follows scrolling), Studio's Tasks list (drag and drop, quick add with Enter), the roadmap
 timeline (drag), the command palette (⌘K), menus' items (no stagger), the apps' department filter (an inverted pill
 cannot glide cleanly), the language switch (it reloads the page).

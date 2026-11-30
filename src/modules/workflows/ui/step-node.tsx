@@ -36,7 +36,7 @@ export function StepNode({ id, data, selected }: NodeProps) {
   return (
     <div
       className={cn(
-        "group/step relative w-60 rounded-xl border bg-card text-card-foreground shadow-xs transition-[border-color,box-shadow] duration-150 ease-out motion-reduce:transition-none",
+        "group/step relative w-60 rounded-xl border bg-card text-card-foreground shadow-xs transition-[border-color,box-shadow] motion-reduce:transition-none",
         selected ? "border-foreground/45 ring-[3px] ring-ring/20" : "hover:border-foreground/25",
         !selected && d.issues > 0 && "border-warning/60",
         !selected && d.run === "failed" && "border-destructive/60",
@@ -84,7 +84,7 @@ export function StepNode({ id, data, selected }: NodeProps) {
                   actions.addAfter(id, h);
                 }}
                 className={cn(
-                  "flex size-5 items-center justify-center rounded-full border bg-card text-muted-foreground opacity-0 shadow-xs transition-opacity duration-150 hover:text-foreground focus-visible:opacity-100 group-hover/step:opacity-100 motion-reduce:transition-none",
+                  "flex size-5 items-center justify-center rounded-full border bg-card text-muted-foreground opacity-0 shadow-xs transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover/step:opacity-100 motion-reduce:transition-none",
                   selected && "opacity-100",
                 )}
               >
@@ -128,7 +128,7 @@ export function StepEdge({ id, sourceX, sourceY, targetX, targetY, sourcePositio
                 type="button"
                 aria-label={t("removeLink")}
                 onClick={() => actions.removeLink(id)}
-                className="flex size-6 items-center justify-center rounded-full border bg-card text-muted-foreground shadow-xs transition-colors duration-150 hover:text-destructive"
+                className="flex size-6 items-center justify-center rounded-full border bg-card text-muted-foreground shadow-xs transition-colors hover:text-destructive"
               >
                 <XIcon className="size-3.5" />
               </button>

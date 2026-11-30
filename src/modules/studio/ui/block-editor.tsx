@@ -294,8 +294,9 @@ export function BlockEditor({ documentId, blocks, onChange }: { documentId: stri
               </DropdownMenu>
             </div>
             <div className="relative min-w-0 flex-1">
+              {/* With the selection at once: selecting text is frequent, and often done with the keyboard (no entrance). */}
               {hasSelection ? (
-                <div role="toolbar" aria-label={t("format")} className="absolute -top-9 right-0 z-30 flex items-center gap-0.5 rounded-lg border bg-popover p-0.5 shadow-md animate-message-in">
+                <div role="toolbar" aria-label={t("format")} className="absolute -top-9 right-0 z-30 flex items-center gap-0.5 rounded-lg border bg-popover p-0.5 shadow-md">
                   {(
                     [
                       ["bold", BoldIcon, "⌘B"],

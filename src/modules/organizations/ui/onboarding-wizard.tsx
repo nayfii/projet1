@@ -244,7 +244,7 @@ function Progress({ current }: { current: ProgressStep }) {
             )}
           />
           <span className={cn("mt-2 hidden text-[11px] sm:flex sm:items-center sm:gap-1", i <= index ? "text-foreground" : "text-muted-foreground")}>
-            {i < index ? <CheckIcon className="size-3 text-brand" /> : null}
+            {i < index ? <CheckIcon className="motion-pop size-3 text-brand" /> : null}
             {t(step)}
           </span>
         </li>

@@ -1277,6 +1277,74 @@ regression (224 → 368 ms in the final pass) although the content arrives soone
 brings the whole-page redraw back (item 1). The way down is the conversation page's server time (R6, the `messages`
 row checks; its remaining round trips), not a skeleton. The home page stays the documented exception of §7.13 (item 4).
 
+### 7.19 Mission 27c — the motion pass (2026-11-30)
+
+*Method*: production builds of the starting tree (`6769192`) and of the pass, `AI_FAKE_PROVIDER=true`, on this 4-vCPU
+machine shared with another agent's builds and tests (1-minute load average beside each block). Code: first-load chunks
+of `.next/diagnostics/route-bundle-stats.json` and the stylesheets, gzipped at level 6 (script kept outside the
+repository). `e2e/perf-baseline.spec.ts`, desktop profile, 5 runs, the same accounts for both builds (`PERF_STATE_DIR` /
+`PERF_REUSE_STATE`), the relevant parts only (cold loads of the member home, new chat and both conversations; streaming;
+frame budget during animations): the two runs were not alternated and the start ran at a higher load, so they read as
+"no regression", not as gains. `e2e/home-perf.spec.ts` (`HOME_PERF=1`): three alternated pairs (start on :3701, after
+on :3700; the third pair in reverse order). The right panel: a probe outside the repository (frame intervals by
+`requestAnimationFrame` and long tasks from the click to 600 ms later, 5 openings, desktop and with the CPU slowed 4×).
+
+| Code (build, gzip) | Start | After |
+|---|---:|---:|
+| Shared by all routes | 233,643 B | 233,643 B (0) |
+| `/chat`, `/chat/[id]` first load | 494,767 B | 494,832 B (+65 B) |
+| Member home · Conscience · our console's home | 300,967 · 364,309 · 292,204 B | 301,025 · 364,367 · 292,245 B (+41–58 B) |
+| Workflow editor | 387,366 B | 387,410 B (+44 B); 435,691 B (+47 KB) with gliding tabs, reverted (MOTION_AUDIT O2) |
+| Stylesheets | 37,307 B | 37,251 B (−56 B) |
+
+| Desktop cold load, median of 5 (start load 3.3–4.6, after 1.8–1.9): FCP = LCP · CLS · TBT | Start | After |
+|---|---:|---:|
+| Member home | 308 · 0 · 0 ms | 252 · 0 · 0 ms |
+| New chat | 256 · 0 · 0 ms | 176 · 0 · 0 ms |
+| Conversation (30 messages) | 392 · 0 · 14 ms | 288 · 0 · 6 ms |
+| Conversation (600 messages) | 392 · 0 · 9 ms | 316 · 0 · 0 ms |
+
+The LCP elements are the same on both builds (the same paragraph on the home, the new chat's heading, the conversation's
+last answer).
+
+| Home page (home-perf), medians of 7 per run, 3 alternated pairs (load 3.6–7.4) | Start | After |
+|---|---:|---:|
+| Cold FCP | 248 · 248 · 300 ms | 292 · 296 · 240 ms |
+| Cold LCP | 548 · 496 · 488 ms | 572 · 500 · 500 ms |
+| Warm FCP | 208 · 192 · 192 ms | 188 · 152 · 212 ms |
+| Warm LCP | 532 · 512 · 480 ms | 524 · 484 · 512 ms |
+| CLS | 0 | 0 |
+
+The home's LCP is its briefing line, a streamed section: it lands either with the first paint (≈ 210–250 ms) or with
+its stream (≈ 480–560 ms), on both builds. The cold FCP's ±50 ms swings follow the order of the pair (the reversed pair
+inverts them), not the build: the HTML and the stylesheets are the same within 0.1 KB, and no entrance was added there.
+
+| Streaming an answer (desktop, 5 answers; start load ≈ 4, after ≈ 1.9) | Start | After |
+|---|---:|---:|
+| First token · characters per second | 199 ms · 759 | 161 ms · 759 |
+| Frames · missed vsync · work over 16 ms · longest work | 80 · 1.3 % · 3.7 % · 40 ms | 77 · 0 % · 1.3 % · 23 ms |
+| Long tasks | 0 | 0 |
+
+| Frames during animations (desktop, 5 runs): missed vsync · longest interval · longest work | Start | After |
+|---|---:|---:|
+| Sidebar fold / unfold | 0 % · 16.8 · 13.8 ms | 0 % · 16.8 · 17.6 ms |
+| Page entrance, Conscience → Home | 1.8 % · 33.3 · 39.3 ms | 0 % · 16.8 · 14.2 ms |
+| Workflow canvas, 50 steps (pan, 12 zooms) | 0 % · 16.8 · 16.8 ms | 0 % · 16.8 · 9.8 ms |
+| AnimatedNumber change | 0 % · 16.8 · 8.5 ms | 0 % · 16.8 · 5.1 ms |
+
+| The right panel opening (click → +600 ms, 5 openings) | Start (no motion) | After (slides in, 220 ms) |
+|---|---:|---:|
+| Desktop: frames · longest frame · frames over 25 ms · long tasks | 39–41 · 17 ms · 0 · none | 39–41 · 17 ms · 0 · none |
+| CPU 4× slower: longest frame · frames over 25 ms · long tasks | 33–83 ms · 1 · 3 of 5 (58–75 ms) | 33–50 ms · 1 · 2 of 5 (50–51 ms) |
+
+The one long frame at 4× is the panel's React render on the click, there before and after; the slide runs on the
+compositor (transform and opacity) and adds no frame. With reduced motion the panel is at full opacity with no
+transform 30 ms after the click (`e2e/motion.spec.ts`).
+
+**Budgets (§5)**: `/chat` +65 B (≤ 1 KB asked), the shared chunk unchanged, LCP and CLS unchanged on the chat and the
+home, no long task added. The one opportunity that broke a budget (gliding workflow tabs, +47 KB on that route) was
+reverted.
+
 ### 7.20 Mission 28 pass 3: the home and conversation pages' server time (2026-11-30)
 
 *Method*: three production builds served side by side — the old home page (`1b2a386`, :3802), the starting tree

@@ -189,22 +189,10 @@
     transform: none;
   }
 }
-@keyframes dot-wave {
-  0%,
-  60%,
-  100% {
-    opacity: 0.35;
-    transform: translateY(0);
-  }
-  30% {
-    opacity: 1;
-    transform: translateY(-2px);
-  }
-}
 @keyframes reveal-pop {
   0% {
     opacity: 0;
-    transform: scale(0.82) translateY(8px);
+    transform: scale(var(--pop-scale)) translateY(var(--rise));
     filter: blur(6px);
   }
   60% {
@@ -249,6 +237,17 @@
   }
 }
 
+/* Something that waits breathes: its opacity rises and falls (a dot while an answer is written, the dictation wave). */
+@keyframes motion-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
 @layer utilities {
   .animate-message-in {
     animation: message-in var(--dur-complex) var(--ease-out) backwards;
@@ -262,15 +261,15 @@
   .animate-reveal-pop {
     animation: reveal-pop var(--dur-data) var(--ease-out) backwards;
   }
-  .animate-dot-wave {
-    animation: dot-wave 1.2s ease-in-out infinite;
+  .motion-pulse {
+    animation: motion-pulse var(--dur-loop) var(--ease-loop) infinite;
   }
   .text-shimmer {
     background: linear-gradient(90deg, var(--muted-foreground) 0%, var(--foreground) 50%, var(--muted-foreground) 100%);
     background-size: 200% 100%;
     background-clip: text;
     color: transparent;
-    animation: shimmer 2.4s linear infinite;
+    animation: shimmer var(--dur-loop-slow) linear infinite;
   }
 }
 
@@ -305,7 +304,7 @@
 @layer components {
   .assistant-ring {
     border: 1.5px solid color-mix(in oklch, var(--foreground) 45%, transparent);
-    animation: assistant-ring 1.8s ease-in-out infinite;
+    animation: assistant-ring var(--dur-loop) var(--ease-loop) infinite;
     pointer-events: none;
   }
 }
@@ -342,7 +341,7 @@
 @layer components {
   .avatar-studio-ring {
     background: conic-gradient(from 0deg, var(--pastel-lavender), var(--pastel-sky), var(--pastel-mint), var(--pastel-peach), var(--pastel-lavender));
-    animation: studio-turn 2.4s linear infinite;
+    animation: studio-turn var(--dur-loop-slow) linear infinite;
     mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
   }
   .avatar-studio-photo {
@@ -355,19 +354,26 @@
   }
 }
 
-/* A suggestion that wants a glance (e.g. "Link to Nike?"): three soft pulses, then still. */
+/* A suggestion that wants a glance (e.g. "Link to Nike?"): a soft ring pulses three times, then still. The ring is its
+ * own layer (::after) and only its opacity moves, so the chip is never painted again while it pulses. */
 @keyframes nudge {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 color-mix(in oklch, var(--brand) 0%, transparent);
-  }
   50% {
-    box-shadow: 0 0 0 5px color-mix(in oklch, var(--brand) 22%, transparent);
+    opacity: 1;
   }
 }
 @layer utilities {
   .animate-nudge {
-    animation: nudge 1.6s var(--ease-out) 3;
+    position: relative;
+  }
+  .animate-nudge::after {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    box-shadow: 0 0 0 5px color-mix(in oklch, var(--brand) 22%, transparent);
+    opacity: 0;
+    pointer-events: none;
+    animation: nudge var(--dur-loop) var(--ease-loop) 3;
   }
 }
 
@@ -398,17 +404,8 @@
 }
 
 /* Dictation (modules/dictation/ui/dictation-button.tsx): a small sound-wave mark while the microphone
- * listens. Its bars keep their size (it never follows the voice); a soft light passes along them, and
- * it stays still for people who ask for less motion. */
-@keyframes dictation-wave {
-  0%,
-  100% {
-    opacity: 0.35;
-  }
-  50% {
-    opacity: 1;
-  }
-}
+ * listens. Its bars keep their size (it never follows the voice); a soft light passes along them (the shared
+ * breathing pulse, each bar an eighth of a cycle behind the last), and it stays still for people who ask for less motion. */
 @layer components {
   .dictation-wave {
     display: inline-flex;
@@ -434,19 +431,19 @@
     height: 100%;
   }
   .dictation-wave[data-listening] > i {
-    animation: dictation-wave 1.6s ease-in-out infinite;
+    animation: motion-pulse var(--dur-loop) var(--ease-loop) infinite;
   }
   .dictation-wave[data-listening] > i:nth-child(2) {
-    animation-delay: 0.2s;
+    animation-delay: calc(var(--dur-loop) * 0.125);
   }
   .dictation-wave[data-listening] > i:nth-child(3) {
-    animation-delay: 0.4s;
+    animation-delay: calc(var(--dur-loop) * 0.25);
   }
   .dictation-wave[data-listening] > i:nth-child(4) {
-    animation-delay: 0.6s;
+    animation-delay: calc(var(--dur-loop) * 0.375);
   }
   .dictation-wave[data-listening] > i:nth-child(5) {
-    animation-delay: 0.8s;
+    animation-delay: calc(var(--dur-loop) * 0.5);
   }
 }
 
@@ -604,7 +601,7 @@
     }
   }
   .motion-lift:active {
-    transform: translateY(0) scale(0.99);
+    transform: translateY(0) scale(var(--press-scale-soft));
     transition-duration: var(--dur-instant);
   }
 
@@ -618,7 +615,7 @@
     position: absolute;
     inset: 0;
     background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--foreground) 6%, transparent), transparent);
-    animation: motion-shimmer 1.6s var(--ease-in-out) infinite;
+    animation: motion-shimmer var(--dur-loop) var(--ease-in-out) infinite;
   }
 
   /*

@@ -243,7 +243,7 @@ export function TaskRow({ task, leaving, onDone, draggable, onDragStart, onDragE
         checked={Boolean(done)}
         onCheckedChange={(c) => onDone(Boolean(c))}
         aria-label={done ? t("reopenNamed", { title: task.title }) : t("completeNamed", { title: task.title })}
-        className="size-[18px] rounded-full transition-transform active:scale-90"
+        className="size-[18px] rounded-full"
       />
       <button type="button" onClick={() => panel.open("task", task.id)} className="flex min-w-0 flex-1 items-center gap-3 text-left outline-none">
         <span className={cn("min-w-0 flex-1 truncate text-[14.5px] transition-colors group-focus-visible/row:underline", done && "text-muted-foreground line-through decoration-muted-foreground/60")}>{task.title}</span>

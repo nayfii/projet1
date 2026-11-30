@@ -52,7 +52,7 @@ export async function ClientBrief({
             <Link
               key={provider}
               href={`/chat?client=${clientId}&provider=${provider}`}
-              className="rounded-full p-0.5 transition-transform hover:scale-110 focus-visible:scale-110"
+              className="motion-lift rounded-full p-0.5"
               aria-label={t(`with.${provider}`)}
               title={t(`with.${provider}`)}
             >

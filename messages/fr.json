@@ -729,12 +729,18 @@
       "complex": "Fenêtre, carte qui s'ouvre, mise en page",
       "entrance": "Les blocs d'une page qui arrivent, une fois",
       "data": "Chiffres qui défilent, barres et lignes qui se tracent",
+      "layout": "Le menu qui se replie en rail et revient",
+      "loop": "Un cycle de ce qui attend : une pulsation, la lumière d'un squelette",
+      "loopSlow": "Une lumière qui passe sur un libellé, un anneau qui tourne",
       "easeOut": "Tout ce qui entre ou répond",
       "easeInOut": "Ce qui se déplace à l'écran",
       "easeDrawer": "Tiroirs et panneaux latéraux",
+      "easeStandard": "Les pièces mobiles du menu : son repli, sa loupe, ses lignes",
+      "easeLoop": "Ce qui respire en attendant (boucles)",
       "stagger": "Écart entre deux éléments d'un groupe (il diminue ensuite)",
       "rise": "Distance parcourue par ce qui entre",
       "pressScale": "Échelle d'un bouton pressé",
+      "pressScaleSoft": "Échelle d'une grande surface pressée (carte, ligne)",
       "popScale": "Échelle de départ d'un menu ou d'une fenêtre (jamais 0)"
     },
     "presets": {
@@ -796,7 +802,8 @@
       "body": "Un squelette n'apparaît que si l'attente dure ; le contenu le remplace par un court fondu.",
       "load": "Charger",
       "loaded": "Le contenu est arrivé.",
-      "loadedBody": "Il remplace le squelette sans saut de mise en page."
+      "loadedBody": "Il remplace le squelette sans saut de mise en page.",
+      "pulse": "Ce qui est en cours respire (.motion-pulse) : le point d'une conversation pendant que sa réponse s'écrit."
     },
     "charts": {
       "title": "Graphiques",

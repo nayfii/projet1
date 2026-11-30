@@ -729,12 +729,18 @@
       "complex": "Dialog, card opening, layout change",
       "entrance": "A page's blocks coming in, once",
       "data": "Numbers rolling, bars and lines drawing",
+      "layout": "The menu folding to a rail and back",
+      "loop": "One cycle of something that waits: a pulse, a skeleton's light",
+      "loopSlow": "A light passing over a label, a ring turning",
       "easeOut": "Everything that enters or answers",
       "easeInOut": "What moves on screen",
       "easeDrawer": "Drawers and side panels",
+      "easeStandard": "The menu's moving parts: folding, its lens, its rows",
+      "easeLoop": "What breathes while it waits (loops)",
       "stagger": "Gap between two items of a group (it shrinks afterwards)",
       "rise": "How far things travel when they come in",
       "pressScale": "Scale of a pressed button",
+      "pressScaleSoft": "Scale of a pressed large surface (card, row)",
       "popScale": "Starting scale of a menu or dialog (never 0)"
     },
     "presets": {
@@ -796,7 +802,8 @@
       "body": "A skeleton only appears if the wait lasts; the content replaces it with a short fade.",
       "load": "Load",
       "loaded": "The content has arrived.",
-      "loadedBody": "It replaces the skeleton without any layout shift."
+      "loadedBody": "It replaces the skeleton without any layout shift.",
+      "pulse": "Something under way breathes (.motion-pulse): a conversation's dot while its answer is written."
     },
     "charts": {
       "title": "Charts",
