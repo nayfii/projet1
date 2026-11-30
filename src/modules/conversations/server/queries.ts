@@ -93,14 +93,17 @@ export async function recentArtifactMessages(conversationIds: string[], limit = 
 /** Loaded once per request (the page and its title both need it). */
 export const getConversation = cache(async function getConversation(conversationId: string) {
   const supabase = await createClient();
-  const { data: conversation } = await supabase
-    .from("conversations")
-    .select("id, company_id, client_id, owner_id, title, model_choice, agent_id, created_at, forked_from, transferred_at, feed_memory, to:profiles!conversations_transferred_to_fkey(full_name, email)")
-    .eq("id", conversationId)
-    .maybeSingle();
+  // The conversation and its messages are read together (RLS decides both: nothing of a conversation one may not
+  // open is returned, and its messages are then dropped unread).
+  const [{ data: conversation }, { rows, messages, olderNotLoaded }] = await Promise.all([
+    supabase
+      .from("conversations")
+      .select("id, company_id, client_id, owner_id, title, model_choice, agent_id, created_at, forked_from, transferred_at, feed_memory, to:profiles!conversations_transferred_to_fkey(full_name, email)")
+      .eq("id", conversationId)
+      .maybeSingle(),
+    loadTimeline(supabase, conversationId),
+  ]);
   if (!conversation) return null;
-
-  const { rows, messages, olderNotLoaded } = await loadTimeline(supabase, conversationId);
 
   // Hide modes of the last message sent: the mode control starts from them.
   const lastHideModes = [...rows].reverse().find((r) => r.author_type === "user")?.hide_modes ?? [];
@@ -112,14 +115,19 @@ export type ConversationDetail = NonNullable<Awaited<ReturnType<typeof getConver
 type UserClientLike = Awaited<ReturnType<typeof createClient>>;
 
 /**
- * A conversation page shows at most its newest TIMELINE_MAX_MESSAGES messages (one database request;
- * the API's own cap). Read newest first, then put back in order: an unranged read returned the oldest
- * 1,000 and lost the newest (docs/ARCHITECTURE.md §A6 R2). Older ones are counted, not loaded.
+ * A conversation page sends its newest TIMELINE_PAGE messages (the timeline draws the latest 20 of them first);
+ * "Charger les messages précédents" asks for the page before the oldest one shown (`getEarlierTimelineMessages`),
+ * as often as the person wants. Read newest first, then put back in order (an unranged read returned the oldest
+ * 1,000 and lost the newest, docs/ARCHITECTURE.md §A6 R2). Older ones are counted, not loaded. Before Mission 28
+ * pass 2 the page sent up to 1,000 messages (≈ 1 MB of HTML for 600) to draw 20 (PERFORMANCE_BASELINE §7.18).
  */
-export const TIMELINE_MAX_MESSAGES = API_MAX_ROWS;
+export const TIMELINE_PAGE = 100;
 
-/** Timeline messages as the viewer may see them (RLS); `ids`: only these (real-time updates). */
-async function loadTimeline(supabase: UserClientLike, conversationId: string, ids?: string[]) {
+/**
+ * Timeline messages as the viewer may see them (RLS: in a group, from the point the person may see; the count of
+ * older ones too). `ids`: only these (real-time updates); `before`: the page of messages older than this `seq`.
+ */
+async function loadTimeline(supabase: UserClientLike, conversationId: string, { ids, before }: { ids?: string[]; before?: number } = {}) {
   // Real-time updates ask for a few messages: only those are read, not the whole conversation again.
   let messagesQuery = supabase
     .from("messages")
@@ -129,16 +137,21 @@ async function loadTimeline(supabase: UserClientLike, conversationId: string, id
     .eq("conversation_id", conversationId)
     .is("superseded_at", null);
   if (ids) messagesQuery = messagesQuery.in("id", ids);
-  const { data: newestRows } = await messagesQuery.order("seq", { ascending: false }).limit(TIMELINE_MAX_MESSAGES);
+  if (before !== undefined) messagesQuery = messagesQuery.lt("seq", before);
+  const { data: newestRows } = await messagesQuery.order("seq", { ascending: false }).limit(ids ? API_MAX_ROWS : TIMELINE_PAGE);
   const rows = (newestRows ?? []).reverse();
-  // A conversation longer than the page holds: what is older is counted (shown as a note), and the
-  // sources and learning below are read only from the oldest message shown on (they come after it).
-  const truncated = !ids && rows.length === TIMELINE_MAX_MESSAGES;
-  const since = truncated ? rows[0].created_at : null;
-  // Counted by an RPC that checks access once (through the table, every row pays the row-level checks).
-  const olderNotLoaded = truncated
-    ? ((await supabase.rpc("conversation_older_messages", { p_conversation: conversationId, p_before: rows[0].seq })).data ?? 0)
-    : 0;
+  // A conversation longer than the page: what is older is counted (the timeline offers to load it), and the
+  // sources and learning below are read only for the messages loaded.
+  const truncated = !ids && rows.length === TIMELINE_PAGE;
+  // The newest page: everything from its oldest message on. An earlier page: its own messages only.
+  const since = truncated && before === undefined ? rows[0].created_at : null;
+  const only = ids ?? (before !== undefined ? rows.map((r) => r.id) : undefined);
+  // Counted by an RPC that checks access once (through the table, every row pays the row-level checks). Read
+  // beside the messages' sources, learning and app actions below (one wait for all of them).
+  const olderRead: PromiseLike<number> = truncated
+    ? supabase.rpc("conversation_older_messages", { p_conversation: conversationId, p_before: rows[0].seq }).then((r) => r.data ?? 0)
+    : Promise.resolve(0);
+  if (rows.length === 0) return { rows, messages: [] as TimelineMessage[], olderNotLoaded: await olderRead };
 
   // RLS shows a source only to participants who can still read its memory. An answer has a few
   // sources: a long conversation can have more than one request returns, so they are read by pages.
@@ -148,7 +161,7 @@ async function loadTimeline(supabase: UserClientLike, conversationId: string, id
     let failed = false;
     const found = await readPages((from, to) => {
       let query = supabase.from("message_sources").select(select).eq("conversation_id", conversationId);
-      if (ids) query = query.in("message_id", ids);
+      if (only) query = query.in("message_id", only);
       if (since) query = query.gte("created_at", since);
       return query
         .order("position")
@@ -188,7 +201,7 @@ async function loadTimeline(supabase: UserClientLike, conversationId: string, id
     space: { kind: SourceProof["spaceKind"]; client: { name: string } | null; team?: { name: string } | null; project?: { name: string } | null } | null;
   };
   // A database without team and project memories yet (a preview before the V1.1 migration): clients only.
-  const sourceRows =
+  const sourcesRead = (async () =>
     (await sources(
       `${SOURCE_COLUMNS}, removed_at, why, meeting_id, meeting_segment_id, start_ms, segment:meeting_segments(approximate), space:memory_spaces(kind, client:clients(name), team:teams(name), project:projects(name))`,
     )) ??
@@ -197,7 +210,33 @@ async function loadTimeline(supabase: UserClientLike, conversationId: string, id
     (await sources(`${SOURCE_COLUMNS}, removed_at, space:memory_spaces(kind, client:clients(name), team:teams(name), project:projects(name))`)) ??
     (await sources(`${SOURCE_COLUMNS}, space:memory_spaces(kind, client:clients(name), team:teams(name), project:projects(name))`)) ??
     (await sources(`${SOURCE_COLUMNS}, space:memory_spaces(kind, client:clients(name))`)) ??
-    [];
+    [])();
+  // What each answer taught the client's memory (participants see it, like the answer): one job per
+  // answer, so a long conversation has more than one request returns.
+  // Writes an answer proposed through a connected app (Mission 18): RLS shows each one to the person who
+  // asked only. A database without them yet (a preview before the migration) shows none.
+  const jobsRead = readPages((from, to) => {
+    let query = supabase
+      .from("memory_jobs")
+      .select("id, message_id, status, learned, confirmed, superseded, proposed, kept_private, forgotten_at")
+      .eq("conversation_id", conversationId);
+    if (only) query = query.in("message_id", only);
+    if (since) query = query.gte("created_at", since);
+    return query.order("id").range(from, to);
+  });
+  const actionsRead = (() => {
+    let query = supabase
+      .from("chat_plugin_actions")
+      .select("id, company_id, conversation_id, message_id, requester_id, connection_id, provider, capability, input, spans, status, result, error, expires_at, created_at, connection:integration_connections(account_label)")
+      .eq("conversation_id", conversationId);
+    if (only) query = query.in("message_id", only);
+    if (since) query = query.gte("created_at", since);
+    return query
+      .order("created_at")
+      .limit(200)
+      .then((r) => (r.error ? [] : (r.data ?? [])));
+  })();
+  const [sourceRows, jobRows, actionRows, olderNotLoaded] = await Promise.all([sourcesRead, jobsRead, actionsRead, olderRead]);
   const sourcesByMessage = new Map<string, SourceProof[]>();
   for (const r of sourceRows ?? []) {
     const list = sourcesByMessage.get(r.message_id) ?? [];
@@ -223,33 +262,6 @@ async function loadTimeline(supabase: UserClientLike, conversationId: string, id
     sourcesByMessage.set(r.message_id, list);
   }
 
-  // What each answer taught the client's memory (participants see it, like the answer): one job per
-  // answer, so a long conversation has more than one request returns.
-  // Writes an answer proposed through a connected app (Mission 18): RLS shows each one to the person who
-  // asked only. A database without them yet (a preview before the migration) shows none.
-  const [jobRows, actionRows] = await Promise.all([
-    readPages((from, to) => {
-      let query = supabase
-        .from("memory_jobs")
-        .select("id, message_id, status, learned, confirmed, superseded, proposed, kept_private, forgotten_at")
-        .eq("conversation_id", conversationId);
-      if (ids) query = query.in("message_id", ids);
-      if (since) query = query.gte("created_at", since);
-      return query.order("id").range(from, to);
-    }),
-    (() => {
-      let query = supabase
-        .from("chat_plugin_actions")
-        .select("id, company_id, conversation_id, message_id, requester_id, connection_id, provider, capability, input, spans, status, result, error, expires_at, created_at, connection:integration_connections(account_label)")
-        .eq("conversation_id", conversationId);
-      if (ids) query = query.in("message_id", ids);
-      if (since) query = query.gte("created_at", since);
-      return query
-        .order("created_at")
-        .limit(200)
-        .then((r) => (r.error ? [] : (r.data ?? [])));
-    })(),
-  ]);
   const learningByMessage = new Map<string, LearningState>(jobRows.map((j) => [j.message_id, toLearningState(j)]));
   const actionsByMessage = new Map<string, PluginActionView[]>();
   for (const a of actionRows) {
@@ -307,7 +319,16 @@ async function loadTimeline(supabase: UserClientLike, conversationId: string, id
 
 /** Some messages of a conversation, for real-time updates (a colleague's message, an answer they asked for). */
 export async function getTimelineMessages(conversationId: string, ids: string[]): Promise<TimelineMessage[]> {
-  return (await loadTimeline(await createClient(), conversationId, ids)).messages;
+  return (await loadTimeline(await createClient(), conversationId, { ids })).messages;
+}
+
+/**
+ * "Charger les messages précédents": the TIMELINE_PAGE messages before `before` (a `seq`), as the viewer may see them
+ * (RLS; in a group, never before the point they may see), and how many are still older.
+ */
+export async function getEarlierTimelineMessages(conversationId: string, before: number): Promise<{ messages: TimelineMessage[]; olderNotLoaded: number }> {
+  const { messages, olderNotLoaded } = await loadTimeline(await createClient(), conversationId, { before });
+  return { messages, olderNotLoaded };
 }
 
 /** What an answer read from connected apps (`context_meta.app_sources`); anything unexpected is dropped. */

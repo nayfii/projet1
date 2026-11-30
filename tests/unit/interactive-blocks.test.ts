@@ -21,6 +21,7 @@ import CompareView from "@/modules/conversations/ui/blocks/compare-view";
 import FormView from "@/modules/conversations/ui/blocks/form-view";
 import TimelineView from "@/modules/conversations/ui/blocks/timeline-view";
 import { Markdown } from "@/modules/conversations/ui/markdown";
+import { renderAll } from "../helpers/render";
 import { hasTable, markdownToBlocks, tablesOf } from "@/modules/exports/blocks";
 import { calculateDefaults, fileBlocks } from "@/modules/exports/server/blocks";
 import { toDocx, toHtml, toPdf } from "@/modules/exports/server/render";
@@ -313,12 +314,14 @@ describe("each block's validator; anything malformed stays code", () => {
     }
   });
 
-  it("each waits for its closing fence; the chat draws a placeholder for a valid block and the code for a malformed one", () => {
+  it("each waits for its closing fence; our server draws a valid block's view (never its code) and the code of a malformed one", async () => {
+    const testIds = { form: "answer-form", calculator: "calculator", timeline: "timeline", compare: "compare" } as const;
     for (const [lang, data] of [["form", FORM], ["calculator", CALCULATOR], ["timeline", TIMELINE], ["compare", COMPARE]] as const) {
       expect(readBlock(lang, json(data), { closed: false })).toBeNull();
       expect(readBlock(lang, `${json(data)}\n`)).toMatchObject({ id: lang });
-      const valid = renderToStaticMarkup(createElement(NextIntlClientProvider, intl(), createElement(Markdown, null, `Voici :\n\n\`\`\`${lang}\n${json(data)}\n\`\`\``)));
-      expect(valid).toContain('role="status"');
+      // As our server sends it (its view's code waited for, so the page is hydrated in place, PERFORMANCE_BASELINE §7.18).
+      const valid = await renderAll(createElement(NextIntlClientProvider, intl(), createElement(Markdown, null, `Voici :\n\n\`\`\`${lang}\n${json(data)}\n\`\`\``)));
+      expect(valid).toContain(`data-testid="${testIds[lang]}"`);
       expect(valid).not.toContain("<pre");
       const broken = renderToStaticMarkup(createElement(NextIntlClientProvider, intl(), createElement(Markdown, null, `\`\`\`${lang}\n{"title": "x"\n\`\`\``)));
       expect(broken).toContain("<pre");

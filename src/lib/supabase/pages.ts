@@ -37,3 +37,26 @@ export async function readPages<T>(page: (from: number, to: number) => Page<T>, 
   }
   return rows;
 }
+
+type CountedPage<T> = PromiseLike<{ data: T[] | null; error: unknown; count?: number | null }>;
+
+/**
+ * Every row of a query asked with `count: "exact"`: the first page says how many there are, then the other pages are
+ * read side by side instead of one after another (our console's usage over thousands of companies: five requests of a
+ * function that reads them all, ≈ 60 ms each). Same order and contract as `readPages` (a failed page ends the read).
+ */
+export async function readPagesAtOnce<T>(page: (from: number, to: number) => CountedPage<T>): Promise<T[]> {
+  const first = await page(0, API_MAX_ROWS - 1);
+  if (first.error || !first.data) return [];
+  const total = first.count ?? first.data.length;
+  if (first.data.length < API_MAX_ROWS || total <= API_MAX_ROWS) return first.data;
+  const starts: number[] = [];
+  for (let from = API_MAX_ROWS; from < total; from += API_MAX_ROWS) starts.push(from);
+  const rest = await Promise.all(starts.map((from) => page(from, from + API_MAX_ROWS - 1)));
+  const rows = [...first.data];
+  for (const r of rest) {
+    if (r.error || !r.data) break;
+    rows.push(...r.data);
+  }
+  return rows;
+}

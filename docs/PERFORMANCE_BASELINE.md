@@ -1097,3 +1097,173 @@ app's turn** reads its company settings row alongside the app (one query, side b
 connected apps without a company budget, our team's default budget (one small read); its loop adds one stop condition
 evaluated between steps (arithmetic on the step's token counts). The admin's page and the app's page grow by under
 1 KB each; nothing of the engine loads with the chat unless an answer has a run report.
+
+### 7.18 Mission 28 pass 2 (2026-11-30)
+
+*Method*: production builds of the starting tree (`44fa8b4`, `next start` on :3801) and of each step (:3800),
+`AI_FAKE_PROVIDER=true`, on this 4-vCPU machine shared with another agent's builds and tests (1-minute load average
+beside each row). Cold loads with `e2e/perf-baseline.spec.ts` (5 runs, the same accounts through `PERF_STATE_DIR` /
+`PERF_REUSE_STATE`, `PERF_ONLY_PAGES`), the two builds alternated (start → step → start → step). Probes kept outside
+the repository (deleted at the end): **kept elements** (an init script marks every element with a `data-testid` the
+browser parses from the server's HTML, while the document is still loading; 1.5 s after the load, the probe counts
+which of the page's messages, blocks and message box are still those elements); JavaScript per conversation (Resource
+Timing, cache off); **server time** (`fetch` with the session's cookies, first and last byte, 7–15 runs per page, the
+two servers alternated request by request); our console's usage page (open it, change the exchange rate, click →
+saved notice, long tasks after the click); Long Animation Frames with their scripts; the database API's requests per
+page render (Kong's log). The home page's old version (`1b2a386`, §7.13) was built again and served on :3802 for item 4.
+
+**1. Answer blocks were mounted twice when a conversation opened.** Two causes, found with the kept-elements probe
+and a React DevTools-style hook (which context providers changed in each commit, which Suspense boundaries left the
+dehydrated state):
+- *The conversation's `loading.tsx`.* It put the page in a Suspense boundary that React 19.2's server renderer
+  reveals in batches (about 300 ms after its fallback). When the page's code ran first — a reload, its scripts
+  cached — hydration found that boundary still pending; the layout then changed a context (the sidebar's chat list
+  marking the conversation as seen, motion's presence) and React gave up on the pending boundary and drew the whole
+  page again on the client: every message, block and the message box were new elements.
+- *Each lazy block view had its own Suspense boundary.* A view whose code had not arrived when hydration reached it
+  left that boundary waiting (dehydrated); the same context changes made React draw it again: the server's elements
+  removed, the placeholder, then a new view about half a second later. Text typed into the server's form was lost
+  (React keeps a value typed before hydration in the element, but the element was replaced).
+
+*Fix*: the conversation's `loading.tsx` is removed (the page is in the shell: nothing is revealed late; between pages
+`NavigationPending` shows the chat's skeleton after 150 ms, as for the other pages). The views are declared with
+`next/dynamic`, so the server's HTML asks for the code of the kinds it shows (a preload link, those kinds only), and
+a block drawn by the server has no boundary of its own: if its code is still on its way when the page is hydrated,
+the suspension reaches the root, where React simply waits (nothing hydrated yet, so no context can change), then
+hydrates the block in its own elements. Formulas (KaTeX, 76 KB gzip) and the Video Editor's plan (zod) are too heavy to
+wait for: the server draws their placeholder and the page draws them once, after hydration. Blocks that appear later
+(a new answer, earlier messages shown) keep their boundary and placeholder. The form and the calculator take what was
+typed before their code ran as their own values. A first attempt (the views' code sent with every conversation page,
+as client references given to the chat) held the blocks in place too but cost +13 KB gzip on every conversation,
+blocks or not: dropped.
+
+| Server elements still in the page after hydration (4 opens each, load 2.7–4.1) | Start | After |
+|---|---:|---:|
+| Conversation with a form, a calculator and a quiz: reload | 0 of 7 (the whole page drawn again) | **7 of 7** |
+| … opened in a new tab | 4 of 7 (the 3 blocks drawn again; once 0 of 7) | **7 of 7** |
+| Conversation without blocks: reload · new tab | 0 of 3 · 3 of 3 | **3 of 3 · 3 of 3** |
+| e2e: a form typed into the moment the server's page shows it (≈ 200–700 ms after the click) | its element replaced, text gone | element, text and value kept |
+
+| JavaScript per conversation, cold (incl. prefetch; load 3.7–6.9) | Start | After |
+|---|---:|---:|
+| Without blocks · with a form · with a quiz and a calculator | 588.3 · 591.5 · 594.5 KB | 588.5 · 591.7 · 594.8 KB |
+| `/chat/[id]` first load (build, gzip) | 492,079 B | 492,279 B (+200 B); 493,627 B on the tree merged with Mission 23 |
+
+| Desktop cold load, item 1 alone (median of 5, two alternated pairs, load 3.0–5.2) | Start | After |
+|---|---:|---:|
+| Conversation (30 messages): TBT · LCP | 164–175 · 300–712 ms | **0 · 276–316 ms** |
+| Conversation (600 messages): TBT · LCP · FCP | 129–176 · 536–568 · 200–244 ms | **0–1** · 388–452 · 388–452 ms |
+
+The TBT was the whole page drawn a second time. Without the loading file the first paint is the page itself (FCP =
+LCP); with up to 1,000 messages sent, the 600-message conversation's FCP was over the 300 ms budget: item 2.
+
+**2. The conversation page sent up to 1,000 messages to draw 20.** It now sends the newest 100 (`TIMELINE_PAGE`,
+`conversations/server/queries.ts`); the timeline draws 20, then 60 more per click, and once those are all shown the same
+button ("Charger les messages précédents") loads the 100 before them (`loadEarlierMessagesAction`, as often as asked),
+with their sources, learning and app actions. Rights: read with the person's session (RLS: in a group, never before
+the history a participant was given; the count of older ones by `conversation_older_messages`, which stops there too);
+integration test `timeline-pages` (a group participant added from the 150th of 250 messages pages to the 150th and no
+further; a colleague outside the conversation, another company and our team get nothing) and `data-lifecycle` (pages
+through 1,500 messages to the first, sources of an earlier page included). The reading position: the scroller is
+anchored to its end, so messages added above do not move (e2e `long-pages`: the oldest message shown stays within
+1 px; the loaded messages do not replay an entrance; the button keeps the keyboard, a spinner while it loads). Server:
+the conversation and its messages are read together, the older-message count beside the sources, learning and app
+actions, and the reads that need only the address (handover, meeting, scheduled tasks) start first.
+
+| Cold load, median of 5 (two alternated pairs) | Start | After (items 1 + 2) |
+|---|---:|---:|
+| Desktop, 30 messages: FCP · LCP · TBT (load 5.2–8.6) | 360–408 · 680–724 · 180–213 ms | 272–396 · **272–396** · **0–36** ms |
+| Desktop, 600 messages: FCP · LCP · TBT | 280–288 · 668–1,052 · 207–225 ms | 296–396 · **296–396** · **0–56** ms |
+| Desktop, 600 messages: HTML transferred · decoded | 96 · 897–903 KB | **76 · 491–498 KB** |
+| Low-end (CPU 4×, Fast 3G), 30 · 600 messages: LCP (load 5–7) | 2,164 · 2,048 ms | **1,704 · 1,808 ms** |
+| … TBT | 1,316 · 1,276 ms | **722 · 696 ms** |
+| … FCP | 1,676 · 1,688 ms | 1,704 · 1,708 ms (network-bound, §7.7) |
+| Server, last byte (15 alternated requests, load 5–6): 30 · 600 messages | 223 · 333 ms | 215 · **207 ms** |
+
+The start's FCP was the skeleton of the loading file; the page's content came with its LCP. Now the first paint is
+the content: FCP is about the start's (within the load's noise: under 300 ms in the quieter pair, 396 ms at load 8.6),
+and the content arrives 40–60 % sooner.
+
+**3. Our console's long lists.** The usage table drew every company (4,293 local test companies), the companies
+list sent every company and read every company's credits (`platform_company_credits`: one quota check per company,
+≈ 700 ms in the database), the team page every member (1,164 test accounts), the audit read every member to name 100
+events' authors, and one company's page read every company to find it. Now: companies and their search come a page at
+a time from the database (`platform_companies_page`, a page of `platform_list_companies` — the list's one source —
+with the number of matches; credits of the rows shown only, `platform_company_credits_of`; migration
+`20261130600001`, additive, team only, metadata only, integration test `console-lists`); the usage totals still count
+every company but the table shows 50 rows (costliest first, searched by name) and its pages are read side by side
+(`readPagesAtOnce`); the team page shows 50 at a time, newest first, searched; the audit reads the people its events
+name; a company's page reads that company only. One shared search and "Afficher plus" (`components/ui/list-controls.tsx`,
+kept in the address: `q`, `shown`; rows added fade in; the button keeps the keyboard). With the list fast, the 50
+companies rows' plan menus (256 local test plans each) were hydrated in one 2-second task (Long Animation Frames: React's
+scheduler, Radix's `SelectItem`): each row shows a stand-in with the trigger's look and mounts its menu, opened, on first
+use (hotspot 9).
+
+| Our console, server (7 alternated requests, load 2.1–3.6) | Start | After |
+|---|---:|---:|
+| Usage: last byte · HTML | 887 ms · 10.8 MB | **204 ms · 281 KB** |
+| Companies | 4,034 ms · 2.3 MB | **118 ms · 369 KB** |
+| Team | 160 ms · 2.3 MB | **78 ms · 225 KB** |
+| Audit | 67 ms | 58 ms |
+| One company's page | 423 ms | **113 ms** |
+
+| Browser, desktop (load 1.6–2.1) | Start | After |
+|---|---:|---:|
+| Usage: page usable (4 runs) | 2.6–3.6 s | **0.45–0.57 s** |
+| Usage: click "Enregistrer" (exchange rate) → saved notice | 9.8–14.6 s | **0.43–0.48 s** |
+| … long tasks after the click | 740–1,006 ms | **0** |
+| Companies, cold (median of 5, two pairs): usable · TBT · HTML | 4,043–4,207 ms · 0 · 289 KB | **441–455 ms · 0 · 56 KB** |
+| Companies: long frames ≥ 100 ms on opening (Long Animation Frames) | one of 108 ms | none (1.8–2.2 s before the plan stand-in) |
+
+**4. The home page: fewer round trips — not done.** Measured against the old page (built again, alternated with the
+start, `e2e/home-perf.spec.ts`, load 1.2–2.7):
+
+| Home, busy day, Owner (median) | Old page (`1b2a386`) | Now | Gap |
+|---|---:|---:|---:|
+| Server: first · last byte | 52–56 · 60–63 ms | 93–97 · 125–128 ms | +100 % last byte |
+| Cold: FCP · LCP | 144–152 · 144–152 ms | 232 · 232–240 ms | **+53–61 %** |
+| Warm: FCP · LCP | 116–124 · 124–128 ms | 164–168 · 484–492 ms | +35–41 % FCP |
+| Database API requests per render (Kong's log, the perf owner) | 12 | 31 | |
+
+The 31 requests (frame 12, then "Aujourd'hui" 6, "À regarder" ~12 for an Owner, "Reprendre" 3, favourites 1) all start
+together and queue on the local API's database pool (10 connections); each section is one round trip, so only fewer
+requests shorten the page. Getting back within +20 % needs about half of them gone: one SQL function per module read
+(the modules' own loaders then calling it: a single source), composed into one function per section — about ten
+functions with their RLS and isolation tests. That did not fit in this pass beside items 1–3 and 5; it is the next
+step (MASTER_PLAN §28).
+
+**5. Hotspots 8–10 and the slow profile.** Done:
+- *Theme (hotspot 8)*: the theme, background and motion choices are kept in cookies written by the browser (like the
+  sidebar and the glass tone); the server action that saved them redrew the whole app (`revalidatePath("/", "layout")`)
+  and emptied the router's cache. Clair ↔ Sombre (4 toggles, load 2.7–5.3): one request of 196 KB after each click →
+  **none**; the choice still survives a reload.
+- *Largest text never faded*: `.motion-rise` on a page block that may hold the page's largest text (MOTION.md): our
+  console home's alerts — cold LCP 1,472–1,512 → **920–976 ms** (two alternated pairs, load 1.4–2.6); the companies list
+  (with its content, 516–544 ms in the final pass); Plugins' closing note (in this database the Plugins page's LCP was already its FCP,
+  172–204 ms, start and after).
+- *Console companies list (hotspot 9)*: above (item 3).
+Not done: the sidebar fold (hotspot 8, the attribute on `<html>` and its layout reads), the workflow editor on a slow
+device (hotspot 10), and the low-end first visits to the fast member pages (+6 to +13 % since pass 1, §7.8).
+
+**Final pass** (the tree merged with Mission 23, start → after, one alternated pair, load 0.7–2.1; desktop):
+
+| | Start | After |
+|---|---:|---:|
+| Cold, conversation 30 · 600 messages: LCP · TBT | 372 · 576 ms · 162 · 166 ms | **328 · 368 ms · 0 · 0** |
+| Cold, conversation 600 messages: FCP · HTML | 224 ms · 97 KB | 368 ms · **78 KB** (FCP is the content now: = LCP) |
+| Cold, console companies: usable · LCP · HTML | 4,201 · 164 (skeleton) ms · 295 KB | **440 · 516 ms · 58 KB** |
+| Cold, console home: LCP | 1,532 ms | **956 ms** |
+| Cold, member home · Plugins · new chat: LCP | 268 · 180 · 184 ms | 368 · 192 · 204 ms (unchanged code; noise) |
+| Navigation, first visit → conversation 30 · 600 messages | 389 · 361 ms | 373 · **226 ms** |
+| Navigation, our console home → companies: first visit · revisit | 6,298 · 1,739 ms | **363 · 88 ms** |
+| Home page (home-perf, merged build): server last byte · cold FCP · warm FCP | — | 113 · 220 · 156 ms (as before: item 4) |
+
+**Budgets (§5)** on the pages measured here: conversations' desktop LCP 272–396 ms and TBT 0–56 ms (budget 150),
+low-end LCP ≤ 1.81 s; CLS 0 (one sample of 0.01); JavaScript within budget (+200 B on the chat); console companies TBT
+0 (budget 250). **Open: the conversations' FCP.** Without the loading file the first paint is the conversation itself,
+after the page's whole server time (≈ 200 ms: the layout's reads, then the conversation's): FCP = LCP = 272–396 ms in
+the alternated pairs and 328 · 368 ms (30 · 600 messages) in the quiet final pass, over the 300 ms budget; the start
+painted its skeleton at 224–408 ms and its content at 372–1,052 ms. By §5's letter the 600-message FCP is a
+regression (224 → 368 ms in the final pass) although the content arrives sooner; putting a loading boundary back
+brings the whole-page redraw back (item 1). The way down is the conversation page's server time (R6, the `messages`
+row checks; its remaining round trips), not a skeleton. The home page stays the documented exception of §7.13 (item 4).

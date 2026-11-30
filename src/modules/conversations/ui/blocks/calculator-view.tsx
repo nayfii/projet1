@@ -32,6 +32,13 @@ function CalculatorView({ data }: { data: Calculator }) {
   const formulas = React.useMemo(() => compileCalculator(data), [data]);
   const start = React.useMemo(() => data.inputs.map((input) => String(input.value).replace(".", locale.startsWith("fr") ? "," : ".")), [data, locale]);
   const [typed, setTyped] = React.useState<string[]>(start);
+  // Shown by our server's page before its code runs: what was typed meanwhile is computed, not wiped (PERFORMANCE_BASELINE §7.18).
+  const fields = React.useRef<(HTMLInputElement | null)[]>([]);
+  React.useLayoutEffect(() => {
+    const shown = fields.current.map((field, i) => field?.value ?? start[i]);
+    if (shown.some((value, i) => value !== start[i])) setTyped((all) => all.map((value, i) => shown[i] ?? value));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the calculator appears
+  }, []);
   const values = typed.map((value) => readNumber(value));
   const outcomes = runCalculator(data, formulas, values);
   const changed = values.some((value, i) => value !== data.inputs[i].value);
@@ -76,6 +83,9 @@ function CalculatorView({ data }: { data: Calculator }) {
             <div key={input.name} className="grid gap-1.5">
               <Label htmlFor={`${id}-in${i}`}>{input.label}</Label>
               <Input
+                ref={(field) => {
+                  fields.current[i] = field;
+                }}
                 id={`${id}-in${i}`}
                 inputMode="decimal"
                 autoComplete="off"

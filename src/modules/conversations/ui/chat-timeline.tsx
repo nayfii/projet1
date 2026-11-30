@@ -4,6 +4,7 @@ import * as React from "react";
 import { useFormatter, useTranslations } from "next-intl";
 import { ArrowDownIcon, GitBranchIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/form";
 import type { RenderKind } from "@/modules/render/formats";
 import type { LearningState } from "@/modules/memory/types";
 import type { Colleague } from "@/modules/collaboration/server/queries";
@@ -24,6 +25,11 @@ export type TimelineActions = {
   confront: (question: TimelineMessage) => void;
   learning: (messageId: string, state: LearningState) => void;
   edit: (message: TimelineMessage, text: string) => void;
+  /**
+   * "Charger les messages précédents": the page before the oldest message loaded. `onLoaded` runs with the messages
+   * added, in the same update as them (so the timeline shows its part of them in one draw); false when nothing came.
+   */
+  loadEarlier: (onLoaded: (loaded: TimelineMessage[]) => void) => Promise<boolean>;
 };
 
 type MemoryTargets = React.ComponentProps<typeof MessageItem>["memoryTargets"];
@@ -31,7 +37,8 @@ type RenderInfo = { kind: RenderKind; attachments: TimelineMessage["attachments"
 
 /**
  * A long conversation first draws its latest messages (enough to fill a screen or two: drawing more made the
- * page's first task long, PERFORMANCE_BASELINE §4 item 5), then this many more each time the person asks.
+ * page's first task long, PERFORMANCE_BASELINE §4 item 5), then this many more each time the person asks. The page
+ * sends the newest 100 (`TIMELINE_PAGE`); once they are all shown, the same control loads the 100 before them.
  */
 const TIMELINE_WINDOW = 20;
 const TIMELINE_STEP = 60;
@@ -82,10 +89,29 @@ export const ChatTimeline = React.memo(function ChatTimeline({
   const lastIsAnswer = messages.at(-1)?.role === "assistant";
   // The messages the conversation opened with are there at once; the ones added afterwards come in.
   const [openedWith] = React.useState(() => new Set(messages.map((m) => m.id)));
+  // Earlier messages loaded on request are history too: they do not come in.
+  const [loadedEarlier, setLoadedEarlier] = React.useState<ReadonlySet<string>>(() => new Set());
   // A long conversation opens on its latest messages; earlier ones are drawn when the person asks
-  // (they are already loaded: nothing is fetched again). New messages always show.
+  // (those already loaded at once; then the page before them, fetched). New messages always show.
   const [shownFrom, setShownFrom] = React.useState(() => Math.max(0, messages.length - TIMELINE_WINDOW));
   const start = Math.min(shownFrom, Math.max(0, messages.length - TIMELINE_WINDOW));
+  const [loading, setLoading] = React.useState(false);
+  // One control, kept as the same button (the keyboard stays on it): show the earlier messages already loaded, or
+  // load the page before them. The reading position stays: the scroller is anchored to its end, so what is added
+  // above the messages read does not move them.
+  const showEarlier = async () => {
+    if (loading) return;
+    if (start > 0) {
+      setShownFrom(Math.max(0, start - TIMELINE_STEP));
+      return;
+    }
+    setLoading(true);
+    await actions.loadEarlier((loaded) => {
+      setLoadedEarlier((known) => new Set([...known, ...loaded.map((m) => m.id)]));
+      setShownFrom(Math.max(0, loaded.length - TIMELINE_STEP));
+    });
+    setLoading(false);
+  };
   // The question a "Confronter" button refers to: the message itself, or the latest question before it.
   const questions: (TimelineMessage | undefined)[] = [];
   let lastQuestion: TimelineMessage | undefined;
@@ -96,15 +122,19 @@ export const ChatTimeline = React.memo(function ChatTimeline({
   return (
     <TimelineBusyContext.Provider value={busy}>
       <div className="space-y-8">
-        {start === 0 && olderNotLoaded > 0 ? (
-          <p className="text-center text-xs text-muted-foreground" data-testid="older-not-loaded">
-            {t("olderNotLoaded", { count: olderNotLoaded })}
-          </p>
-        ) : null}
-        {start > 0 ? (
+        {start > 0 || olderNotLoaded > 0 ? (
           <div className="flex justify-center">
-            <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setShownFrom(Math.max(0, start - TIMELINE_STEP))}>
-              {t("earlierMessages", { count: start })}
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-muted-foreground"
+              data-testid="earlier-messages"
+              aria-disabled={loading || undefined}
+              aria-busy={loading || undefined}
+              onClick={() => void showEarlier()}
+            >
+              {loading ? <Spinner /> : null}
+              {start > 0 ? t("earlierMessages", { count: start }) : t("loadEarlier")}
             </Button>
           </div>
         ) : null}
@@ -112,7 +142,7 @@ export const ChatTimeline = React.memo(function ChatTimeline({
           <TimelineRow
             key={m.id}
             message={m}
-            entrance={!openedWith.has(m.id)}
+            entrance={!openedWith.has(m.id) && !loadedEarlier.has(m.id)}
             question={questions[start + offset]}
             live={m.id === liveId}
             isLastAnswer={m.id === lastAnswerId && lastIsAnswer}

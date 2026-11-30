@@ -106,9 +106,9 @@ test("our team prices a plan, then sees revenue, AI cost and margin per company"
   await expect(admin.getByRole("heading", { name: "Consommation", exact: true })).toBeVisible();
   await admin.getByLabel("Taux de change").fill("0,92");
   await admin.getByRole("button", { name: "Enregistrer" }).click();
-  // Saving redraws the whole usage table; with the shared local database's thousands of test companies that
-  // takes several seconds (the table is to be read page by page: Mission 28 pass 2).
-  await expect(admin.getByText("Taux de change enregistré.")).toBeVisible({ timeout: 30_000 });
+  await expect(admin.getByText("Taux de change enregistré.")).toBeVisible();
+  // The table shows 50 companies at a time, the costliest first (Mission 28 pass 2): the search finds this one.
+  await admin.getByLabel("Rechercher une entreprise").fill(companyName);
   const usage = admin.getByRole("row").filter({ hasText: companyName });
   await expect(usage).toContainText(planName);
   await expect(usage).toContainText("35 €");

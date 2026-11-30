@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
+import { ListMore, ListSearch } from "@/components/ui/list-controls";
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { BuildingIcon, CoinsIcon, PlusIcon, SearchIcon } from "lucide-react";
+import { BuildingIcon, ChevronDownIcon, CoinsIcon, PlusIcon, SearchIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
@@ -13,7 +14,8 @@ import { Input } from "@/components/ui/input";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field, FormMessage, SubmitButton } from "@/components/ui/form";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { SELECT_TRIGGER_CLASS, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { cn } from "@/lib/utils";
 import { Tooltip } from "@/components/ui/tooltip";
 import { CopyLinkButton } from "@/modules/organizations/ui/invite-form";
 import { createCompanyForCustomerAction, updateCompanyForPlatformAction } from "../server/actions";
@@ -37,16 +39,20 @@ type Company = {
   credits: { used: number; limit: number; estimatedCostUsd: number; requests: number } | null;
 };
 
-/** Rows drawn at once: hundreds of rows with their menus would make every action on the page slow. */
-const PAGE_SIZE = 50;
-
+/**
+ * Our companies, a page at a time: the server sends the rows shown (50, then 50 more each time) and searches every
+ * company by name or Owner e-mail (`list`: the search, the rows asked for, how many match). Hundreds of rows with
+ * their menus made every action on the page slow; thousands sent at once made it take seconds to open.
+ */
 export function CompaniesManager({
   header,
+  list,
   companies,
   plans,
   startWithNew = false,
 }: {
   header: { title: string; description: string };
+  list: { query: string; shown: number; step: number; total: number };
   companies: Company[];
   plans: { id: string; name: string }[];
   startWithNew?: boolean;
@@ -58,12 +64,7 @@ export function CompaniesManager({
   const [creating, setCreating] = useState(startWithNew && plans.length > 0);
   const [granting, setGranting] = useState<Company | null>(null);
   const [pending, startTransition] = useActionTransition();
-  const [query, setQuery] = useState("");
-  // A long list shows its first rows; the search looks through every company.
-  const [limit, setLimit] = useState(PAGE_SIZE);
-  const needle = query.trim().toLocaleLowerCase();
-  const matching = needle ? companies.filter((c) => `${c.name} ${c.ownerEmail ?? ""}`.toLocaleLowerCase().includes(needle)) : companies;
-  const shown = matching.slice(0, limit);
+  const shown = companies;
 
   const update = (input: Parameters<typeof updateCompanyForPlatformAction>[0]) =>
     startTransition(async () => {
@@ -73,7 +74,8 @@ export function CompaniesManager({
     });
 
   return (
-    <div className="space-y-6">
+    // One block of the page holding its header and its largest text (a table): it rises without fading (MOTION principle 6).
+    <div className="motion-rise space-y-6">
       <PageHeader
         className="pb-2"
         title={header.title}
@@ -86,20 +88,9 @@ export function CompaniesManager({
         }
       />
 
-      {companies.length > 8 ? (
-        <div className="relative max-w-sm">
-          <SearchIcon aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setLimit(PAGE_SIZE);
-            }}
-            placeholder={t("searchCompanies")} aria-label={t("searchCompanies")} className="pl-9" />
-        </div>
-      ) : null}
+      {list.query || list.total > 8 ? <ListSearch value={list.query} label={t("searchCompanies")} /> : null}
 
-      {companies.length === 0 ? (
+      {shown.length === 0 && !list.query ? (
         <EmptyState icon={<BuildingIcon />} title={t("noCompanies")} />
       ) : shown.length === 0 ? (
         <EmptyState icon={<SearchIcon />} title={t("noCompanyMatch")} />
@@ -117,8 +108,9 @@ export function CompaniesManager({
               </tr>
             </thead>
             <tbody className="divide-y">
-              {shown.map((c) => (
-                <tr key={c.id}>
+              {shown.map((c, i) => (
+                // The rows "Afficher plus" adds fade in; the others stay as they are.
+                <tr key={c.id} className={i >= list.step && i >= list.shown - list.step ? "motion-fade" : undefined}>
                   <td className="px-4 py-3">
                     <div className="max-w-64">
                       {/* No prefetch: one request per company row would crowd the server (and delay every action) on a long list. */}
@@ -136,18 +128,7 @@ export function CompaniesManager({
                     </div>
                   </td>
                   <td className="px-4 py-3">
-                    <Select value={c.planId ?? undefined} disabled={pending} onValueChange={(v) => update({ companyId: c.id, planId: v })}>
-                      <SelectTrigger className="h-8 w-44 text-[13px]" aria-label={t("colPlan")}>
-                        <SelectValue placeholder={t("noPlan")} />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {plans.map((p) => (
-                          <SelectItem key={p.id} value={p.id}>
-                            {p.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <PlanCell planId={c.planId} planName={c.planName} plans={plans} disabled={pending} onChange={(planId) => update({ companyId: c.id, planId })} />
                   </td>
                   <td className="px-4 py-3 whitespace-nowrap tabular-nums">
                     {c.seatLimit ? t("seatsValue", { used: c.activeSeats, limit: c.seatLimit }) : c.activeSeats}
@@ -199,13 +180,8 @@ export function CompaniesManager({
               ))}
             </tbody>
           </table>
-          {matching.length > shown.length ? (
-            <div className="flex items-center justify-between gap-3 border-t px-4 py-2.5 text-[13px] text-muted-foreground">
-              <span>{t("companiesShown", { shown: shown.length, total: matching.length })}</span>
-              <Button variant="ghost" size="sm" onClick={() => setLimit((n) => n + PAGE_SIZE)}>
-                {t("showMoreCompanies")}
-              </Button>
-            </div>
+          {list.total > shown.length ? (
+            <ListMore shown={list.shown} step={list.step} summary={t("companiesShown", { shown: shown.length, total: list.total })} label={t("showMoreCompanies")} />
           ) : null}
         </Card>
       )}
@@ -274,6 +250,67 @@ function CreateCompanyForm({ plans }: { plans: { id: string; name: string }[] })
         <SubmitButton>{t("create")}</SubmitButton>
       </div>
     </form>
+  );
+}
+
+/**
+ * A company's plan: a stand-in with the trigger's look until it is used, then the menu (opened at once). Fifty rows each
+ * mounting a menu with every plan made the page's hydration one long task (PERFORMANCE_BASELINE §4 item 9, §7.18).
+ */
+function PlanCell({
+  planId,
+  planName,
+  plans,
+  disabled,
+  onChange,
+}: {
+  planId: string | null;
+  planName: string | null;
+  plans: { id: string; name: string }[];
+  disabled: boolean;
+  onChange: (planId: string) => void;
+}) {
+  const t = useTranslations("platform");
+  const [used, setUsed] = useState(false);
+  // The menu it opens once used (a collapsed combobox's list need not exist yet).
+  const listId = useId();
+  if (!used) {
+    return (
+      <button
+        type="button"
+        role="combobox"
+        aria-expanded={false}
+        aria-controls={listId}
+        aria-label={t("colPlan")}
+        disabled={disabled}
+        data-placeholder={planName ? undefined : ""}
+        className={cn(SELECT_TRIGGER_CLASS, "h-8 w-44 text-[13px]")}
+        onClick={() => setUsed(true)}
+        onKeyDown={(e) => {
+          if (["Enter", " ", "ArrowDown", "ArrowUp"].includes(e.key)) {
+            e.preventDefault();
+            setUsed(true);
+          }
+        }}
+      >
+        <span>{planName ?? t("noPlan")}</span>
+        <ChevronDownIcon aria-hidden className="size-4 opacity-60" />
+      </button>
+    );
+  }
+  return (
+    <Select defaultOpen value={planId ?? undefined} disabled={disabled} onValueChange={onChange}>
+      <SelectTrigger autoFocus className="h-8 w-44 text-[13px]" aria-label={t("colPlan")}>
+        <SelectValue placeholder={t("noPlan")} />
+      </SelectTrigger>
+      <SelectContent>
+        {plans.map((p) => (
+          <SelectItem key={p.id} value={p.id}>
+            {p.name}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
 

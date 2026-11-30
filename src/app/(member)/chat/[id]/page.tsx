@@ -25,22 +25,26 @@ export default async function ChatPage({ params }: PageProps<"/chat/[id]">) {
   // The screen's own data loads at the same time as the conversation (nothing in it depends on it).
   const pageData = getChatPageData(ctx);
   const people = valid ? getConversationPeople(id) : Promise.resolve([]);
+  // What only needs the address starts with the conversation (RLS: nothing for one this person may not open).
+  const handoverRead = valid ? getMyHandover({ conversationId: id }) : Promise.resolve(null);
+  const meetingRead = valid ? meetingOfConversation(id).catch(() => null) : Promise.resolve(null);
+  // "1 tâche planifiée" in the header (CHAT_PARITY 17.2): this person's workflows posting here.
+  const tasksRead = valid ? scheduledTasksFor(ctx, id).catch(() => []) : Promise.resolve([]);
   // RLS returns nothing for a conversation the user may not see: a 404 that does not confirm it exists.
   const conversation = valid ? await getConversation(id) : null;
   if (!conversation || conversation.company_id !== ctx.active.companyId) {
     // Settle the requests started above before leaving.
-    await Promise.allSettled([pageData, people]);
+    await Promise.allSettled([pageData, people, handoverRead, meetingRead, tasksRead]);
     notFound();
   }
   const [data, participants, colleagues, handover, agent, meeting, tasks] = await Promise.all([
     pageData,
     people,
     getEligibleColleagues(ctx, conversation.client_id),
-    getMyHandover({ conversationId: conversation.id }),
+    handoverRead,
     conversation.agent_id ? getAgent(ctx, conversation.agent_id) : Promise.resolve(null),
-    meetingOfConversation(conversation.id).catch(() => null),
-    // "1 tâche planifiée" in the header (CHAT_PARITY 17.2): this person's workflows posting here.
-    scheduledTasksFor(ctx, conversation.id).catch(() => []),
+    meetingRead,
+    tasksRead,
   ]);
   const group = participants.length > 1;
   return (

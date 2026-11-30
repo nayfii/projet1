@@ -12,6 +12,8 @@ import { buildSystemPrompt, DIAGRAM_RULES } from "@/modules/conversations/system
 import { highlightCode } from "@/modules/conversations/ui/blocks/highlight";
 import FormulaView, { formulaHtml, mathSupport } from "@/modules/conversations/ui/blocks/math-view";
 import { Markdown } from "@/modules/conversations/ui/markdown";
+import { renderAll } from "../helpers/render";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { markdownToBlocks } from "@/modules/exports/blocks";
 
 /**
@@ -46,11 +48,18 @@ describe("diagrams: the ```mermaid validator", () => {
     expect(readBlock("mermaid", "pas un diagramme")).toBeNull();
   });
 
-  it("waits for its closing fence, exports as its source, and shows a placeholder (not the code) while its view loads", () => {
+  it("waits for its closing fence, exports as its source, and shows a placeholder (not the code) while it is drawn", async () => {
     expect(readBlock("mermaid", "flowchart TD\nA-->B", { closed: false })).toBeNull();
     const block = readBlock("mermaid", "flowchart TD\nA-->B\n", { closed: true })!;
     expect(exportForm(block)).toEqual({ as: "code", text: "flowchart TD\nA-->B" });
-    const out = html("```mermaid\nflowchart TD\n  A[Début] --> B[Fin]\n```");
+    // As our server sends it: the diagram's view (its code waited for), holding the drawing's place.
+    const out = await renderAll(
+      createElement(
+        NextIntlClientProvider,
+        { locale: "fr", messages: fr, timeZone: "Europe/Paris" } as ComponentProps<typeof NextIntlClientProvider>,
+        createElement(TooltipProvider, null, createElement(Markdown, null, "```mermaid\nflowchart TD\n  A[Début] --> B[Fin]\n```")),
+      ),
+    );
     expect(out).toContain('role="status"');
     expect(out).toContain("motion-shimmer");
     expect(out).not.toContain("<pre");

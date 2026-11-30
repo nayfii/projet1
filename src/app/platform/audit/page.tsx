@@ -3,7 +3,6 @@ import { getFormatter, getTranslations } from "next-intl/server";
 import { ScrollTextIcon } from "lucide-react";
 import { requirePlatformAdmin } from "@/lib/auth/guards";
 import { createClient } from "@/lib/supabase/server";
-import { readPages } from "@/lib/supabase/pages";
 import { PageContainer, PageHeader } from "@/components/ui/page-header";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -21,11 +20,15 @@ export default async function PlatformAuditPage() {
   const tp = await getTranslations("platform");
   const format = await getFormatter();
   const supabase = await createClient();
-  const [events, team] = await Promise.all([
-    listPlatformActivity(),
-    readPages((from, to) => supabase.rpc("platform_team").order("added_at").order("user_id").range(from, to)),
-  ]);
-  // Who did it: a name or an e-mail of our team (never a customer's content).
+  const events = await listPlatformActivity();
+  // Who did it: a name or an e-mail of our team (never a customer's content), for the people these events name only
+  // (every member was read before: 1,100 local test accounts in two requests for 100 events).
+  const userOf = (meta: unknown) => (meta && typeof meta === "object" && typeof (meta as { user_id?: unknown }).user_id === "string" ? (meta as { user_id: string }).user_id : null);
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const named = [...new Set(events.flatMap((e) => [e.actor_id, e.target_id, userOf(e.metadata)]))].filter((id): id is string => Boolean(id && uuid.test(id)));
+  // By groups of 100 ids (the address of a request stays short), side by side.
+  const groups = Array.from({ length: Math.ceil(named.length / 100) }, (_, i) => named.slice(i * 100, i * 100 + 100));
+  const team = (await Promise.all(groups.map((ids) => supabase.rpc("platform_team").in("user_id", ids).then((r) => r.data ?? [])))).flat();
   const people = new Map(team.map((m) => [m.user_id, m.full_name || m.email]));
   return (
     <PageContainer>

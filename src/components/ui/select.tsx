@@ -8,13 +8,14 @@ import { cn } from "@/lib/utils";
 const Select = SelectPrimitive.Root;
 const SelectValue = SelectPrimitive.Value;
 
+/** The trigger's look, also worn by a stand-in that mounts the menu on first use (a long list of them: our console's companies). */
+export const SELECT_TRIGGER_CLASS =
+  "flex h-9 w-full items-center justify-between gap-2 rounded-[10px] border border-input bg-[var(--glass-subtle)] px-3 text-sm shadow-[inset_0_1px_0_0_var(--glass-lowlight)] transition-[border-color,box-shadow] focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/20 disabled:opacity-50 data-[placeholder]:text-muted-foreground [&>span]:truncate";
+
 function SelectTrigger({ className, children, ...props }: React.ComponentProps<typeof SelectPrimitive.Trigger>) {
   return (
     <SelectPrimitive.Trigger
-      className={cn(
-        "flex h-9 w-full items-center justify-between gap-2 rounded-[10px] border border-input bg-[var(--glass-subtle)] px-3 text-sm shadow-[inset_0_1px_0_0_var(--glass-lowlight)] transition-[border-color,box-shadow] focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/20 disabled:opacity-50 data-[placeholder]:text-muted-foreground [&>span]:truncate",
-        className,
-      )}
+      className={cn(SELECT_TRIGGER_CLASS, className)}
       {...props}
     >
       {children}

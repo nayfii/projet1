@@ -68,10 +68,16 @@ export async function getCompanyAiSettings(companyId: string) {
 }
 
 /** Platform console: credits and estimated AI cost per company this month (no content). */
-export async function getPlatformCompanyCredits() {
+export async function getPlatformCompanyCredits(companyIds?: string[]) {
   const supabase = await createClient();
-  // One row per company: read page by page past the API's 1,000-row limit (ordered on the company id).
-  const data = await readPages((start, end) => supabase.rpc("platform_company_credits").order("company_id").range(start, end));
+  // The companies shown (a page of our console's list: one request), or every company, page by page past the API's
+  // 1,000-row limit (ordered on the company id). Reading every company's credits costs one quota check each.
+  const data =
+    companyIds !== undefined
+      ? companyIds.length
+        ? ((await supabase.rpc("platform_company_credits_of", { p_companies: companyIds.slice(0, 1000) })).data ?? [])
+        : []
+      : await readPages((start, end) => supabase.rpc("platform_company_credits").order("company_id").range(start, end));
   return new Map(
     data.map((r) => [
       r.company_id,

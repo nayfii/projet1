@@ -9,7 +9,7 @@ import { PageContainer, PageHeader } from "@/components/ui/page-header";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
-import { getCompanyUsageForPlatform, getPlatformSettings, getUsageOverview, listCompaniesForPlatform } from "@/modules/platform/server/queries";
+import { getCompanyForPlatform, getCompanyUsageForPlatform, getPlatformSettings, getUsageOverview } from "@/modules/platform/server/queries";
 import { companyMargin } from "@/modules/platform/margin";
 import { Chart } from "@/modules/conversations/ui/chart";
 import { ModelName } from "@/modules/conversations/ui/provider-mark";
@@ -42,14 +42,14 @@ export default async function PlatformCompanyPage({ params, searchParams }: Page
   const { key: selected, from, to } = monthRange((await searchParams).period, months);
   const supabase = await createClient();
 
-  const [companies, usage, overview, settings, { data: models }] = await Promise.all([
-    listCompaniesForPlatform(),
+  // This company only (its list row and its overview row), not every company read to find it.
+  const [company, usage, overview, settings, { data: models }] = await Promise.all([
+    getCompanyForPlatform(id),
     getCompanyUsageForPlatform(id, from, to),
-    getUsageOverview(from, to),
+    getUsageOverview(from, to, id),
     getPlatformSettings(),
     supabase.from("ai_models").select("id, label"),
   ]);
-  const company = companies.find((c) => c.id === id);
   const row = overview.find((r) => r.companyId === id);
   if (!company || !usage || !row) notFound();
 

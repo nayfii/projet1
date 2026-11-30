@@ -530,6 +530,13 @@
     > :where(header, :has(> h1), header + p):not(.motion-enter, .motion-stagger, .motion-stagger-pop, .motion-fade, .motion-pop) {
     animation-name: motion-rise;
   }
+  /*
+   * A block further down that may be the page's largest text (a long note, an alert): it keeps its place in the
+   * page's rhythm but only rises, like the header (Plugins' note, our console's alerts: PERFORMANCE_BASELINE §7.18).
+   */
+  .motion-page:not(.motion-fade-late, .motion-fade) > .motion-rise {
+    animation-name: motion-rise;
+  }
 
   /* Children coming in one after another (cards of a grid, rows of a short list): rise, or pop for chips. */
   .motion-stagger > * {

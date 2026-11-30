@@ -11,7 +11,7 @@ import { CHAT_REQUEST_ERRORS, type ChatRequestError, type ChatStreamEvent } from
 import type { TimelineMessage } from "../types";
 import type { RenderKind } from "@/modules/render/formats";
 import { splitNdjson } from "../ndjson";
-import { createConversationAction, rewindConversationAction, setConversationClientAction, setConversationModelAction } from "../server/actions";
+import { createConversationAction, loadEarlierMessagesAction, rewindConversationAction, setConversationClientAction, setConversationModelAction } from "../server/actions";
 import { titleFromMessage, useChatList } from "./chat-list";
 // The parts in this order (timeline, header, composer): the bundler groups the chat's modules into chunks by the
 // order it meets them; another order split one of them in two (+0.8 KB gzip on the first load, CHAT_PARITY 14.3).
@@ -122,6 +122,8 @@ export function ChatView(props: Props) {
   const [clientId, setClientId] = React.useState(props.conversation?.clientId ?? props.initialClientId);
   const [modelChoice, setModelChoice] = React.useState(props.conversation?.modelChoice ?? props.defaultChoice);
   const [messages, setMessages] = React.useState<TimelineMessage[]>(props.conversation?.messages ?? []);
+  // Messages older than those loaded (the page sends the newest 100): "Charger les messages précédents" loads them.
+  const [olderNotLoaded, setOlderNotLoaded] = React.useState(props.conversation?.olderNotLoaded ?? 0);
   const [liveId, setLiveId] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [quota, setQuota] = React.useState(props.quota);
@@ -873,6 +875,24 @@ export function ChatView(props: Props) {
     if (!next && previousName) toast.success(t("clientUnlinked", { name: previousName }));
   }
 
+  /** The page of messages before the oldest one loaded (RLS: as this person may see them), added above it. */
+  async function loadEarlier(onLoaded: (loaded: TimelineMessage[]) => void): Promise<boolean> {
+    const oldest = messages.find((m) => Number.isInteger(m.seq) && !m.id.startsWith("pending"));
+    if (!conversationId || !oldest) return false;
+    const result = await runAction(() => loadEarlierMessagesAction({ conversationId, before: oldest.seq }), { description: t("earlierNotLoaded") });
+    if (!mounted.current || result === undefined) return false;
+    if (result === null) {
+      toast.error(t("earlierNotLoaded"));
+      return false;
+    }
+    const known = new Set(messages.map((m) => m.id));
+    const added = result.messages.filter((m) => !known.has(m.id));
+    setMessages((list) => [...added.filter((m) => !list.some((x) => x.id === m.id)), ...list]);
+    setOlderNotLoaded(result.olderNotLoaded);
+    onLoaded(added);
+    return added.length > 0;
+  }
+
   const memoryTargets = React.useMemo(
     () => [...props.memoryTargets].sort((a, b) => Number(b.clientId === clientId) - Number(a.clientId === clientId)),
     [props.memoryTargets, clientId],
@@ -943,6 +963,7 @@ export function ChatView(props: Props) {
       confront: (question) => conversationId && openConfront({ conversationId, messageId: question.id, excerpt: question.content.slice(0, 200) }),
       learning: (id, state) => setMessages((list) => list.map((x) => (x.id === id ? { ...x, learning: state } : x))),
       edit: (m, text) => void editPrompt(m, text),
+      loadEarlier: (onLoaded) => loadEarlier(onLoaded),
     };
   });
   const timelineActions = React.useMemo<TimelineActions>(
@@ -952,6 +973,7 @@ export function ChatView(props: Props) {
       confront: (question) => actionsRef.current?.confront(question),
       learning: (id, state) => actionsRef.current?.learning(id, state),
       edit: (m, text) => actionsRef.current?.edit(m, text),
+      loadEarlier: (onLoaded) => actionsRef.current?.loadEarlier(onLoaded) ?? Promise.resolve(false),
     }),
     [],
   );
@@ -1054,7 +1076,7 @@ export function ChatView(props: Props) {
               myToken={myToken}
               editable={!group && !readOnly && !props.agent}
               actions={timelineActions}
-              olderNotLoaded={props.conversation?.olderNotLoaded ?? 0}
+              olderNotLoaded={olderNotLoaded}
             />
           )}
         </div>

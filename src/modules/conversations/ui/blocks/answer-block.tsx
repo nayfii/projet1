@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
 import { TextQuoteIcon } from "lucide-react";
 import { Spinner } from "@/components/ui/form";
@@ -34,8 +35,9 @@ const sized = (base: number, perItem: number) =>
 
 /**
  * The view of each registered answer block (`blocks/registry.ts`). Light views are part of the chat's first load;
- * a heavy one is `lazyBlock(() => import(…))`, shown as its code (or a placeholder that holds its place) until it is
- * loaded. A view receives the data the registry's validator returned, never the raw text to execute, and the code
+ * the others are `lazyBlock(dynamic(() => import(…)))`, shown as their code (or a placeholder that holds their place)
+ * until they are loaded, and drawn once only when a conversation opened from our server holds them (`lazy-block.tsx`).
+ * A view receives the data the registry's validator returned, never the raw text to execute, and the code
  * block as `children`.
  */
 const VIEWS: { [K in BlockId]: React.ComponentType<BlockViewProps<BlockData[K]>> } = {
@@ -43,22 +45,24 @@ const VIEWS: { [K in BlockId]: React.ComponentType<BlockViewProps<BlockData[K]>>
   artifact: ArtifactView,
   copy: CopyView,
   hyperframes: FoldedView,
-  // The Video Editor's plan: its full check needs zod, which is not part of the chat's first load.
-  editplan: lazyBlock(() => import("@/modules/render/ui/edit-plan-block")),
-  // Diagrams (Mermaid) and formulas (KaTeX): their libraries are loaded on demand, never in the chat's first load.
-  mermaid: lazyBlock(() => import("./diagram-view"), { placeholder: (diagram) => <DiagramPlaceholder diagram={diagram} /> }),
-  math: lazyBlock(() => import("./math-view"), { placeholder: () => <FormulaPlaceholder /> }),
+  // The Video Editor's plan: its full check needs zod, which is not part of the chat's first load (heavy: drawn once
+  // the page runs, never by the server's page — lazy-block.tsx).
+  editplan: lazyBlock(dynamic(() => import("@/modules/render/ui/edit-plan-block")), { heavy: true }),
+  // Diagrams (Mermaid) and formulas (KaTeX): their libraries are loaded on demand, never in the chat's first load. A
+  // diagram's view is small (Mermaid itself loads when it draws); KaTeX is heavy (lazy-block.tsx).
+  mermaid: lazyBlock(dynamic(() => import("./diagram-view")), { placeholder: (diagram) => <DiagramPlaceholder diagram={diagram} /> }),
+  math: lazyBlock(dynamic(() => import("./math-view")), { placeholder: () => <FormulaPlaceholder />, heavy: true }),
   // Quizzes and flashcards (15.2): answered in the page, their result posted to the conversation (`block-results.tsx`).
-  quiz: lazyBlock(() => import("./quiz-view"), {
+  quiz: lazyBlock(dynamic(() => import("./quiz-view")), {
     placeholder: (quiz) => <StudyPlaceholder height={110 + quiz.questions.reduce((sum, q) => sum + 50 + q.choices.length * 42, 0)} />,
   }),
-  flashcards: lazyBlock(() => import("./flashcards-view"), { placeholder: () => <StudyPlaceholder height={290} /> }),
+  flashcards: lazyBlock(dynamic(() => import("./flashcards-view")), { placeholder: () => <StudyPlaceholder height={290} /> }),
   // Forms, calculators, timelines and comparisons (15.3): each its own small chunk (a calculator's parser with it).
   // Each is checked in full there (the first load only sees JSON with its lists).
-  form: lazyBlock(() => import("./form-view"), { placeholder: sized(130, 80) }),
-  calculator: lazyBlock(() => import("./calculator-view"), { placeholder: sized(110, 56) }),
-  timeline: lazyBlock(() => import("./timeline-view"), { placeholder: sized(90, 64) }),
-  compare: lazyBlock(() => import("./compare-view"), { placeholder: sized(90, 36) }),
+  form: lazyBlock(dynamic(() => import("./form-view")), { placeholder: sized(130, 80) }),
+  calculator: lazyBlock(dynamic(() => import("./calculator-view")), { placeholder: sized(110, 56) }),
+  timeline: lazyBlock(dynamic(() => import("./timeline-view")), { placeholder: sized(90, 64) }),
+  compare: lazyBlock(dynamic(() => import("./compare-view")), { placeholder: sized(90, 36) }),
   // A block's result is posted by a person (their messages are not drawn as Markdown); one written in an answer
   // stays code. Its own card comes with the blocks that post results (CHAT_PARITY 15.2).
   result: ResultView,

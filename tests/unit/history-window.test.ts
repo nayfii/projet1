@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { API_MAX_ROWS, readPages } from "@/lib/supabase/pages";
+import { API_MAX_ROWS, readPages, readPagesAtOnce } from "@/lib/supabase/pages";
 import { HISTORY_FIRST_PAGE, HISTORY_MAX_MESSAGES, modelChars, readNewestFirst, type PageQuery } from "@/modules/conversations/history-window";
 import { buildChatContext } from "@/modules/conversations/context";
 
@@ -104,6 +104,27 @@ describe("lists longer than one request", () => {
     let calls = 0;
     const flaky = (from: number, to: number) => Promise.resolve(++calls === 2 ? { data: null, error: new Error("x") } : { data: table.slice(from, to + 1), error: null });
     expect(await readPages(flaky)).toHaveLength(API_MAX_ROWS);
+  });
+
+  it("reads the pages after the first side by side once it knows how many rows there are (Mission 28 pass 2)", async () => {
+    const asked: number[] = [];
+    let open = 0;
+    let most = 0;
+    const counted = async (from: number, to: number) => {
+      asked.push(from);
+      most = Math.max(most, ++open);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      open--;
+      return { data: table.slice(from, to + 1), error: null, count: table.length };
+    };
+    const rows = await readPagesAtOnce(counted);
+    expect(rows).toEqual(table);
+    expect(asked).toEqual([0, 1_000, 2_000]);
+    expect(most).toBe(2);
+    // One page: one request. A failed later page ends the read with the rows before it.
+    expect(await readPagesAtOnce(async (from, to) => ({ data: table.slice(0, 10).slice(from, to + 1), error: null, count: 10 }))).toHaveLength(10);
+    const failing = async (from: number, to: number) => (from === 1_000 ? { data: null, error: new Error("x"), count: null } : { data: table.slice(from, to + 1), error: null, count: table.length });
+    expect(await readPagesAtOnce(failing)).toHaveLength(API_MAX_ROWS);
   });
 });
 

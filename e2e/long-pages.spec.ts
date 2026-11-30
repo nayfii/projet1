@@ -5,7 +5,7 @@ import { followLinksHere, signInHere, skipAvatarStep } from "./helpers";
 
 /**
  * Heavy pages stay light (V1.1 phase 9): a long conversation opens on its latest messages and shows the
- * earlier ones on request; our console's companies list draws 50 rows at a time while its search looks
+ * earlier ones on request (the page sends the newest 100, the rest is loaded on request: Mission 28 pass 2); our console's companies list draws 50 rows at a time while its search looks
  * through all; the main pages fit a phone's width (no sideways scrolling), our console's included.
  */
 test.describe.configure({ mode: "serial" });
@@ -73,10 +73,19 @@ test("a long conversation opens on its latest messages; earlier ones come on req
       await main.getByRole("button", { name: label }).click({ timeout: 2_000 });
       await expect(answers).toHaveCount(count, { timeout: 1_000 });
     }).toPass();
-  await showEarlier("Afficher les messages précédents (100)", 40);
-  await showEarlier("Afficher les messages précédents (40)", 60);
+  // The page sent the newest 100 messages: the earlier ones already there come first, 60 at a time.
+  await showEarlier("Afficher les messages précédents (80)", 40);
+  await showEarlier("Afficher les messages précédents (20)", 50);
+  // Then the same button loads the 20 the page did not send; what the person reads does not move.
+  const oldestShown = main.getByText("Message numéro 19", { exact: true });
+  await oldestShown.scrollIntoViewIfNeeded();
+  const before = (await oldestShown.boundingBox())!.y;
+  await main.getByRole("button", { name: "Charger les messages précédents" }).click();
+  await expect(answers).toHaveCount(60);
+  expect(Math.abs((await oldestShown.boundingBox())!.y - before)).toBeLessThanOrEqual(1);
+  await firstQuestion.scrollIntoViewIfNeeded();
   await expect(firstQuestion).toBeVisible();
-  await expect(main.getByRole("button", { name: /Afficher les messages précédents/ })).toHaveCount(0);
+  await expect(main.getByRole("button", { name: /Afficher les messages précédents|Charger les messages précédents/ })).toHaveCount(0);
   // A new message still shows at the bottom.
   await page.reload();
   await page.getByRole("textbox", { name: "Écrivez votre message…" }).fill("Et maintenant ?");

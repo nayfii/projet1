@@ -3291,8 +3291,18 @@ isOneToOne: false
 "platform_add_admin":
 { Args: { "p_email": string }; Returns: string
                            },
+"platform_companies_page":
+{ Args: { "p_limit"?: number,"p_offset"?: number,"p_query"?: string }; Returns: {
+              "active_seats": number,"created_at": string,"deletion_due_at": string,"id": string,"name": string,"owner_email": string,"pending_invitations": number,"plan_id": string,"plan_name": string,"seat_limit": number,"status": Database["public"]['Enums']["company_status"],"total": number
+            }[]
+                           },
 "platform_company_credits":
 { Args: Record<PropertyKey, never>; Returns: {
+              "company_id": string,"credit_limit": number,"credits_used": number,"estimated_cost_usd": number,"granted": number,"requests": number
+            }[]
+                           },
+"platform_company_credits_of":
+{ Args: { "p_companies": (string)[] }; Returns: {
               "company_id": string,"credit_limit": number,"credits_used": number,"estimated_cost_usd": number,"granted": number,"requests": number
             }[]
                            },
