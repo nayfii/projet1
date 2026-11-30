@@ -1258,6 +1258,15 @@ device (hotspot 10), and the low-end first visits to the fast member pages (+6 t
 | Navigation, our console home → companies: first visit · revisit | 6,298 · 1,739 ms | **363 · 88 ms** |
 | Home page (home-perf, merged build): server last byte · cold FCP · warm FCP | — | 113 · 220 · 156 ms (as before: item 4) |
 
+**Decision at the merge (2026-11-30): the conversation's first paint.** The 600-message conversation's FCP went 224 →
+368 ms in the final pass (over the 300 ms budget and the 20 % rule) because the first paint is no longer a skeleton: it
+is the conversation itself, which arrives 36–60 % sooner (LCP 576 → 368 ms; 30 messages 372 → 328 ms) with no second
+drawing of the page (TBT 166 → 0 ms). FCP counts any pixel, and the pixel it used to count was a placeholder; what a
+person waits for, the messages, came later before. Accepted as an improvement, not a regression. Putting a loading
+boundary back would bring back the double drawing that lost a form's text (item 1). Next step, measured against this
+table: the conversation page's server time (R6: fewer and parallel reads before the first byte) to bring the content
+itself under 300 ms.
+
 **Budgets (§5)** on the pages measured here: conversations' desktop LCP 272–396 ms and TBT 0–56 ms (budget 150),
 low-end LCP ≤ 1.81 s; CLS 0 (one sample of 0.01); JavaScript within budget (+200 B on the chat); console companies TBT
 0 (budget 250). **Open: the conversations' FCP.** Without the loading file the first paint is the conversation itself,

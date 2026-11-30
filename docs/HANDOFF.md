@@ -38,17 +38,16 @@ Do not reread the whole repository: docs/ARCHITECTURE.md maps it.
   - The home's first paint is 34–46 % slower than the old greeting-and-tiles page (about 20 reads instead of 8); every absolute budget holds. Accepted as new content, not a slower existing feature; fewer round trips planned in Mission 28 pass 2 (PERFORMANCE_BASELINE §7.13).
   - `pnpm-workspace.yaml` overrides `image-size` to 2.0.4 (pptxgenjs declares 1.x, never imports it).
 - Known issues:
-  - Answer blocks (quiz, form…) are drawn from the server page, then mounted again about half a second later when a conversation opens; a form typed into in that half-second loses its text. Pre-existing; to fix in Mission 28 pass 2.
   - `e2e/global-setup.ts` deletes the two-step factor of our shared team account `platform@demo.local`, so two agents running e2e at once can break each other's console specs. Since 2026-11-30, `E2E_KEEP_TEAM_FACTOR=1` keeps that factor and its stored secret: use it for any run beside another one. One team account per run remains for Mission 29.
   - Specs that follow e-mail links go to localhost:3000; on another port, map it in Chromium.
 - Agent work runs in git worktrees under `.claude/worktrees/` (ignored by git). Reset each new worktree to the branch head first (they are created at an old commit). Merge with `--no-ff` after its checks; run the checks on the merged tree.
 
 ## Next exact action
 1. Merge each agent branch when it reports. Run typecheck, lint, unit, integration, build and full e2e. Push, then watch CI.
-2. In progress (agent, in a worktree): Mission 28 pass 2 (port 3800). Mission 23 (agent engine: autonomy levels, budgets, the run's report) merged 2026-11-30. 17.5 (code execution) waits for the founder's choice.
+2. No agent running. Merged 2026-11-30: Mission 23 (agent engine: autonomy levels, budgets, the run's report) and Mission 28 pass 2 (blocks no longer drawn twice when a conversation opens, newest 100 messages with "load older", console lists paged on the server, appearance cookies written by the browser). 17.5 (code execution) waits for the founder's choice.
 3. Remaining, in plan order:
    - 19 is blocked by the OAuth apps;
    - Meeting C (blocked);
    - 27b and 27c (accessibility, the global motion pass with the skills);
-   - 28 pass 2 (slow-profile first visits, fewer messages per conversation page, console lists including the usage table, fewer round trips for the home, answer blocks mounted twice);
+   - 28 pass 3: fewer round trips for the home (about ten SQL functions used by the modules themselves, MASTER_PLAN 28), the conversation page's server time (content under 300 ms, PERFORMANCE_BASELINE §7.18 decision), the sidebar fold, the workflow editor on a slow device, low-end first visits;
    - 29, 30;
