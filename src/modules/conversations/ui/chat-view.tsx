@@ -1018,7 +1018,8 @@ export function ChatView(props: Props) {
           ) : null}
           {group ? <TypingLine names={typingNames} /> : null}
           {scroll.awayFromBottom && messages.length > 0 ? <JumpToLatest onJump={scroll.jumpToLatest} /> : null}
-          {conversationId && lastUser && !busy && !readOnly && (!lastUser.author || lastUser.author.id === props.me.id) ? (
+          {/* An app's conversation runs its own instructions: a task would not repeat them, so none is offered there. */}
+          {conversationId && lastUser && !busy && !readOnly && !props.agent && (!lastUser.author || lastUser.author.id === props.me.id) ? (
             <ScheduleOffer key={lastUser.id} conversationId={conversationId} text={lastUser.content} modelChoice={modelChoice} models={pickerModels} onScheduled={onScheduled} onPosted={onPosted} />
           ) : null}
           <ChatComposer

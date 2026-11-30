@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { runAction } from "@/lib/action-client";
 import { MODEL_CHOICE_AUTO, modelDisplay } from "@/modules/providers/catalog";
-import { WORKFLOW_TIME_ZONE } from "../graph";
+import { WORKFLOW_TIME_ZONE } from "../time-zone";
 import { scheduleIntent, type ScheduleFrequency } from "../schedule-intent";
 import type { ChatSchedule } from "../chat-task";
 import { getRunAction, runWorkflowAction } from "../server/actions";

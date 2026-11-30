@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { asData } from "@/modules/providers/untrusted";
 import { handlesOf, NODES, nodeDef, WORKFLOW_LIMITS, type Sensitivity } from "./nodes";
+import { WORKFLOW_TIME_ZONE } from "./time-zone";
 
 /** A workflow as stored (draft or version) and edited: nodes with settings, and the links between them. */
 export type WfNode = { id: string; type: string; position: { x: number; y: number }; config: Record<string, unknown> };
@@ -253,8 +254,7 @@ export function compare(left: unknown, operator: string, right: unknown): boolea
 
 // ─── Schedule: the next time a scheduled trigger is due (in the company's time zone) ───────────────
 
-/** The companies' time zone: the app's (`src/i18n/request.ts`), the one every schedule is read in. */
-export const WORKFLOW_TIME_ZONE = "Europe/Paris";
+export { WORKFLOW_TIME_ZONE };
 
 /** Minutes east of UTC for a zone at a moment (Intl, no library). */
 function zoneOffset(at: Date, timeZone: string): number {

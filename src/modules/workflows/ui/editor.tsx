@@ -102,7 +102,10 @@ const GuidedChecklist = dynamic(() => import("./guided").then((m) => m.GuidedChe
  * library opens as a drawer over the canvas; on a phone, the library and the panel are full sheets.
  * `start`: opened in guided mode, or from a conversation (Cendr AI begins there).
  */
-function EditorInner({ workflow, context, canEdit, start: opening = null }: { workflow: EditorWorkflow; context: EditorContext; canEdit: boolean; start?: EditorStart | null }) {
+function EditorInner({ workflow, context, canEdit, start: opened = null }: { workflow: EditorWorkflow; context: EditorContext; canEdit: boolean; start?: EditorStart | null }) {
+  // How the editor was opened stays for this visit: our server's page, drawn again after a run, no longer sees it
+  // (the address forgot the conversation; a workflow with steps is not opened in guided mode).
+  const [opening] = React.useState(opened);
   const t = useTranslations("workflows");
   const tErrors = useTranslations("errors");
   const router = useRouter();
