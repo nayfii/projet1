@@ -18,6 +18,8 @@ export type EditorContext = {
   spaces: { id: string; kind: MemoryKind; name: string | null }[];
   workflows: { id: string; name: string }[];
   models: { id: string; label: string; available: boolean }[];
+  /** Conversations a step may post into: the person's latest where they may write, and those the workflow names. */
+  conversations: { id: string; title: string | null }[];
 };
 
 /** The main output of each node type, offered as variables to the steps that follow. */
@@ -154,6 +156,26 @@ export function SettingsPanel({ graph, node, context, issues, readOnly, onChange
               </option>
             ))}
           </select>
+        );
+        break;
+      case "conversation":
+        // Where the result is posted: a conversation of this person's (a reader's or someone else's never appears).
+        control = (
+          <div className="space-y-1">
+            <select {...common} value={String(value ?? "")} onChange={(e) => set(f.key, e.target.value)} className="h-9 w-full rounded-lg border bg-transparent px-2 text-sm aria-[invalid=true]:border-warning">
+              <option value="">{t("choose")}</option>
+              {context.conversations.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.title?.trim() || t("untitledConversation")}
+                </option>
+              ))}
+            </select>
+            {typeof value === "string" && context.conversations.some((c) => c.id === value) ? (
+              <Link href={`/chat/${value}`} className="text-[11.5px] text-muted-foreground underline">
+                {t("openConversation")}
+              </Link>
+            ) : null}
+          </div>
         );
         break;
       case "workflow":

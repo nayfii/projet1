@@ -38,7 +38,7 @@ database changes are additive migrations only (`migrations-safety.test.ts`); pro
 | 19 | Priority integrations (P0) | 18 + OAuth apps | Blocked by OAuth apps | DEPENDENCIES #6 |
 | 20 | Integration marketplace | 18 | **Done 2026-11-29** (catalogue by category, permissions in plain words, statuses incl. last sync and "En attente de validation", requests to the Owner, entries beyond P0 "Bientôt" only) | INTEGRATIONS.md |
 | 21 | Workflow execution engine | 07, 18 | **Done 2026-11-29** (approvals, parallel branches, error policy per step, budget and steps per run, chains that cannot loop, the clock in concurrent batches with lag). Left: e-mail notices (sender), the 1-minute clock (hosting) | R3, R5, WORKFLOWS.md |
-| 22 | Workflow builder & copilot | 21 | Partly done (editor redone 2026-11-28) | WORKFLOWS.md |
+| 22 | Workflow builder & copilot | 21 | **Done 2026-11-30** (editor redone 2026-11-28; guided mode — one sentence, the proposal, missing connections with Plugins, Tester, Activer with the warning — in the same editor and copilot; cost estimate per run in credits from the catalogue; with CHAT_PARITY 17.2 and 17.3: scheduled tasks and a workflow from the chat). Left: real-model quality of the proposals (credit), connecting a missing app needs OAuth apps (DEP #6) | WORKFLOWS.md |
 | 23 | Agent engine | 08, 18, 21 | Planned | matrix AGT rows |
 | 24 | Cendr Meeting capture | 07, 06 | **Step A done 2026-11-29** (record / import, background transcription and report, link, chat with Source Proof, rights, deletion; docs/MEETINGS.md). Left: real-model checks (OpenAI credit), the worker hosted for video imports; step B | dictation pipeline to reuse |
 | 25 | Cendr Meeting intelligence | 24, 12 | **Step B done 2026-11-29** (speakers with manual correction, report templates per kind, actions with owner and state, follow-up draft sent only through a confirmation card, next meeting's brief, comparison, workflow trigger, access audit; docs/MEETINGS.md §11). Left: founder decisions (retention, consent, memory from meetings — DEP #12), real-model checks (OpenAI credit), CRM (needs a CRM plugin), step C | Meeting Minutes app to reuse |
@@ -169,6 +169,30 @@ the native design of each, priorities P0–P3, steps 14.1–17.5 with tests, per
   workflow's e-mail triggering another's), approvers other than the run's actor (would need a content-access rule).
 ### 22 — Workflow builder & copilot
 - **Current state**: editor redone 2026-11-28 (one panel, copilot docked, 9 bugs fixed). **Plan**: Guided mode (sentence → proposed workflow → missing connections → test → activate), cost estimate per run. **Acceptance**: scenario E.
+- **Done 2026-11-30** (with CHAT_PARITY 17.2 and 17.3, the same engine, copilot, Play and runner; docs/WORKFLOWS.md
+  "From the chat, guided mode and the cost of a run"; migration `20261130010001_chat_workflows.sql`, additive):
+  (1) **Guided mode** — Workflows → "Décrire en une phrase" opens a new workflow in the existing editor; the docked
+  copilot takes one sentence (`guided`), proposes the whole graph (changes that write outside still wait for
+  "Appliquer"), names the workflow, then a checklist (`ui/guided.tsx`, loaded with guided mode only): the steps in
+  words, the **missing connections** with "Ouvrir Plugins", other problems, **"Tester"** (test mode: AI and reads for
+  real, actions only shown) and **"Activer"** (the editor's Play: refused while something is missing, the existing
+  warning first when it may act outside). Nothing is on, no version, no real run before "Activer".
+  (2) **Cost estimate per run** — `cost.ts` (pure) + `server/pricing.ts`: each AI step priced with the catalogue's
+  credits per million tokens for the model the company's rules would use (Auto's choice for its text), a memory
+  search with the embeddings price; typical and at most (token counts assumed, written in `COST_ASSUMPTIONS`; no
+  price in code), capped by the budget per run; labelled "estimation"; in the Exécutions panel, the guided checklist
+  and the chat's "Planifier" card.
+  (3) **From the chat** (17.2, 17.3): the "Planifier" card and the step "Publier dans une conversation"; "Créer un
+  workflow à partir de cette conversation" with the conversation as the copilot's brief (masked, delimited).
+  (4) Play is now one shared path (`server/activation.ts`) for the editor and the chat; it also checks the
+  conversations a step posts into and the group rule (a workflow reading its author's own data posts only where
+  they are alone).
+- **Tests**: unit `workflows-chat.test.ts` (37: detector FR/EN and false positives, graph, step, estimate);
+  integration `workflow-chat.test.ts` (10), `workflow-isolation.test.ts` (+2); e2e `workflows-chat.spec.ts` (4).
+- **Measures** (PERFORMANCE_BASELINE §7.16): `/chat` first load +640 B gzip; the editor's first load +1,999 B gzip,
+  its cold load unchanged within noise (alternated passes).
+- **Left**: the quality of real models' proposals and of the estimate's assumptions (credit), adding a missing
+  connection for real (OAuth apps, DEP #6), the 1-minute clock (hosting), monthly schedules (the trigger has none).
 ### 23 — Agent engine
 - **Plan**: agents = apps + tools + memory scope + budget + autonomy level (Observe/Recommend/Draft/Execute with approval/Execute) on the engine of 08 and the registry of 18; approval inbox. **Acceptance**: scenario H and L (loop stopped by budget).
 

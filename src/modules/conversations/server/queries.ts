@@ -297,6 +297,7 @@ async function loadTimeline(supabase: UserClientLike, conversationId: string, id
     confrontation: isConfrontation(m.confrontation) ? m.confrontation : null,
     memory: isMemoryTrace((m.context_meta as { memory?: unknown } | null)?.memory) ? (m.context_meta as { memory: TimelineMessage["memory"] }).memory : null,
     learning: learningByMessage.get(m.id) ?? null,
+    scheduled: scheduledBy(m.context_meta),
   }));
 
   return { rows, messages, olderNotLoaded };
@@ -316,6 +317,12 @@ function appSourcesOf(meta: unknown): PluginSource[] {
       ? [{ ...(s as PluginSource), link: typeof (s as PluginSource).link === "string" && /^https:\/\//i.test((s as PluginSource).link!) ? (s as PluginSource).link : null }]
       : [],
   );
+}
+
+/** The scheduled task that posted an answer (`context_meta.workflow`, written by our server only); anything else is none. */
+function scheduledBy(meta: unknown): TimelineMessage["scheduled"] {
+  const w = (meta as { workflow?: { id?: unknown; name?: unknown; test?: unknown } } | null)?.workflow;
+  return w && typeof w.id === "string" && typeof w.name === "string" ? { workflowId: w.id, name: w.name, test: w.test === true } : null;
 }
 
 /** The model an answer was meant for, when another stood in (failover, `context_meta.fallback_from`). */

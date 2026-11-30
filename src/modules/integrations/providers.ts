@@ -44,7 +44,7 @@ export type CapabilityUse = "chat" | "memory" | "workflow" | "meeting" | "home";
 export type Sensitivity = "external_message" | "publish" | "modify";
 
 /** What a capability reads or changes, named in plain words on the Plugins page (`integrations.data.*`). */
-export type DataKind = "email" | "calendar" | "files" | "messages" | "pages" | "designs" | "memory" | "workflows";
+export type DataKind = "email" | "calendar" | "files" | "messages" | "pages" | "designs" | "memory" | "workflows" | "conversations";
 
 /**
  * The shape of a capability's result, so the chat can quote it and cite it without knowing each provider:

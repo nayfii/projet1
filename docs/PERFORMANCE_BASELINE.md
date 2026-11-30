@@ -1029,3 +1029,34 @@ Nothing was added to ordinary turns: the research's reads (its limit, the quote'
 request carries `research`; an answer's actions gain one button (no work until clicked). The first progress line
 comes right after `meta` (before any model call); the plan's dialog and the progress' chunks are fetched when the person
 chooses "Recherche approfondie", so the first progress line does not wait for a chunk.
+
+### 7.16 Workflows from the chat and guided mode (CHAT_PARITY 17.2, 17.3, Mission 22, 2026-11-30)
+
+*Method*: production builds of the starting tree (`f5e0b25`) and of the change, first-load chunks of
+`.next/diagnostics/route-bundle-stats.json` gzipped at level 6 (the §7.14 script); lazy chunks found by their test
+ids. Cold loads with `e2e/perf-baseline.spec.ts` (desktop, `PERF_RUNS=5`, `PERF_ONLY_PAGES`), both builds served at the
+same time (:3801 the start, :3800 the change) and **alternated three times** (15 samples per side and page), on a
+shared machine (load 3.3–6.2 during the passes: another agent's work). A single unalternated pass after the change
+(load 3.4, against 0.5 for the "before" pass) had read the editor 124 ms slower: load, not the change, as the
+alternated passes show.
+
+| Code (build) | Before | After |
+|---|---:|---:|
+| `/chat`, `/chat/[id]` first load, gzip | 492,447 B | 493,087 B: **+640 B** (budget +1 KB): the one regular expression (`schedule-offer.tsx`), its loader, the header's "1 tâche planifiée", the "⋯" item, the posted answer's line, the real-time flag |
+| `/workflows/[id]` (the editor) first load, gzip | 384,577 B | 386,576 B: +1,999 B (guided mode's wiring in the copilot panel, the estimate's hook and line, the conversation setting) |
+| `/workflows` first load, gzip | 369,491 B | 369,676 B: +185 B ("Décrire en une phrase") |
+| On demand: the "Planifier" card (detector, card, estimate line) · guided mode's checklist | — | 6.1 KB · 2.1 KB gzip (the card read the graph module for its time zone at first: 11.0 KB; the zone now has its own file) |
+
+| Cold load, desktop (median / p90, 15 samples each) | Before | After |
+|---|---:|---:|
+| Workflow editor (template): usable · TTFB · FCP | 446 / 583 · 76 / 102 · 212 / 320 ms | 450 / 508 · 78 / 98 · 220 / 284 ms |
+| Workflow editor (50 steps): usable · TBT | 526 / 598 · 36 / 78 ms | 527 / 604 · 34 / 73 ms |
+| Workflows home: usable | 186 / 335 ms | 178 / 224 ms |
+| JS transferred, editor | 482.0 KB | 483.9 KB |
+| Conversation (30 messages): usable · TTFB | 639 / 760 · 71 / 152 ms | 523 / 642 · 73 / 84 ms |
+| New chat: usable | 212 / 296 ms | 197 / 279 ms |
+
+No regression beyond noise. A chat turn is unchanged on our server (`chat-service.ts` untouched); the conversation
+page reads one more indexed query in parallel (`scheduledTasksFor`, `workflows_conversation` partial index), not
+visible in TTFB. The estimate is asked of our server only while it is shown (Exécutions tab, guided checklist, the
+card), half a second after the last change that can change it.

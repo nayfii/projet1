@@ -19,7 +19,8 @@ export function useConversationRealtime({
 }: {
   conversationId: string | null;
   meId: string;
-  onMessage: (messageId: string) => void;
+  /** `fromWorkflow`: posted by a workflow ("Publier dans une conversation"), not by anyone here. */
+  onMessage: (messageId: string, fromWorkflow: boolean) => void;
   onParticipants: () => void;
 }) {
   const [online, setOnline] = React.useState<Set<string>>(new Set());
@@ -46,8 +47,9 @@ export function useConversationRealtime({
       if (cancelled) return;
       const ch = supabase.channel(`conversation:${conversationId}`, { config: { private: true, presence: { key: meId } } });
       ch.on("postgres_changes", { event: "*", schema: "public", table: "messages", filter: `conversation_id=eq.${conversationId}` }, (payload) => {
-        const id = (payload.new as { id?: string } | null)?.id;
-        if (id) handlers.current.onMessage(id);
+        const row = payload.new as { id?: string; context_meta?: { workflow?: unknown } | null } | null;
+        // A scheduled task's result (CHAT_PARITY 17.2) is the only message nobody in this browser asked for.
+        if (row?.id) handlers.current.onMessage(row.id, Boolean(row.context_meta?.workflow));
       })
         .on("postgres_changes", { event: "*", schema: "public", table: "conversation_participants", filter: `conversation_id=eq.${conversationId}` }, () =>
           handlers.current.onParticipants(),

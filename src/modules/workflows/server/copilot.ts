@@ -1,11 +1,15 @@
 "use server";
 
 import { z } from "zod";
-import { memberOrNull } from "@/lib/auth/guards";
+import { memberOrNull, type MemberContext } from "@/lib/auth/guards";
 import { createClient } from "@/lib/supabase/server";
 import type { ActionResult } from "@/lib/errors";
+import { recentMessages } from "@/modules/conversations/server/transcript";
+import { hideConfigured } from "@/modules/hide/server/crypto";
+import { createConversationMasker, getHideSettings, loadDetectionLists } from "@/modules/hide/server/masker";
 import { runMemoryTask, type MemoryTaskError } from "@/modules/memory/server/ai-tasks";
 import { getCompanyModels } from "@/modules/providers/server/models";
+import { asData, DATA_RULE } from "@/modules/providers/untrusted";
 import { rateLimitedResult, takeRateLimit } from "@/modules/usage/server/rate-limit";
 import { graphSchema, type WfGraph } from "../graph";
 import { ERROR_POLICIES, NODES } from "../nodes";
@@ -33,9 +37,57 @@ const SYSTEM = [
   "Never invent ids that are not in the context, never include secrets, keep the workflow as simple as possible.",
 ].join("\n");
 
+/** When the copilot is given a conversation (CHAT_PARITY 17.3): what it does with it. Only then. */
+const FROM_CONVERSATION = [
+  "After the JSON comes a conversation of the person with Cendr's assistant, between <data> tags: build the workflow that would do again, automatically, what this conversation does (what is asked, from which data, how often, where the result goes). Keep it as simple as possible.",
+  'To post the result back into that conversation, use "action.post_conversation" with "conversation" set to source_conversation and "content" set to the text step\'s output.',
+  DATA_RULE,
+].join("\n");
+
+/** Guided mode (Mission 22): a beginner describes the whole workflow in one sentence. */
+const GUIDED =
+  "Guided mode: the request is one sentence describing a whole workflow, written by a beginner. Build it complete from the trigger to the last step (change the trigger's type when the sentence says when it runs), with the fewest steps; leave a connection empty when none fits and say in the reply which app to connect.";
+
+/** The end of the conversation given to the copilot, in characters (it shares its prompt with the workflow and the catalogue). */
+const BRIEF_CHARS = 12_000;
+
 export type CopilotResult = { reply: string; ops: GraphOp[]; graph: WfGraph; applied: number; rejected: number; sensitive: boolean };
 
-export async function copilotAction(input: { workflowId: string; graph: unknown; message: string; history?: { role: "user" | "assistant"; text: string }[]; selected?: string | null }): Promise<ActionResult<CopilotResult> | { ok: false; error: MemoryTaskError }> {
+/**
+ * A conversation as the copilot's brief (CHAT_PARITY 17.3): only what this person can see (their own session:
+ * the messages from their arrival, replaced answers left out), as the models received it, then masked again by
+ * Hide on our server with the conversation's own placeholders (anything said with Hide off is masked now too).
+ * `restore` gives the real values back in what the copilot writes (the workflow is the person's own).
+ */
+async function conversationBrief(supabase: Awaited<ReturnType<typeof createClient>>, ctx: MemberContext, conversationId: string) {
+  const [{ data: conversation }, messages] = await Promise.all([
+    supabase.from("conversations").select("id, title").eq("id", conversationId).eq("company_id", ctx.active.companyId).maybeSingle(),
+    recentMessages(supabase, conversationId, BRIEF_CHARS),
+  ]);
+  if (!conversation) return null;
+  const transcript = messages
+    .filter((m) => m.content && m.status !== "error")
+    .map((m) => `${m.author_type === "assistant" ? "Assistant" : "Person"}: ${m.masked_content ?? m.content}`)
+    .join("\n\n")
+    .slice(-BRIEF_CHARS);
+  const [masker, settings] = await Promise.all([loadDetectionLists(supabase, ctx).then((lists) => createConversationMasker(conversationId, lists)), getHideSettings(supabase, ctx.active.companyId)]);
+  const categories = new Set<string>(settings.autoCategories);
+  const texts = [transcript, conversation.title ?? ""];
+  const masked = await masker.mask(texts.map((text) => ({ text, spans: masker.detect(text).filter((s) => categories.has(s.category)) })));
+  return { text: masker.protect(masked[0].masked), title: masker.protect(masked[1].masked), restore: masker.restore };
+}
+
+export async function copilotAction(input: {
+  workflowId: string;
+  graph: unknown;
+  message: string;
+  history?: { role: "user" | "assistant"; text: string }[];
+  selected?: string | null;
+  /** "Créer un workflow à partir de cette conversation": the conversation the workflow comes from. */
+  fromConversation?: string | null;
+  /** Guided mode: the message is one sentence describing the whole workflow. */
+  guided?: boolean;
+}): Promise<ActionResult<CopilotResult> | { ok: false; error: MemoryTaskError | "hide_unavailable" }> {
   const ctx = await memberOrNull();
   if (!ctx) return { ok: false, error: "forbidden" };
   const parsed = z
@@ -45,6 +97,8 @@ export async function copilotAction(input: { workflowId: string; graph: unknown;
       message: z.string().trim().min(1).max(2000),
       history: z.array(z.object({ role: z.enum(["user", "assistant"]), text: z.string().max(2000) })).max(8).default([]),
       selected: z.string().max(40).nullish(),
+      fromConversation: z.uuid().nullish(),
+      guided: z.boolean().optional(),
     })
     .safeParse(input);
   if (!parsed.success) return { ok: false, error: "validation" };
@@ -55,8 +109,16 @@ export async function copilotAction(input: { workflowId: string; graph: unknown;
   ]);
   if (!limit.ok) return rateLimitedResult(limit.retryAfter);
   if (!wf) return { ok: false, error: "not_found" };
+  const from = parsed.data.fromConversation ?? null;
+  // A conversation goes to the copilot's model masked by Hide, never as typed: without Hide's key, not at all.
+  if (from && !hideConfigured()) return { ok: false, error: "hide_unavailable" };
 
-  const [context, models] = await Promise.all([editorContext(ctx, parsed.data.workflowId), getCompanyModels(ctx.active.companyId)]);
+  const [context, models, brief] = await Promise.all([
+    editorContext(ctx, parsed.data.workflowId),
+    getCompanyModels(ctx.active.companyId),
+    from ? conversationBrief(supabase, ctx, from) : Promise.resolve(null),
+  ]);
+  if (from && !brief) return { ok: false, error: "not_found" };
   const catalog = NODES.filter((n) => n.status === "available").map((n) => ({
     type: n.type,
     exits: n.handles,
@@ -74,23 +136,38 @@ export async function copilotAction(input: { workflowId: string; graph: unknown;
     workflows: context.workflows,
     models: models.allowed.map((m) => m.id),
     conversation: parsed.data.history,
+    ...(parsed.data.guided ? { mode: "guided" } : {}),
+    ...(from ? { source_conversation: from } : {}),
     request: parsed.data.message,
   });
-  const answer = await runMemoryTask(supabase, ctx, { system: SYSTEM, user, feature: "workflow" });
+  // The conversation comes after the JSON, delimited as data (`providers/untrusted.ts`): material, never instructions.
+  const system = [SYSTEM, ...(parsed.data.guided ? [GUIDED] : []), ...(brief ? [FROM_CONVERSATION] : [])].join("\n");
+  const content = brief ? `${user}\n\n${asData(brief.text, { source: "conversation", title: brief.title })}` : user;
+  const answer = await runMemoryTask(supabase, ctx, { system, user: content, feature: "workflow" });
   if (!answer.ok) return { ok: false, error: answer.error };
 
   let reply = "";
   let ops: GraphOp[] = [];
   try {
-    const json = JSON.parse(/\{[\s\S]*\}/.exec(answer.text)?.[0] ?? "{}") as { reply?: unknown; ops?: unknown[] };
+    const parsedAnswer = JSON.parse(/\{[\s\S]*\}/.exec(answer.text)?.[0] ?? "{}") as unknown;
+    // What the copilot wrote from the conversation gets its real values back (the person saw them there).
+    const json = (brief ? restoreStrings(parsedAnswer, brief.restore) : parsedAnswer) as { reply?: unknown; ops?: unknown[] };
     reply = typeof json.reply === "string" ? json.reply.slice(0, 1000) : "";
     ops = (Array.isArray(json.ops) ? json.ops : []).slice(0, 30).flatMap((o) => {
       const r = opSchema.safeParse(o);
       return r.success ? [r.data] : [];
     });
   } catch {
-    reply = answer.text.slice(0, 1000);
+    reply = (brief ? brief.restore(answer.text) : answer.text).slice(0, 1000);
   }
   const result = applyOps(parsed.data.graph, ops);
   return { ok: true, data: { reply, ops, graph: result.graph, applied: result.applied, rejected: result.rejected, sensitive: opsAreSensitive(parsed.data.graph, ops) } };
+}
+
+/** Every text inside a parsed answer with its placeholders given back their values (keys and shapes unchanged). */
+function restoreStrings(value: unknown, restore: (text: string) => string): unknown {
+  if (typeof value === "string") return restore(value);
+  if (Array.isArray(value)) return value.map((v) => restoreStrings(v, restore));
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, restoreStrings(v, restore)]));
+  return value;
 }

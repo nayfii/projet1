@@ -30,6 +30,9 @@ export const CENDR_CAPABILITIES: CapabilityDescriptor[] = [
   { id: "cendr.memory_write", provider: "cendr", app: "memory", kind: "write", uses: ["workflow"], data: "memory", sensitivity: "modify", output: { kind: "receipt" }, shared: true },
   { id: "cendr.run_workflow", provider: "cendr", app: "workflows", kind: "write", uses: ["workflow"], data: "workflows", sensitivity: null, output: { kind: "receipt" }, shared: true },
   { id: "cendr.attachments", provider: "cendr", app: "attachments", kind: "read", uses: [], usesApp: true, data: "files", sensitivity: null, output: { kind: "document" }, shared: false },
+  // A workflow's result posted into a Cendr conversation its actor takes part in (CHAT_PARITY 17.2). Nothing leaves
+  // Cendr: the participants see it like an answer; the rights are checked in SQL (`workflow_post_message`).
+  { id: "cendr.conversation_post", provider: "cendr", app: "conversations", kind: "write", uses: ["workflow"], data: "conversations", sensitivity: null, output: { kind: "receipt" }, shared: true },
 ];
 
 /** Every registered capability: the connected apps' (in catalogue order), then Cendr's own. */

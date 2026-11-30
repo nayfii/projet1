@@ -3,6 +3,39 @@
 Newest first. One entry per significant piece of work: what, why, files, tests, performance, problems, next.
 Details stay in the domain docs and docs/STATUS.md; this is the chronological trail.
 
+## 2026-11-30 — Chat parity 17.2 and 17.3, Mission 22: workflows from the chat, guided mode, the cost of a run
+- **Why**: docs/CHAT_PARITY.md CP-44, CP-45 (P1); MASTER_PLAN §22 (scenario E); FEATURE_MATRIX CHAT-25, CHAT-26, WF-05, WF-10, SCN-E.
+- **What**: (1) a rule-based detector of a wish to repeat (`workflows/schedule-intent.ts`, FR/EN) and the "Planifier"
+  card above the chat's message box (loaded only when one regular expression matches): time in Paris time, the
+  request, the model, where the result goes, credits per run, the approximate time (the heartbeat's `lag_ms`); it
+  creates a personal workflow with the person's session and turns it on through the editor's Play, now one shared
+  path (`server/activation.ts`); a new step **"Publier dans une conversation"** (an assistant answer for the run's
+  actor; SQL checks at each post; masked with the conversation's placeholders for later models; a test posts for
+  real, marked "Test"; "1 tâche planifiée" in the header). (2) "Créer un workflow à partir de cette conversation":
+  an empty workflow whose docked copilot starts from the conversation (only what the person sees, masked by Hide,
+  delimited as data). (3) Guided mode in the existing editor and copilot (one sentence → the proposal → a
+  checklist: steps in words, missing connections with "Ouvrir Plugins", Tester, Activer with the existing warning).
+  (4) The cost of one run in credits from the catalogue's prices (`cost.ts`, `server/pricing.ts`), labelled as an
+  estimate, in the editor and on the card.
+- **Decisions taken by default**: the company's time zone is the app's (Europe/Paris; no per-company setting exists);
+  a workflow that reads its author's own data (Conscience, apps, e-mail or meeting triggers, or started by another
+  workflow) posts only where its author is alone — the group rule of §4.4 applied to posts; posting is not a
+  "sensitive" action (nothing leaves Cendr), so a scheduled task needs no Play warning and a test posts for real;
+  no task is offered in an app's conversation; monthly/yearly repetitions are not detected (the trigger has none);
+  without Hide's key nothing is posted or sent to the copilot from a conversation; the Planifier card does not
+  revalidate the Workflows page (doing so redrew the conversation and reset the card).
+- **Migration**: `20261130010001_chat_workflows.sql` (additive): `workflows.conversation_id` (+ partial index),
+  `workflow_post_target`, `workflow_post_message` (service role only). Applied locally with psql (the CLI refused:
+  another agent's later migration was already applied).
+- **Tests**: typecheck, lint, unit 1,075 (new `workflows-chat` 37); integration full suite 545 passed / 6 skipped
+  (new `workflow-chat` 10, `workflow-isolation` +2); build; e2e on :3800 — workflows-chat 4 (new), workflows 9,
+  chat-ux 16, chat 15 of 16 (the platform admin's test not run: our shared team account's two-step key).
+- **Performance** (PERFORMANCE_BASELINE §7.16, alternated passes): `/chat` first load +640 B gzip; the editor +2.0 KB;
+  on demand: the card 6.1 KB, the checklist 2.1 KB; cold loads of the editor and of a conversation unchanged within
+  noise.
+- **Left**: real models' proposals and the estimate's assumptions with credit; adding a missing connection for real
+  (OAuth apps); the 1-minute clock (hosting); results by e-mail (sender).
+
 ## 2026-11-30 — Chat parity 17.1 and 17.4: read aloud, deep research
 - **Why**: docs/CHAT_PARITY.md CP-38 and CP-35 (P1); FEATURE_MATRIX CHAT-27 (now partial) and CHAT-22 (built, blocked by keys).
 - **Read aloud (17.1)**: "Lire à voix haute" in each complete answer's actions (`message-item.tsx` `ReadAloud`): on the click the answer's blocks (`exports/blocks.ts` `markdownToBlocks`, as its downloads) and the lazy player `conversations/ui/read-aloud.tsx` (2.9 KB gzip with `conversations/speech.ts`): sentences (≤ 220 characters, abbreviations and decimals kept), tables and code announced, citations left out; the answer's language (French or English by its common words); **the device's own voices only** (`localService`), the person's region first; pause / resume / stop, speed 0.75–2× kept in the browser, one answer at a time, focus to the player and back; no voice on the device → a clear message, never a network voice.

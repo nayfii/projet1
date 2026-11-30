@@ -1233,6 +1233,10 @@
       },
       "preparing": "Preparing…"
     },
+    "scheduledTasks": "{count, plural, one {# scheduled task} other {# scheduled tasks}}",
+    "workflowFromConversation": "Create a workflow from this conversation",
+    "scheduledBy": "Scheduled task · {name}",
+    "scheduledTest": "Task test · {name}",
     "researchErrors": {
       "research_budget": "The deep research stopped: its credit budget is reached. The credits used are counted.",
       "research_failed": "The deep research could not finish. The credits used are counted; you can try again."
@@ -4387,6 +4391,10 @@
       "workflows": {
         "read": "workflows",
         "write": "workflows"
+      },
+      "conversations": {
+        "read": "conversations",
+        "write": "posting into a conversation"
       }
     },
     "afterConfirmation": "always after your confirmation",
@@ -4469,7 +4477,8 @@
       "logic_approval": "Ask for approval",
       "logic_parallel": "In parallel",
       "logic_join": "Join branches",
-      "trigger_meeting": "A meeting has ended"
+      "trigger_meeting": "A meeting has ended",
+      "action_post_conversation": "Post into a conversation"
     },
     "desc": {
       "trigger_manual": "You start the workflow yourself, with a text or data.",
@@ -4508,7 +4517,8 @@
       "logic_approval": "The workflow stops and shows you what comes next; it resumes when you approve, and stops if you refuse or nobody answers in time. You are notified in Cendr (Workflows → To approve), not by e-mail yet.",
       "logic_parallel": "Runs up to three branches at the same time; \"Join branches\" gathers their results.",
       "logic_join": "Waits for every branch, or only the first to arrive (the others stop), then goes on.",
-      "trigger_meeting": "The first minutes of one of your meetings are ready: the workflow gets the minutes (never the transcript)."
+      "trigger_meeting": "The first minutes of one of your meetings are ready: the workflow gets the minutes (never the transcript).",
+      "action_post_conversation": "Posts the result into one of your conversations, as an answer. A test posts it too, marked \"Test\"."
     },
     "field": {
       "sample": "Test data",
@@ -4556,7 +4566,8 @@
       "message": "Message for the person approving",
       "expires": "Time to answer (hours, 24 by default)",
       "mode": "Go on when",
-      "meeting_type": "Kind of meeting"
+      "meeting_type": "Kind of meeting",
+      "conversation": "Conversation"
     },
     "option": {
       "hourly": "Every hour",
@@ -4683,7 +4694,9 @@
       "too_many": "Too many steps (50 at most).",
       "bad_connection": "Connection unavailable for the workflow's author",
       "few_branches": "Link at least two branches.",
-      "few_inputs": "Link at least two branches to this step."
+      "few_inputs": "Link at least two branches to this step.",
+      "bad_conversation": "A conversation the workflow's author cannot write in",
+      "shared_private": "This workflow reads your own data (Consciousness, apps, e-mails, meetings): it only posts into a conversation where you are alone."
     },
     "sensitivity": {
       "external_message": "Send messages outside (e-mails, invitations), for instance to your clients.",
@@ -4735,12 +4748,17 @@
       "budget_exceeded": "This run's budget was reached: stopped before the next step.",
       "max_steps": "Most steps for one run reached.",
       "workflow_loop": "Loop avoided: this workflow was already started higher up in the chain.",
-      "chain_depth": "Too many workflows started one by another (3 levels at most)."
+      "chain_depth": "Too many workflows started one by another (3 levels at most).",
+      "conversation_unavailable": "Conversation unavailable: the person no longer takes part in it, or may only read it. Nothing was posted.",
+      "shared_private": "This workflow reads personal data and the conversation has other participants: nothing was posted.",
+      "empty_result": "Nothing to post: the text is empty.",
+      "hide_unavailable": "Data protection (Hide) is not set up on the server: nothing was posted."
     },
     "batchError": {
       "quota_exceeded": "Credits used up.",
       "no_model_available": "No AI model available.",
-      "provider_error": "Cendr AI did not answer. Try again."
+      "provider_error": "Cendr AI did not answer. Try again.",
+      "hide_unavailable": "Data protection (Hide) is not set up on this server: the conversation was not sent to Cendr AI."
     },
     "tab": {
       "copilot": "Cendr AI",
@@ -4889,7 +4907,85 @@
     "credits": "{credits, plural, =0 {0 credits} one {# credit} other {# credits}}",
     "branchesRan": "{list} at the same time",
     "branchesArrived": "Arrived: {list}",
-    "branchesFirst": "First to arrive: {first} (the others stopped)"
+    "branchesFirst": "First to arrive: {first} (the others stopped)",
+    "untitledConversation": "Untitled conversation",
+    "openConversation": "Open the conversation",
+    "postedIn": "Posted into the conversation.",
+    "postedInTest": "Posted into the conversation, marked \"Test\".",
+    "fromChat": {
+      "name": "From \"{title}\"",
+      "nameUntitled": "From a conversation",
+      "request": "Create a workflow from the conversation \"{title}\"."
+    },
+    "schedule": {
+      "offer": "Repeat this request {when}?",
+      "open": "Schedule…",
+      "dismiss": "Not now",
+      "close": "Close",
+      "title": "Schedule this request",
+      "subtitle": "Cendr does it again for you and posts the result here.",
+      "when": "When",
+      "time": "Time",
+      "zone": "Paris time (the company's time zone)",
+      "next": "next time {when}",
+      "request": "Request",
+      "model": "Model",
+      "where": "Where the result goes",
+      "here": "In this conversation",
+      "hereShared": "In this conversation, also read by {count, plural, one {# other participant} other {# other participants}}",
+      "notice": "The task runs with your rights and stops if you leave the conversation. Change or pause it in Workflows.",
+      "invalid": "This task cannot be turned on as it is: open it in Workflows to see why.",
+      "confirm": "Schedule",
+      "done": "Task scheduled",
+      "openWorkflow": "See the workflow",
+      "testing": "Testing…",
+      "tested": "The test's result just arrived in the conversation, marked \"Test\".",
+      "testFailed": "The test did not finish: {reason}",
+      "clockNone": "Approximate time: the workflows' clock does not run on this site yet. The task will run at its next pass.",
+      "clockLag": "Approximate time: the workflows' clock passes about every 5 minutes (last measured delay: {minutes} min).",
+      "phrase": {
+        "hourly": "every hour",
+        "daily": "every day at {time}",
+        "weekdays": "Monday to Friday at {time}",
+        "weekly": "every {day} at {time}"
+      }
+    },
+    "estimate": {
+      "line": "About {credits} {count, plural, one {credit} other {credits}} per run (estimate)",
+      "max": "at most {credits}",
+      "auto": "Auto picks the model at each run: the real cost may vary.",
+      "unpriced": "An AI step has no model available: it is not counted.",
+      "others": "Workflows started by this one are not counted."
+    },
+    "guided": {
+      "start": "Describe in one sentence",
+      "defaultName": "New workflow",
+      "intro": "Describe in one sentence what you want to automate: Cendr AI proposes the workflow, then you test it and turn it on.",
+      "step": {
+        "describe": "You describe the workflow in one sentence.",
+        "propose": "Cendr AI proposes the steps.",
+        "connect": "You connect the missing apps.",
+        "test": "You test it (nothing is sent).",
+        "activate": "You turn it on."
+      },
+      "example1": "Every morning, summarize my important e-mails",
+      "example2": "Every Friday at 5 pm, write the week's review and keep it in Consciousness",
+      "example3": "Every Monday at 9 am, propose three post ideas for the week",
+      "placeholder": "Describe your workflow in one sentence…",
+      "title": "Your workflow, step by step",
+      "steps": "What it will do",
+      "connectionsMissing": "{count, plural, one {One connection to add} other {# connections to add}}",
+      "connectionsOk": "No connection to add",
+      "connect": "{step}: connect {apps}",
+      "openPlugins": "Open Plugins",
+      "test": "Test it",
+      "testHint": "AI and reads run for real; actions are only shown.",
+      "active": "On",
+      "activate": "Turn it on",
+      "activateHint": "Nothing acts outside before it is on; Cendr first tells you what it will be able to do.",
+      "activateButton": "Turn on",
+      "sample": "Sample text to test the workflow."
+    }
   },
   "meetings": {
     "title": "Meetings",

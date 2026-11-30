@@ -18,6 +18,8 @@ vi.stubEnv("AI_FAKE_PROVIDER", "true");
 vi.stubEnv("GOOGLE_OAUTH_CLIENT_ID", "test-client");
 vi.stubEnv("GOOGLE_OAUTH_CLIENT_SECRET", "test-secret");
 vi.stubEnv("INTEGRATIONS_ENCRYPTION_KEY", "integration-test-key-0123456789-abcdef");
+// A post into a conversation is masked for later models with the conversation's own placeholders.
+vi.stubEnv("HIDE_ENCRYPTION_KEY", "test-only-hide-key-0123456789abcdefghijklmnop");
 const state = vi.hoisted(() => ({ calls: [] as string[] }));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("next/server", async (importOriginal) => ({ ...(await importOriginal<typeof import("next/server")>()), after: () => undefined }));
@@ -45,7 +47,7 @@ const { usableConnection } = await import("@/modules/integrations/server/access"
 const SECRET = "7319-ORION";
 const OWN = "5521-ATLAS";
 let owner: TestUser, alice: TestUser, eve: TestUser;
-let lumen: string, orion: string, atlasSpace: string, orionSpace: string, aliceWorkflow: string, eveWorkflow: string, eveConnection: string;
+let lumen: string, orion: string, atlasSpace: string, orionSpace: string, aliceWorkflow: string, eveWorkflow: string, eveConnection: string, eveConversation: string;
 
 type Graph = { nodes: { id: string; type: string; position: { x: number; y: number }; config: Record<string, unknown> }[]; edges: { id: string; source: string; target: string; handle: string }[] };
 const chain = (...nodes: [string, string, Record<string, unknown>][]): Graph => ({
@@ -89,6 +91,7 @@ beforeAll(async () => {
   await sql("insert into public.memory_entries (space_id, company_id, title, content, source_type, author_id) values ($1, $2, 'Accès Orion', $3, 'manual', $4)", [orionSpace, orion, `Le code d'accès Orion est ${SECRET}.`, eve.id]);
   const { data: conversation } = await eve.client.from("conversations").insert({ company_id: orion, client_id: orionClient }).select("id").single();
   await eve.client.from("messages").insert({ conversation_id: conversation!.id, content: `Code d'accès Orion : ${SECRET}` });
+  eveConversation = conversation!.id;
   [{ id: eveConnection }] = await sql<{ id: string }>(
     "insert into public.integration_connections (company_id, provider, scope, owner_id, account_label, apps, status) values ($1, 'google', 'company', $2, 'eve@orion.test', '{gmail,drive}', 'active') returning id",
     [orion, eve.id],
@@ -153,6 +156,23 @@ describe("each step that reads or writes data stays in the run's company", () =>
     expect(await sql("select id from public.workflow_runs where workflow_id = $1", [eveWorkflow])).toEqual([]);
   });
 
+  it("Publier dans une conversation: never into another company's conversation, nothing written there", async () => {
+    const before = await sql("select id from public.messages where conversation_id = $1", [eveConversation]);
+    for (const run of [testRun, liveRun]) {
+      const { run: r, steps } = await run(chain(["t", "trigger.manual", {}], ["p", "action.post_conversation", { conversation: eveConversation, content: `Injecté ${OWN}` }]));
+      expect(r).toMatchObject({ status: "failed", error_code: "conversation_unavailable", error_node: "p" });
+      expect(leaked(steps)).toBe(false);
+    }
+    expect(await sql("select id from public.messages where conversation_id = $1", [eveConversation])).toEqual(before);
+    // No placeholder was even prepared for it (the rights are checked before Hide's masker runs).
+    expect(await sql("select id from public.hide_mappings where conversation_id = $1", [eveConversation])).toEqual([]);
+    // Control: into her own conversation, it is posted (as the assistant, for her).
+    const { data: own } = await alice.client.from("conversations").insert({ company_id: lumen }).select("id").single();
+    const mine = await testRun(chain(["t", "trigger.manual", {}], ["p", "action.post_conversation", { conversation: own!.id, content: "Bonjour" }]));
+    expect(mine.run.status).toBe("succeeded");
+    expect(await sql("select author_type, content from public.messages where conversation_id = $1", [own!.id])).toEqual([{ author_type: "assistant", content: "Bonjour" }]);
+  });
+
   it("a run queued for another company than its workflow's does nothing", async () => {
     const queued = await enqueueRun({ workflowId: aliceWorkflow, companyId: orion, mode: "test", trigger: "test", triggeredBy: alice.id, graph: chain(["t", "trigger.manual", {}], ["m", "ai.memory", { query: SECRET }]) as never });
     const { run, steps } = await result(queued.id);
@@ -184,9 +204,27 @@ describe("the data door itself: a wrong company or person gets nothing", () => {
     expect(JSON.stringify(hers)).toContain(SECRET);
   });
 
+  it("the conversation functions: another company's conversation is never a target", async () => {
+    const admin = serviceClient();
+    for (const [company, user] of [[lumen, alice.id], [orion, alice.id], [lumen, eve.id]] as const) {
+      const { data } = await admin.rpc("workflow_post_target", { p_company: company, p_user: user, p_conversation: eveConversation });
+      expect(data?.[0]?.allowed).toBe(false);
+      const { error } = await admin.rpc("workflow_post_message", { p_company: company, p_user: user, p_conversation: eveConversation, p_workflow: aliceWorkflow, p_run: aliceWorkflow, p_content: "x", p_masked: "", p_model: null as unknown as string, p_test: false, p_private: false });
+      expect(error?.message).toBe("forbidden");
+    }
+    // Eve, in her own company, may post into her own conversation: the function is not simply closed.
+    const { data: hers } = await admin.rpc("workflow_post_target", { p_company: orion, p_user: eve.id, p_conversation: eveConversation });
+    expect(hers?.[0]).toEqual({ allowed: true, others: 0 });
+  });
+
   it("people cannot call the workflow functions themselves", async () => {
     const { error } = await alice.client.rpc("workflow_match_memory", { p_company: lumen, p_user: alice.id, p_keywords: OWN, p_limit: 5 });
     expect(error).not.toBeNull();
+    for (const call of [
+      alice.client.rpc("workflow_post_target", { p_company: lumen, p_user: alice.id, p_conversation: eveConversation }),
+      alice.client.rpc("workflow_post_message", { p_company: lumen, p_user: alice.id, p_conversation: eveConversation, p_workflow: aliceWorkflow, p_run: aliceWorkflow, p_content: "x", p_masked: "", p_model: "x", p_test: false, p_private: false }),
+    ])
+      expect((await call).error).not.toBeNull();
     const { error: write } = await alice.client.rpc("workflow_add_memory_entry", { p_company: lumen, p_user: alice.id, p_space: atlasSpace, p_title: "x", p_content: "y", p_workflow: aliceWorkflow, p_run: aliceWorkflow });
     expect(write).not.toBeNull();
   });

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useFormatter, useNow, useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { ArrowRightIcon, PlusIcon, WorkflowIcon } from "lucide-react";
+import { ArrowRightIcon, PlusIcon, SparklesIcon, WorkflowIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -42,10 +42,32 @@ export function WorkflowsHome({ workflows, canShare }: { workflows: WorkflowSumm
           <h2 id="mine" className="text-sm font-medium">
             {t("mine")}
           </h2>
-          <Button size="sm" onClick={() => open(null)}>
-            <PlusIcon />
-            {t("new")}
-          </Button>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {/* Guided mode (Mission 22): one sentence, Cendr AI proposes the workflow in the editor. */}
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={pending}
+              data-testid="guided-start"
+              onClick={() =>
+                start(async () => {
+                  const result = await createWorkflowAction({ name: t("guided.defaultName") });
+                  if (!result.ok) {
+                    toast.error(tErrors(result.error));
+                    return;
+                  }
+                  router.push(`/workflows/${result.data!.id}?guided=1`);
+                })
+              }
+            >
+              <SparklesIcon />
+              {t("guided.start")}
+            </Button>
+            <Button size="sm" onClick={() => open(null)}>
+              <PlusIcon />
+              {t("new")}
+            </Button>
+          </div>
         </div>
         {workflows.length === 0 ? (
           <p className="rounded-xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">{t("empty")}</p>

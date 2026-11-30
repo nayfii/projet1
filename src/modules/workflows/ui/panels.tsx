@@ -14,8 +14,10 @@ import { CATEGORIES, NODES, nodeDef } from "../nodes";
 import type { GraphOp } from "../ops";
 import { copilotAction } from "../server/copilot";
 import type { RunView } from "../server/actions";
+import type { RunEstimate } from "../cost";
 import type { EditorContext } from "./settings-panel";
 import { ApprovalReview, PreviewList } from "./approval";
+import { Estimate } from "./estimate";
 import { nodeKey } from "./step-node";
 import { runAction } from "@/lib/action-client";
 
@@ -95,11 +97,41 @@ export function Library({ context, after, hasTrigger, onAdd, onClose }: { contex
 type Message = { role: "user" | "assistant"; text: string; ops?: GraphOp[]; state?: "applied" | "pending" | "ignored"; note?: string };
 
 /**
+ * How the editor was opened: in guided mode (one sentence → a workflow, Mission 22), or from a conversation
+ * (CHAT_PARITY 17.3: Cendr AI starts from it at once).
+ */
+export type EditorStart = { kind: "guided" } | { kind: "conversation"; conversationId: string; title: string | null };
+
+/**
  * Cendr AI, docked in the side panel: the conversation scrolls, the box stays at the bottom. It really
  * edits the workflow (undo puts it back); a change that touches an action writing outside waits for
- * the person's "Appliquer".
+ * the person's "Appliquer". The same copilot in guided mode and from a conversation: only its first request
+ * differs (`guided`, `fromConversation`), and guided mode shows its checklist once a proposal is applied.
  */
-export function CopilotPanel({ workflowId, graph, selected, readOnly, onApply }: { workflowId: string; graph: WfGraph; selected: string | null; readOnly: boolean; onApply: (ops: GraphOp[]) => { applied: number; rejected: number } }) {
+export function CopilotPanel({
+  workflowId,
+  graph,
+  selected,
+  readOnly,
+  onApply,
+  start = null,
+  onStarted,
+  onFirstSentence,
+  checklist = null,
+}: {
+  workflowId: string;
+  graph: WfGraph;
+  selected: string | null;
+  readOnly: boolean;
+  onApply: (ops: GraphOp[]) => { applied: number; rejected: number };
+  start?: EditorStart | null;
+  /** The first request from the conversation was sent (the address forgets it: a reload does not send it again). */
+  onStarted?: () => void;
+  /** Guided mode: the person's sentence (the workflow takes its name). */
+  onFirstSentence?: (text: string) => void;
+  /** Guided mode: shown under the conversation once Cendr AI's proposal is applied. */
+  checklist?: React.ReactNode;
+}) {
   const t = useTranslations("workflows");
   const tErrors = useTranslations("errors");
   const [messages, setMessages] = React.useState<Message[]>([]);
@@ -107,7 +139,9 @@ export function CopilotPanel({ workflowId, graph, selected, readOnly, onApply }:
   const [busy, setBusy] = React.useState(false);
   const list = React.useRef<HTMLDivElement>(null);
   const box = React.useRef<HTMLTextAreaElement>(null);
-  const examples = [t("copilotExample1"), t("copilotExample2"), t("copilotExample3")];
+  const guided = start?.kind === "guided";
+  const proposed = messages.some((m) => m.role === "assistant" && m.state === "applied");
+  const examples = guided ? [t("guided.example1"), t("guided.example2"), t("guided.example3")] : [t("copilotExample1"), t("copilotExample2"), t("copilotExample3")];
 
   // The latest message stays in view.
   React.useEffect(() => {
@@ -124,13 +158,16 @@ export function CopilotPanel({ workflowId, graph, selected, readOnly, onApply }:
 
   const update = (i: number, patch: Partial<Message>) => setMessages((all) => all.map((m, j) => (j === i ? { ...m, ...patch } : m)));
 
-  const send = async (text: string) => {
+  const send = async (text: string, fromConversation: string | null = null) => {
     if (!text.trim() || busy || readOnly) return;
     const history = messages.slice(-6).map((m) => ({ role: m.role, text: m.text }));
+    // Guided mode: the first sentence describes the whole workflow; what follows edits it as usual.
+    const first = guided && !proposed;
+    if (first) onFirstSentence?.(text);
     setMessages((m) => [...m, { role: "user", text }]);
     setDraft("");
     setBusy(true);
-    const result = await runAction(() => copilotAction({ workflowId, graph, message: text, history, selected }));
+    const result = await runAction(() => copilotAction({ workflowId, graph, message: text, history, selected, fromConversation, guided: first }));
     setBusy(false);
     if (!result) {
       // Offline: the request is given back, to send again.
@@ -161,6 +198,16 @@ export function CopilotPanel({ workflowId, graph, selected, readOnly, onApply }:
     setMessages((m) => [...m, { role: "assistant", text: reply, ...(applied.applied > 0 ? { state: "applied" as const } : {}), note }]);
   };
 
+  // From a conversation: Cendr AI starts at once, given the conversation (masked and delimited by our server).
+  const started = React.useRef(false);
+  React.useEffect(() => {
+    if (start?.kind !== "conversation" || started.current || readOnly) return;
+    started.current = true;
+    void send(t("fromChat.request", { title: start.title?.trim() || t("untitledConversation") }), start.conversationId);
+    onStarted?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the editor opens from a conversation
+  }, []);
+
   return (
     <div className="flex h-full flex-col" data-testid="copilot">
       <div ref={list} className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4" aria-live="polite">
@@ -170,8 +217,16 @@ export function CopilotPanel({ workflowId, graph, selected, readOnly, onApply }:
               <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted">
                 <SparklesIcon className="size-3.5" />
               </span>
-              <p className="pt-1 text-[13px] leading-5">{t("copilotIntro")}</p>
+              <p className="pt-1 text-[13px] leading-5">{guided ? t("guided.intro") : t("copilotIntro")}</p>
             </div>
+            {guided ? (
+              // Guided mode: the five steps ahead, in plain words.
+              <ol className="list-decimal space-y-0.5 pl-12 text-xs text-muted-foreground" data-testid="guided-intro">
+                {(["describe", "propose", "connect", "test", "activate"] as const).map((k) => (
+                  <li key={k}>{t(`guided.step.${k}`)}</li>
+                ))}
+              </ol>
+            ) : null}
             <div className="space-y-1.5">
               {examples.map((e) => (
                 <button key={e} type="button" disabled={readOnly} onClick={() => void send(e)} className="block w-full rounded-xl border px-3 py-2 text-left text-[13px] text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground disabled:opacity-50">
@@ -235,6 +290,7 @@ export function CopilotPanel({ workflowId, graph, selected, readOnly, onApply }:
             {t("copilotThinking")}
           </p>
         ) : null}
+        {guided && proposed ? checklist : null}
       </div>
       <form
         className="shrink-0 border-t p-3"
@@ -255,8 +311,8 @@ export function CopilotPanel({ workflowId, graph, selected, readOnly, onApply }:
                 void send(draft);
               }
             }}
-            placeholder={t("copilotPlaceholder")}
-            aria-label={t("copilotPlaceholder")}
+            placeholder={guided && !proposed ? t("guided.placeholder") : t("copilotPlaceholder")}
+            aria-label={guided && !proposed ? t("guided.placeholder") : t("copilotPlaceholder")}
             disabled={readOnly}
             className="max-h-36 min-h-7 flex-1 resize-none bg-transparent py-1 text-[13px] leading-5 outline-none placeholder:text-muted-foreground disabled:opacity-50"
           />
@@ -289,7 +345,10 @@ export function RunsPanel({
   onOpenRun,
   onFocusStep,
   onDecided,
+  estimate,
 }: {
+  /** What one run should cost (Mission 22), read while this panel is shown. */
+  estimate: RunEstimate | null;
   input: string;
   onInput: (value: string) => void;
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
@@ -327,6 +386,7 @@ export function RunsPanel({
           className="w-full resize-y rounded-xl border bg-transparent px-3 py-2 text-[13px] outline-none transition-colors duration-150 focus-visible:border-ring"
         />
         <p className="text-[11.5px] leading-4 text-muted-foreground">{t("testHint")}</p>
+        <Estimate estimate={estimate} className="rounded-lg bg-muted/60 px-3 py-2 text-xs" />
         <div className="flex flex-wrap gap-2">
           <Button size="sm" onClick={onTest} disabled={starting || readOnly}>
             {starting ? <LoaderIcon className="animate-spin motion-reduce:animate-none" /> : <FlaskConicalIcon />}
@@ -460,10 +520,16 @@ function Output({ value }: { value: unknown }) {
   }
   // An answered approval, or a step the run stopped waiting for: nothing more to show.
   if (value && typeof value === "object" && ("decision" in (value as object) || "withdrawn" in (value as object) || "expires_at" in (value as object))) return null;
+  // Posted into a conversation (CHAT_PARITY 17.2): said in words (the step's settings link to it).
+  const posted = value && typeof value === "object" ? (value as { message?: unknown; conversation?: unknown; test?: unknown }) : null;
+  if (typeof posted?.message === "string" && typeof posted.conversation === "string") {
+    return <span className="block pl-6 text-muted-foreground">{posted.test ? t("postedInTest") : t("postedIn")}</span>;
+  }
   const shown = value && typeof value === "object" && !Array.isArray(value) && (value as { not_sent?: unknown }).not_sent ? (value as { would?: unknown }).would : value;
   const text = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v, null, 1) ?? "");
   if (shown && typeof shown === "object" && !Array.isArray(shown)) {
-    const entries = Object.entries(shown as Record<string, unknown>).filter(([k]) => k !== "passages");
+    // The model that wrote a text is said where the text is posted, not here.
+    const entries = Object.entries(shown as Record<string, unknown>).filter(([k]) => k !== "passages" && k !== "model");
     if (entries.length === 1 && entries[0][0] === "text") return <span className="block max-h-40 overflow-y-auto whitespace-pre-wrap break-words pl-6 text-muted-foreground">{text(entries[0][1]).slice(0, 2000)}</span>;
     return (
       <span className="block max-h-40 space-y-0.5 overflow-y-auto pl-6 text-muted-foreground">

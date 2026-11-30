@@ -58,6 +58,8 @@ export type TimelineMessage = {
   memory?: MemoryTrace | null;
   /** What this answer taught the client's memory (its learning job), null when nothing is learned. */
   learning?: LearningState | null;
+  /** Posted by a scheduled task (a workflow's "Publier dans une conversation", CHAT_PARITY 17.2); `test`: from a test. */
+  scheduled?: { workflowId: string; name: string; test: boolean } | null;
 };
 
 /** Images go to the model as images, documents as their text, videos (Video Editor) as a short description only. */

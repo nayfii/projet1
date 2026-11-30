@@ -1233,6 +1233,10 @@
       },
       "preparing": "Préparation…"
     },
+    "scheduledTasks": "{count, plural, one {# tâche planifiée} other {# tâches planifiées}}",
+    "workflowFromConversation": "Créer un workflow à partir de cette conversation",
+    "scheduledBy": "Tâche planifiée · {name}",
+    "scheduledTest": "Test de la tâche · {name}",
     "researchErrors": {
       "research_budget": "La recherche approfondie s'est arrêtée : son budget de crédits est atteint. Les crédits utilisés sont comptés.",
       "research_failed": "La recherche approfondie n'a pas pu aboutir. Les crédits utilisés sont comptés ; vous pouvez réessayer."
@@ -4387,6 +4391,10 @@
       "workflows": {
         "read": "les workflows",
         "write": "les workflows"
+      },
+      "conversations": {
+        "read": "les conversations",
+        "write": "publication dans une conversation"
       }
     },
     "afterConfirmation": "toujours après votre confirmation",
@@ -4469,7 +4477,8 @@
       "logic_approval": "Demander une validation",
       "logic_parallel": "En parallèle",
       "logic_join": "Rejoindre les branches",
-      "trigger_meeting": "Une réunion est terminée"
+      "trigger_meeting": "Une réunion est terminée",
+      "action_post_conversation": "Publier dans une conversation"
     },
     "desc": {
       "trigger_manual": "Vous lancez le workflow vous-même, avec un texte ou des données.",
@@ -4508,7 +4517,8 @@
       "logic_approval": "Le workflow s'arrête et vous montre ce que la suite va envoyer ; il reprend quand vous validez, s'arrête si vous refusez ou si personne ne répond à temps. Vous êtes prévenu dans Cendr (Workflows → À valider), pas encore par e-mail.",
       "logic_parallel": "Lance jusqu'à trois branches en même temps ; « Rejoindre les branches » rassemble leurs résultats.",
       "logic_join": "Attend toutes les branches, ou seulement la première arrivée (les autres s'arrêtent), puis continue.",
-      "trigger_meeting": "Le premier compte rendu d'une de vos réunions est prêt : le workflow reçoit le compte rendu (jamais la transcription)."
+      "trigger_meeting": "Le premier compte rendu d'une de vos réunions est prêt : le workflow reçoit le compte rendu (jamais la transcription).",
+      "action_post_conversation": "Publie le résultat dans une de vos conversations, comme une réponse. Un test le publie aussi, marqué « Test »."
     },
     "field": {
       "sample": "Données de test",
@@ -4556,7 +4566,8 @@
       "message": "Message pour la personne qui valide",
       "expires": "Délai pour répondre (heures, 24 par défaut)",
       "mode": "Continuer quand",
-      "meeting_type": "Type de réunion"
+      "meeting_type": "Type de réunion",
+      "conversation": "Conversation"
     },
     "option": {
       "hourly": "Toutes les heures",
@@ -4683,7 +4694,9 @@
       "too_many": "Trop d'étapes (50 au plus).",
       "bad_connection": "Connexion indisponible pour l'auteur du workflow",
       "few_branches": "Reliez au moins deux branches.",
-      "few_inputs": "Reliez au moins deux branches à cette étape."
+      "few_inputs": "Reliez au moins deux branches à cette étape.",
+      "bad_conversation": "Conversation où l'auteur du workflow ne peut pas écrire",
+      "shared_private": "Ce workflow lit vos propres données (Conscience, applis, e-mails, réunions) : il ne publie que dans une conversation où vous êtes seul."
     },
     "sensitivity": {
       "external_message": "Envoyer des messages vers l'extérieur (e-mails, invitations), par exemple à vos clients.",
@@ -4735,12 +4748,17 @@
       "budget_exceeded": "Budget de cette exécution atteint : arrêtée avant l'étape suivante.",
       "max_steps": "Nombre maximum d'étapes atteint pour une exécution.",
       "workflow_loop": "Boucle évitée : ce workflow a déjà été lancé plus haut dans la chaîne.",
-      "chain_depth": "Trop de workflows lancés les uns par les autres (3 niveaux au plus)."
+      "chain_depth": "Trop de workflows lancés les uns par les autres (3 niveaux au plus).",
+      "conversation_unavailable": "Conversation indisponible : la personne ne participe plus à la conversation, ou ne peut qu'y lire. Rien n'a été publié.",
+      "shared_private": "Ce workflow lit des données personnelles et la conversation a d'autres participants : rien n'a été publié.",
+      "empty_result": "Rien à publier : le texte est vide.",
+      "hide_unavailable": "La protection des données (Hide) n'est pas configurée sur le serveur : rien n'a été publié."
     },
     "batchError": {
       "quota_exceeded": "Crédits épuisés.",
       "no_model_available": "Aucun modèle d'IA disponible.",
-      "provider_error": "Cendr AI n'a pas répondu. Réessayez."
+      "provider_error": "Cendr AI n'a pas répondu. Réessayez.",
+      "hide_unavailable": "La protection des données (Hide) n'est pas configurée sur ce serveur : la conversation n'a pas été envoyée à Cendr AI."
     },
     "tab": {
       "copilot": "Cendr AI",
@@ -4889,7 +4907,85 @@
     "credits": "{credits, plural, =0 {0 crédit} one {# crédit} other {# crédits}}",
     "branchesRan": "{list} en même temps",
     "branchesArrived": "Arrivées : {list}",
-    "branchesFirst": "Première arrivée : {first} (les autres se sont arrêtées)"
+    "branchesFirst": "Première arrivée : {first} (les autres se sont arrêtées)",
+    "untitledConversation": "Conversation sans titre",
+    "openConversation": "Ouvrir la conversation",
+    "postedIn": "Publié dans la conversation.",
+    "postedInTest": "Publié dans la conversation, marqué « Test ».",
+    "fromChat": {
+      "name": "Depuis « {title} »",
+      "nameUntitled": "Depuis une conversation",
+      "request": "Crée un workflow à partir de la conversation « {title} »."
+    },
+    "schedule": {
+      "offer": "Répéter cette demande {when} ?",
+      "open": "Planifier…",
+      "dismiss": "Pas maintenant",
+      "close": "Fermer",
+      "title": "Planifier cette demande",
+      "subtitle": "Cendr la refait pour vous et publie le résultat ici.",
+      "when": "Quand",
+      "time": "Heure",
+      "zone": "Heure de Paris (fuseau de l'entreprise)",
+      "next": "prochaine fois {when}",
+      "request": "Demande",
+      "model": "Modèle",
+      "where": "Où va le résultat",
+      "here": "Dans cette conversation",
+      "hereShared": "Dans cette conversation, lue aussi par {count, plural, one {# autre participant} other {# autres participants}}",
+      "notice": "La tâche s'exécute avec vos droits et s'arrête si vous quittez la conversation. Vous la modifiez ou la mettez en pause dans Workflows.",
+      "invalid": "Cette tâche ne peut pas être activée telle quelle : ouvrez-la dans Workflows pour voir pourquoi.",
+      "confirm": "Planifier",
+      "done": "Tâche planifiée",
+      "openWorkflow": "Voir le workflow",
+      "testing": "Test en cours…",
+      "tested": "Le résultat du test vient d'arriver dans la conversation, marqué « Test ».",
+      "testFailed": "Le test n'a pas abouti : {reason}",
+      "clockNone": "Heure approximative : l'horloge des workflows ne tourne pas encore sur ce site. La tâche partira à son prochain passage.",
+      "clockLag": "Heure approximative : l'horloge des workflows passe toutes les 5 minutes environ (dernier retard mesuré : {minutes} min).",
+      "phrase": {
+        "hourly": "toutes les heures",
+        "daily": "chaque jour à {time}",
+        "weekdays": "du lundi au vendredi à {time}",
+        "weekly": "chaque {day} à {time}"
+      }
+    },
+    "estimate": {
+      "line": "Environ {credits} {count, plural, one {crédit} other {crédits}} par exécution (estimation)",
+      "max": "au plus {credits}",
+      "auto": "Auto choisit le modèle à chaque exécution : le coût réel peut varier.",
+      "unpriced": "Une étape IA n'a aucun modèle disponible : elle n'est pas comptée.",
+      "others": "Les workflows lancés par celui-ci ne sont pas comptés."
+    },
+    "guided": {
+      "start": "Décrire en une phrase",
+      "defaultName": "Nouveau workflow",
+      "intro": "Décrivez en une phrase ce que vous voulez automatiser : Cendr AI propose le workflow, puis vous le testez et l'activez.",
+      "step": {
+        "describe": "Vous décrivez le workflow en une phrase.",
+        "propose": "Cendr AI propose les étapes.",
+        "connect": "Vous connectez les applis qui manquent.",
+        "test": "Vous le testez (rien n'est envoyé).",
+        "activate": "Vous l'activez."
+      },
+      "example1": "Chaque matin, résume mes e-mails importants",
+      "example2": "Chaque vendredi à 17 h, fais le point de la semaine et garde-le dans la Conscience",
+      "example3": "Chaque lundi à 9 h, propose trois idées de publication pour la semaine",
+      "placeholder": "Décrivez votre workflow en une phrase…",
+      "title": "Votre workflow, étape par étape",
+      "steps": "Ce qu'il fera",
+      "connectionsMissing": "{count, plural, one {Une connexion à ajouter} other {# connexions à ajouter}}",
+      "connectionsOk": "Aucune connexion à ajouter",
+      "connect": "{step} : connectez {apps}",
+      "openPlugins": "Ouvrir Plugins",
+      "test": "Le tester",
+      "testHint": "L'IA et les lectures s'exécutent pour de vrai ; les actions sont seulement montrées.",
+      "active": "Actif",
+      "activate": "L'activer",
+      "activateHint": "Rien n'agit à l'extérieur avant l'activation ; Cendr vous dit d'abord ce qu'il pourra faire.",
+      "activateButton": "Activer",
+      "sample": "Exemple pour tester le workflow."
+    }
   },
   "meetings": {
     "title": "Réunions",

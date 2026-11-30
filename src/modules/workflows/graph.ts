@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { asData } from "@/modules/providers/untrusted";
 import { handlesOf, NODES, nodeDef, WORKFLOW_LIMITS, type Sensitivity } from "./nodes";
+import { WORKFLOW_TIME_ZONE } from "./time-zone";
 
 /** A workflow as stored (draft or version) and edited: nodes with settings, and the links between them. */
 export type WfNode = { id: string; type: string; position: { x: number; y: number }; config: Record<string, unknown> };
@@ -48,7 +49,24 @@ export const GRID = { row: 140, column: 300 } as const;
 
 export type GraphIssue = {
   node: string | null;
-  code: "no_trigger" | "two_triggers" | "into_trigger" | "unreachable" | "cycle" | "missing_field" | "bad_handle" | "dangling" | "soon" | "too_many" | "bad_connection" | "few_branches" | "few_inputs";
+  code:
+    | "no_trigger"
+    | "two_triggers"
+    | "into_trigger"
+    | "unreachable"
+    | "cycle"
+    | "missing_field"
+    | "bad_handle"
+    | "dangling"
+    | "soon"
+    | "too_many"
+    | "bad_connection"
+    | "few_branches"
+    | "few_inputs"
+    /** "Publier dans une conversation": one the author does not take part in (or may only read). */
+    | "bad_conversation"
+    /** It reads the author's own data (Conscience, connected apps, their e-mails or meetings) and posts where others read. */
+    | "shared_private";
   field?: string;
 };
 
@@ -56,7 +74,12 @@ export type GraphIssue = {
  * Checks a graph before it can run: one trigger, every node reached from it, no cycle, links leaving
  * by a real exit, required settings filled. `connectionOk` tells whether a chosen connection is usable.
  */
-export function validateGraph(graph: WfGraph, connectionOk: (nodeType: string, connectionId: string) => boolean = () => true): GraphIssue[] {
+export function validateGraph(
+  graph: WfGraph,
+  connectionOk: (nodeType: string, connectionId: string) => boolean = () => true,
+  /** A conversation a step posts into: one the author may post in (unknown here: our server checks it at Play). */
+  conversationOk: (conversationId: string) => boolean = () => true,
+): GraphIssue[] {
   const issues: GraphIssue[] = [];
   const ids = new Set(graph.nodes.map((n) => n.id));
   const triggers = graph.nodes.filter((n) => nodeDef(n.type)?.category === "trigger");
@@ -84,6 +107,7 @@ export function validateGraph(graph: WfGraph, connectionOk: (nodeType: string, c
       const empty = value === undefined || value === null || (typeof value === "string" && !value.trim()) || (Array.isArray(value) && value.length === 0);
       if (f.required && empty) issues.push({ node: n.id, code: "missing_field", field: f.key });
       if (f.kind === "connection" && !empty && !connectionOk(n.type, String(value))) issues.push({ node: n.id, code: "bad_connection", field: f.key });
+      if (f.kind === "conversation" && !empty && !conversationOk(String(value))) issues.push({ node: n.id, code: "bad_conversation", field: f.key });
     }
     // Parallel branches: a split needs two branches to be one; a join gathers at least two paths.
     if (n.type === "logic.parallel" && new Set(graph.edges.filter((e) => e.source === n.id).map((e) => e.handle)).size < 2) issues.push({ node: n.id, code: "few_branches" });
@@ -122,6 +146,21 @@ function hasCycle(graph: WfGraph): boolean {
     return false;
   };
   return graph.nodes.some((n) => visit(n.id));
+}
+
+/**
+ * The steps that read the author's own data: the Conscience (what they may read), a connected app (their mailbox,
+ * files, calendar), or a trigger that brings their e-mails or meeting reports. A workflow with one of them posts its
+ * result only where its author is the only reader (docs/WORKFLOWS.md "Scheduled tasks from the chat"): in a shared
+ * conversation, the others would read what only the author may (CLAUDE.md §4.4, the group rule).
+ */
+export function readsPrivateData(graph: WfGraph): boolean {
+  return graph.nodes.some((n) => n.type === "ai.memory" || n.type === "trigger.email" || n.type === "trigger.meeting" || nodeDef(n.type)?.category === "apps");
+}
+
+/** The conversations a workflow posts into ("Publier dans une conversation"), in the order of its steps. */
+export function postTargets(graph: WfGraph): string[] {
+  return [...new Set(graph.nodes.filter((n) => n.type === "action.post_conversation" && typeof n.config.conversation === "string" && n.config.conversation).map((n) => String(n.config.conversation)))];
 }
 
 /** What turning the workflow on may do without asking again (the warning before Play). */
@@ -215,6 +254,8 @@ export function compare(left: unknown, operator: string, right: unknown): boolea
 
 // ─── Schedule: the next time a scheduled trigger is due (in the company's time zone) ───────────────
 
+export { WORKFLOW_TIME_ZONE };
+
 /** Minutes east of UTC for a zone at a moment (Intl, no library). */
 function zoneOffset(at: Date, timeZone: string): number {
   const parts = new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(at);
@@ -223,7 +264,7 @@ function zoneOffset(at: Date, timeZone: string): number {
   return Math.round((asUtc - at.getTime()) / 60_000);
 }
 
-export function nextRun(config: Record<string, unknown>, after: Date, timeZone = "Europe/Paris"): Date {
+export function nextRun(config: Record<string, unknown>, after: Date, timeZone = WORKFLOW_TIME_ZONE): Date {
   const frequency = String(config.frequency ?? "daily");
   if (frequency === "hourly") {
     const next = new Date(after);

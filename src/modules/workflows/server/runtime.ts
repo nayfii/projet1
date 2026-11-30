@@ -1,7 +1,8 @@
 import "server-only";
 import type { MemberContext } from "@/lib/auth/guards";
 import { embeddingsConfig } from "@/lib/env";
-import { createEphemeralMasker } from "@/modules/hide/server/masker";
+import { hideConfigured } from "@/modules/hide/server/crypto";
+import { createConversationMasker, createEphemeralMasker } from "@/modules/hide/server/masker";
 import { loadCompanyLists } from "@/modules/hide/server/store";
 import { blockedProvidersOf } from "@/modules/memory/server/retrieval";
 import { toCatalogModel } from "@/modules/providers/catalog";
@@ -100,7 +101,7 @@ const AI_STEP_TIMEOUT_MS = WORKFLOW_LIMITS.stepTimeoutMs - 5_000;
  * with "provider_restricted" and nothing is sent. Since Mission 08: the engine's gate, then its call
  * (`providers/server/call-model.ts`), with a timeout that aborts the request ("timeout").
  */
-export async function runAI(actor: Actor, task: { system: string; user: string; model?: string | null; blockedProviders?: readonly string[] }, budget?: RunBudget): Promise<string> {
+export async function runAI(actor: Actor, task: { system: string; user: string; model?: string | null; blockedProviders?: readonly string[] }, budget?: RunBudget): Promise<{ text: string; model: string }> {
   const { ctx, data } = actor;
   checkBudget(budget);
   const gateInput = {
@@ -140,7 +141,37 @@ export async function runAI(actor: Actor, task: { system: string; user: string; 
   if (!budget?.credit) budget?.add(result.credits);
   if (result.refusal?.error === "budget_exceeded") throw new RunStop("budget_exceeded");
   if (result.status !== "ok") throw new RunStop(result.timedOut ? "timeout" : "provider_error");
-  return masker.restore(result.text);
+  // The model that really answered (a failover may have changed it): an answer posted from it says so.
+  return { text: masker.restore(result.text), model: result.model?.id ?? gate.model.id };
+}
+
+/**
+ * "Publier dans une conversation" (CHAT_PARITY 17.2): the step's text posted as an answer of the assistant, for
+ * the run's actor — only into a conversation of this company they take part in and may write in, checked in SQL
+ * before anything is prepared and again at the insert. Like a chat answer, the participants read the real values
+ * and later models what Hide masks: the text is masked with the conversation's own placeholders (stable for the
+ * whole conversation), so the next answers read placeholders, never the values. A run that read its actor's own
+ * data posts only where they are the only participant (`readsPrivate`).
+ */
+export async function postToConversation(
+  actor: Actor,
+  post: { conversationId: string; content: string; model: string | null; workflowId: string; runId: string; test: boolean; readsPrivate: boolean },
+): Promise<{ ok: true; id: string } | { ok: false; error: "conversation_unavailable" | "shared_private" | "empty_result" | "hide_unavailable" }> {
+  if (!post.content.trim()) return { ok: false, error: "empty_result" };
+  const target = await actor.data.postTarget(post.conversationId);
+  if (!target?.allowed) return { ok: false, error: "conversation_unavailable" };
+  if (post.readsPrivate && target.others > 0) return { ok: false, error: "shared_private" };
+  // Without Hide's key (a server set up wrong) nothing could be masked for later models: nothing is posted.
+  if (!hideConfigured()) return { ok: false, error: "hide_unavailable" };
+  const masker = await createConversationMasker(post.conversationId, await loadCompanyLists(actor.ctx.active.companyId, new Set()));
+  const spans = masker.detect(post.content).filter((s) => s.category !== "amount");
+  const [first] = spans.length ? await masker.mask([{ text: post.content, spans }]) : [{ masked: post.content }];
+  // Values already protected in this conversation stay protected too.
+  const shielded = masker.protect(first.masked);
+  const masked = shielded === post.content ? null : shielded;
+  const posted = await actor.data.postMessage({ conversationId: post.conversationId, workflowId: post.workflowId, runId: post.runId, content: post.content, masked, model: post.model, test: post.test, readsPrivate: post.readsPrivate });
+  if ("error" in posted) return { ok: false, error: posted.error === "shared_private" ? "shared_private" : "conversation_unavailable" };
+  return { ok: true, id: posted.id };
 }
 
 /**
