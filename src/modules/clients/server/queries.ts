@@ -1,6 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
+import type { Database, Json } from "@/lib/supabase/database.types";
 
 /**
  * Clients visible to the signed-in user. RLS returns only what they may see:
@@ -9,16 +10,25 @@ import { createClient } from "@/lib/supabase/server";
  */
 export async function listClients(companyId: string, { includeArchived = false } = {}) {
   const supabase = await createClient();
-  let query = supabase
-    .from("clients")
-    .select(
-      "id, name, visibility, sector, description, created_at, archived_at, assignments:client_assignments(user_id, profile:profiles!client_assignments_user_id_fkey(full_name, email, avatar_url))",
-    )
-    .eq("company_id", companyId)
-    .order("name");
-  if (!includeArchived) query = query.is("archived_at", null);
-  const { data } = await query;
-  return (data ?? []).map((c) => ({
+  // One request (SQL `clients_list`, also read inside the chat screen's `chat_page_data`): by name, 1,000 at most.
+  const { data } = await supabase.rpc("clients_list", { p_company: companyId, p_archived: includeArchived });
+  return clientsFrom(data);
+}
+
+type ClientListRow = {
+  id: string;
+  name: string;
+  visibility: Database["public"]["Enums"]["client_visibility"];
+  sector: string | null;
+  description: string | null;
+  created_at: string;
+  archived_at: string | null;
+  assignments: { user_id: string; profile: { full_name: string | null; email: string; avatar_url: string | null } | null }[] | null;
+};
+
+/** Rows of `clients_list` as the clients' list. */
+export function clientsFrom(rows: Json | null | undefined) {
+  return ((rows ?? []) as ClientListRow[]).map((c) => ({
     id: c.id,
     name: c.name,
     visibility: c.visibility,

@@ -1,6 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
+import type { Database } from "@/lib/supabase/database.types";
 import { isAdminScope, type AdminScope, type CompanyRole } from "@/modules/organizations/scopes";
 
 export type Membership = {
@@ -37,6 +38,13 @@ export type AppContext = {
   twoStep: "challenge" | "setup" | null;
 };
 
+/** `my_session_context`'s answer: the person's own profile row, `my_memberships`' rows, and whether they are in our team. */
+type SessionRows = {
+  profile: { full_name: string | null; avatar_url: string | null; locale: string | null; active_company_id: string | null; password_set_at: string | null } | null;
+  memberships: Database["public"]["Functions"]["my_memberships"]["Returns"];
+  platform: boolean;
+};
+
 /** Everything the server needs to know about the signed-in user, loaded once per request. */
 export const getAppContext = cache(async (): Promise<AppContext | null> => {
   const supabase = await createClient();
@@ -47,15 +55,13 @@ export const getAppContext = cache(async (): Promise<AppContext | null> => {
   if (!claims?.sub) return null;
   const user = { id: claims.sub, email: typeof claims.email === "string" ? claims.email : "" };
 
-  const [profileRes, membershipsRes, platformRes] = await Promise.all([
-    supabase.from("profiles").select("full_name, avatar_url, locale, active_company_id, password_set_at").eq("id", user.id).maybeSingle(),
-    supabase.rpc("my_memberships"),
-    supabase.from("platform_admins").select("user_id").eq("user_id", user.id).maybeSingle(),
-  ]);
+  // One request (SQL `my_session_context`, Mission 28 pass 4): the profile, the memberships (`my_memberships`) and
+  // whether the person is in our team, each read as its own request read it before (docs/SECURITY.md §1).
+  const { data, error } = await supabase.rpc("my_session_context");
 
   // The database refuses every request of a person who set up two-step sign-in until this session passed
   // it (migration 20261113000001_mfa.sql): ask for the code before anything else.
-  if (profileRes.error?.message === "mfa_required") {
+  if (error?.message === "mfa_required") {
     return {
       user: { id: user.id, email: user.email },
       profile: { fullName: null, avatarUrl: null, locale: null, activeCompanyId: null, passwordSetAt: null },
@@ -66,9 +72,12 @@ export const getAppContext = cache(async (): Promise<AppContext | null> => {
     };
   }
   const passedTwoStep = claims.aal === "aal2";
-  const inOurTeam = Boolean(platformRes.data);
+  // A failed read gives what three failed requests gave before: no profile, no membership, not our team.
+  const session = (error ? null : data) as SessionRows | null;
+  const profile = session?.profile ?? null;
+  const inOurTeam = session?.platform === true;
 
-  const memberships: Membership[] = (membershipsRes.data ?? []).map((m) => ({
+  const memberships: Membership[] = (session?.memberships ?? []).map((m) => ({
     companyId: m.company_id,
     companyName: m.company_name,
     companyStatus: m.company_status,
@@ -80,17 +89,17 @@ export const getAppContext = cache(async (): Promise<AppContext | null> => {
   }));
 
   const usable = memberships.filter((m) => m.memberStatus === "active" && m.companyStatus === "active");
-  const activeId = profileRes.data?.active_company_id;
+  const activeId = profile?.active_company_id;
   const active = usable.find((m) => m.companyId === activeId) ?? usable[0] ?? null;
 
   return {
     user: { id: user.id, email: user.email ?? "" },
     profile: {
-      fullName: profileRes.data?.full_name ?? null,
-      avatarUrl: profileRes.data?.avatar_url ?? null,
-      locale: (profileRes.data?.locale as "fr" | "en" | null) ?? null,
+      fullName: profile?.full_name ?? null,
+      avatarUrl: profile?.avatar_url ?? null,
+      locale: (profile?.locale as "fr" | "en" | null) ?? null,
       activeCompanyId: activeId ?? null,
-      passwordSetAt: profileRes.data?.password_set_at ?? null,
+      passwordSetAt: profile?.password_set_at ?? null,
     },
     memberships,
     active,

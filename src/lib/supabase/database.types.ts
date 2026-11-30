@@ -2995,6 +2995,9 @@ isOneToOne: false
 "cancel_render_job":
 { Args: { "p_job": string }; Returns: undefined
                            },
+"chat_page_data":
+{ Args: { "p_company": string }; Returns: Json
+                           },
 "claim_memory_job":
 { Args: { "p_job": string }; Returns: boolean
                            },
@@ -3009,8 +3012,14 @@ isOneToOne: false
 "client_permissions":
 { Args: { "p_client": string }; Returns: Json
                            },
+"clients_list":
+{ Args: { "p_archived"?: boolean,"p_company": string }; Returns: Json
+                           },
 "company_deletion_grace_days":
 { Args: Record<PropertyKey, never>; Returns: number
+                           },
+"company_model_rules":
+{ Args: { "p_company": string }; Returns: Json
                            },
 "company_plan":
 { Args: { "p_company": string }; Returns: Json
@@ -3130,6 +3139,9 @@ isOneToOne: false
 { Args: { "p_conversation": string,"p_items"?: Json }; Returns: {
               "category": string,"placeholder": string,"value_ciphertext": string,"value_hash": string
             }[]
+                           },
+"hide_settings":
+{ Args: { "p_company": string }; Returns: Json
                            },
 "history_unreadable_sources":
 { Args: { "p_conversation": string,"p_from_seq": number,"p_users": (string)[] }; Returns: {
@@ -3282,6 +3294,9 @@ isOneToOne: false
 "memory_maintenance_finish":
 { Args: { "p_detail": Json,"p_name": string,"p_pause_minutes"?: number }; Returns: undefined
                            },
+"memory_owner_names":
+{ Args: { "p_clients": (string)[],"p_projects": (string)[],"p_teams": (string)[] }; Returns: Json
+                           },
 "memory_reindex_candidates":
 { Args: { "p_company"?: string,"p_limit"?: number,"p_model": string,"p_provider": Database["public"]['Enums']["ai_provider"] }; Returns: {
               "body": string,"charged_to": string,"company_id": string,"document_id": string,"id": string,"item": string,"version": string
@@ -3327,6 +3342,9 @@ isOneToOne: false
                            },
 "my_recent_documents":
 { Args: { "p_company": string,"p_limit"?: number }; Returns: Json
+                           },
+"my_session_context":
+{ Args: Record<PropertyKey, never>; Returns: Json
                            },
 "my_video_credits":
 { Args: { "p_company": string }; Returns: {

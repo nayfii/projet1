@@ -1,6 +1,7 @@
 import "server-only";
 import type { MemberContext } from "@/lib/auth/guards";
 import type { UserClient } from "@/lib/supabase/server";
+import type { Json } from "@/lib/supabase/database.types";
 import { readPages } from "@/lib/supabase/pages";
 import {
   AUTO_CATEGORIES,
@@ -20,13 +21,19 @@ import { applyPlaceholders, canonicalValue, protectValues, restorePlaceholders, 
 import { decryptValue, encryptValue, valueHash } from "./crypto";
 import { assignPlaceholders, loadCompanyLists } from "./store";
 
-/** The company's defaults (members can read them: the mode control starts from them). */
+/** The company's defaults (members can read them: the mode control starts from them). SQL `hide_settings`. */
 export async function getHideSettings(supabase: UserClient, companyId: string): Promise<HideSettings> {
-  const { data } = await supabase.from("company_hide_settings").select("default_modes, auto_categories").eq("company_id", companyId).maybeSingle();
-  if (!data) return { defaultModes: DEFAULT_MODES, autoCategories: DEFAULT_AUTO_CATEGORIES };
+  const { data } = await supabase.rpc("hide_settings", { p_company: companyId });
+  return hideSettingsFrom(data);
+}
+
+/** A row of `hide_settings` (also read inside the chat screen's `chat_page_data`) as the settings; the defaults without one. */
+export function hideSettingsFrom(value: Json | null | undefined): HideSettings {
+  const row = value as { default_modes: string[]; auto_categories: string[] } | null | undefined;
+  if (!row) return { defaultModes: DEFAULT_MODES, autoCategories: DEFAULT_AUTO_CATEGORIES };
   return {
-    defaultModes: HIDE_MODES.filter((m) => data.default_modes.includes(m)),
-    autoCategories: data.auto_categories.filter(isAutoCategory).sort((a, b) => AUTO_CATEGORIES.indexOf(a) - AUTO_CATEGORIES.indexOf(b)),
+    defaultModes: HIDE_MODES.filter((m) => row.default_modes.includes(m)),
+    autoCategories: row.auto_categories.filter(isAutoCategory).sort((a, b) => AUTO_CATEGORIES.indexOf(a) - AUTO_CATEGORIES.indexOf(b)),
   };
 }
 
