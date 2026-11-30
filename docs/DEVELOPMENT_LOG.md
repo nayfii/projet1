@@ -3,6 +3,45 @@
 Newest first. One entry per significant piece of work: what, why, files, tests, performance, problems, next.
 Details stay in the domain docs and docs/STATUS.md; this is the chronological trail.
 
+## 2026-11-30 — Mission 28 pass 2: blocks hydrated once, conversation pages of 100 messages, console lists by page
+- **Why**: MASTER_PLAN §28 pass 2; HANDOFF known issue (answer blocks mounted twice, a form typed into lost its text);
+  PERFORMANCE_BASELINE §7.5 (a conversation page sent up to 1,000 messages), §7.13 (the home's round trips), hotspots
+  8–10; the usage table that took seconds to redraw.
+- **What**: (1) the conversation's `loading.tsx` removed (its late-revealed boundary made a reload draw the whole page
+  again) and answer block views by `next/dynamic` with no Suspense boundary of their own when drawn by the server
+  (hydrated in place; KaTeX and the Video Editor's plan drawn after hydration); the form and the calculator adopt
+  what was typed before their code ran; (2) the page sends the newest 100 messages, "Charger les messages
+  précédents" loads the 100 before them (`loadEarlierMessagesAction`), the conversation's reads in fewer waits;
+  (3) our console's companies, usage and team page by page with their search on the server
+  (`components/ui/list-controls.tsx`), credits of the rows shown only, a company's page reads that company, the audit
+  names only its events' people, plan menus mounted on first use; (5) theme choices kept by the browser (the server
+  action redrew the whole app), `.motion-rise` for a block that may be the page's largest text (console home's alerts,
+  Plugins' note, the companies list).
+- **Decisions taken by default**: 100 messages per page (the timeline still draws 20, then 60 more); a block drawn by
+  the server holds the page's hydration until its view's code is there (preloaded by the HTML; better than a second
+  mount); heavy views (KaTeX 76 KB, zod) are not drawn by the server; the console's lists show 50 rows (newest first
+  for companies and team, costliest first for usage); the team page lists the newest members first.
+- **Migration**: `20261130600001_console_lists.sql` (additive): `platform_companies_page` (security invoker over
+  `platform_list_companies`), `platform_company_credits_of` (security definer, our team only; `platform_company_credits`
+  calls it). Applied locally with psql (the CLI refused: another branch's migration was already applied), types added.
+- **Tests**: typecheck (app and worker), lint, unit 1,130 (block tests now render as the server streams, `tests/helpers/render.ts`;
+  `readPagesAtOnce`), integration 577 passed / 6 skipped on the merged tree plus the one that failed (`console-lists`:
+  its search matched an earlier run's company; scoped, 4/4) — new `timeline-pages` 3, `console-lists` 4, `data-lifecycle`
+  +2; build; e2e on :3800 (merged build) — chat 16, chat-ux 16, answer-blocks 6, study-blocks 4, interactive-blocks 5
+  (new: a form typed into before its code runs keeps its element and text), home 5, consoles 8, plugins-chat 4,
+  integrations 2, workflows-chat 4: 70/70; long-pages 3/3 (a local copy signing our team in with its current key, the
+  spec re-enrols it on another port); perf-baseline cold loads and navigation, home-perf.
+- **Performance** (PERFORMANCE_BASELINE §7.18, alternated with the start): server elements kept after hydration 0–4 of 7
+  → 7 of 7; conversation of 600 messages LCP 668–1,052 → 296–396 ms, TBT 207–225 → 0–56 ms, HTML 96 → 76 KB; low-end
+  LCP 2.05–2.16 → 1.70–1.81 s; usage 10.8 MB → 281 KB, saving the exchange rate 9.8–14.6 s → 0.45 s; companies server
+  4.0 s → 0.12 s; console home LCP 1.5 → 0.95 s; theme toggle: no request (one of 196 KB before); `/chat` first load
+  +200 B.
+- **Left**: the conversations' FCP — now the content itself after the page's whole server time, 328–368 ms in a quiet
+  pass (budget 300; the start painted a skeleton at 224 ms): the way down is the page's server time (R6), not a
+  loading boundary, which brings the whole-page redraw back; (4) the home page's round trips (31 requests vs the old
+  page's 12, FCP +53–61 % cold: one SQL function per module read, composed per section), the sidebar fold, the
+  workflow editor at CPU 4×, low-end first visits.
+
 ## 2026-11-30 — Mission 23: the agent engine (Agents 2.0)
 - **Why**: MASTER_PLAN §23 (scenarios H and L); FEATURE_MATRIX APP-14, APP-15, SCN-H, SCN-L; CLAUDE.md §4.6–4.7, §11
   (Applications), §12 (acting outside only within the workspace's rules), §15.
