@@ -394,6 +394,8 @@ test("15. the Owner sees real usage and the activity log; our team sees usage bu
   await shot(ownerPage, "L15-owner-activity");
 
   await platformPage.goto("/platform/usage");
+  // The table shows 50 companies at a time, the costliest first (Mission 28 pass 2): the search finds this one.
+  await platformPage.getByLabel("Rechercher une entreprise").fill(company);
   const row = platformPage.getByRole("row").filter({ hasText: company });
   await expect(row).toContainText(plan);
   // Revenue: 4 active seats × 35 €.
