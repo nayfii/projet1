@@ -2,6 +2,10 @@
 
 import * as React from "react";
 import { useAppearance } from "@/components/appearance/appearance-provider";
+import { DURATION } from "@/lib/motion";
+
+/** The fold's length (`--dur-layout`, which is `--dur-complex`), to know when it has settled. */
+const FOLD_MS = DURATION.complex * 1000;
 
 /**
  * The desktop menu folds to a rail and back without making the page lay itself out on every frame:
@@ -24,7 +28,7 @@ export function useSidebarFold() {
     const after = column?.getBoundingClientRect().left ?? 0;
     const settle = () => aside?.removeAttribute("data-animating");
     if (!column || before === after || matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      window.setTimeout(settle, 320);
+      window.setTimeout(settle, FOLD_MS + 20);
       return;
     }
     column.style.transition = "none";
@@ -40,7 +44,7 @@ export function useSidebarFold() {
       column.style.transition = "";
       column.style.transform = "";
       settle();
-    }, 340);
+    }, FOLD_MS + 40);
   };
 
   return { collapsed, toggle, asideRef, columnRef };

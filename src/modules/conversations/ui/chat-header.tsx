@@ -281,7 +281,7 @@ export const ChatHeader = React.memo(function ChatHeader({
               disabled={!isOwner}
               onClick={() => void toggleFeedMemory()}
               className={cn(
-                "inline-flex h-7 items-center gap-1 rounded-full px-2 text-xs transition-colors duration-150 enabled:hover:bg-muted",
+                "inline-flex h-7 items-center gap-1 rounded-full px-2 text-xs transition-colors enabled:hover:bg-muted",
                 feedMemory ? "text-brand" : "text-muted-foreground",
               )}
             >
@@ -295,7 +295,7 @@ export const ChatHeader = React.memo(function ChatHeader({
           <Link
             href={tasks.length === 1 ? `/workflows/${tasks[0].id}` : "/workflows"}
             data-testid="scheduled-tasks"
-            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-2 text-xs text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground"
+            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-2 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           >
             <RefreshCwIcon className="size-3.5 text-brand" />
             <span className="max-sm:sr-only">{t("scheduledTasks", { count: tasks.length })}</span>

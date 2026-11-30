@@ -90,7 +90,7 @@ export function SettingsPanel({ graph, node, context, issues, readOnly, onChange
     let control: React.ReactNode;
     switch (f.kind) {
       case "textarea":
-        control = <textarea {...common} value={String(value ?? "")} onChange={(e) => set(f.key, e.target.value)} rows={4} className="w-full resize-y rounded-lg border bg-transparent px-3 py-2 text-sm outline-none transition-colors duration-150 focus-visible:border-ring aria-[invalid=true]:border-warning" />;
+        control = <textarea {...common} value={String(value ?? "")} onChange={(e) => set(f.key, e.target.value)} rows={4} className="w-full resize-y rounded-lg border bg-transparent px-3 py-2 text-sm outline-none transition-colors focus-visible:border-ring aria-[invalid=true]:border-warning" />;
         break;
       case "number":
         control = <Input {...common} type="number" min={f.min} max={f.max} value={value === undefined ? "" : String(value)} onChange={(e) => set(f.key, e.target.value === "" ? undefined : Number(e.target.value))} />;

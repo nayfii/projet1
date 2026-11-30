@@ -28,20 +28,27 @@ const DURATIONS = [
   { token: "--dur-standard", use: "standard" },
   { token: "--dur-panel", use: "panel" },
   { token: "--dur-complex", use: "complex" },
+  { token: "--dur-layout", use: "layout" },
   { token: "--dur-entrance", use: "entrance" },
   { token: "--dur-data", use: "data" },
+  { token: "--dur-loop", use: "loop" },
+  { token: "--dur-loop-slow", use: "loopSlow" },
 ] as const;
 
 const CURVES = [
   { token: "--ease-out", points: EASE.out, use: "easeOut" },
   { token: "--ease-in-out", points: EASE.inOut, use: "easeInOut" },
   { token: "--ease-drawer", points: EASE.drawer, use: "easeDrawer" },
+  // CSS only (no JavaScript twin): their points are read from the page.
+  { token: "--ease-standard", points: null, use: "easeStandard" },
+  { token: "--ease-loop", points: null, use: "easeLoop" },
 ] as const;
 
 const RHYTHM = [
   { token: "--stagger", use: "stagger" },
   { token: "--rise", use: "rise" },
   { token: "--press-scale", use: "pressScale" },
+  { token: "--press-scale-soft", use: "pressScaleSoft" },
   { token: "--pop-scale", use: "popScale" },
 ] as const;
 
@@ -49,14 +56,19 @@ const PRESETS = ["fadeUp", "fade", "pop", "swap"] as const;
 
 const noSubscription = () => () => {};
 
-/** The value a CSS token has right now (read from the page, so it is always the real one), written for people: 100 ms, 6 px, 0.97. */
-function useToken(name: string) {
-  const format = useFormatter();
-  const raw = React.useSyncExternalStore(
+/** A CSS token's value as the page has it right now ("" on the server). */
+function useRawToken(name: string) {
+  return React.useSyncExternalStore(
     noSubscription,
     () => getComputedStyle(document.documentElement).getPropertyValue(name).trim(),
     () => "",
   );
+}
+
+/** The value a CSS token has right now (read from the page, so it is always the real one), written for people: 100 ms, 6 px, 0.97. */
+function useToken(name: string) {
+  const format = useFormatter();
+  const raw = useRawToken(name);
   const match = /^(-?[\d.]+)(ms|s|px)?$/.exec(raw);
   if (!match) return raw;
   const n = Number.parseFloat(match[1]);
@@ -156,7 +168,10 @@ function DurationRow({ token, use }: { token: string; use: string }) {
   );
 }
 
-function CurveRow({ token, points, use }: { token: string; points: readonly [number, number, number, number]; use: string }) {
+function CurveRow({ token, points: given, use }: { token: string; points: readonly [number, number, number, number] | null; use: string }) {
+  const raw = useRawToken(token);
+  const read = /cubic-bezier\(([^)]*)\)/.exec(raw)?.[1].split(",").map((n) => Number.parseFloat(n));
+  const points = given ?? (read?.length === 4 && read.every(Number.isFinite) ? (read as [number, number, number, number]) : ([0, 0, 1, 1] as const));
   const [x1, y1, x2, y2] = points;
   return (
     <li className="flex items-center gap-4">
@@ -443,6 +458,10 @@ function Loading() {
             </div>
           )}
         </div>
+        <p className="mt-4 flex items-center gap-2.5 border-t pt-4 text-[13px] text-muted-foreground">
+          <span aria-hidden className="motion-pulse size-1.5 shrink-0 rounded-full bg-brand" />
+          {t("pulse")}
+        </p>
       </Card>
     </Section>
   );

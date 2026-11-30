@@ -113,19 +113,22 @@
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
-  --ease-out-soft: var(--ease-out);
-  --ease-standard: cubic-bezier(0.3, 0.6, 0.2, 1);
+  --ease-standard: cubic-bezier(0.3, 0.6, 0.2, 1); /* the shell's moving parts: the menu folding, its lens, glass rows */
+  --ease-loop: cubic-bezier(0.37, 0, 0.63, 1); /* sine in and out: something that breathes while it waits */
   --dur-instant: 100ms; /* press feedback, toggles */
   --dur-micro: 150ms; /* hovers, small state changes, tooltips */
   --dur-standard: 200ms; /* dropdowns, popovers, switching a view */
   --dur-panel: 220ms; /* panels, sheets' content */
   --dur-complex: 300ms; /* dialogs, layout changes, a card expanding */
-  --dur-layout: 300ms;
+  --dur-layout: var(--dur-complex); /* the menu folding to a rail and back */
   --dur-entrance: 420ms; /* a page's sections coming in, once */
   --dur-data: 700ms; /* numbers rolling, bars and lines drawing */
+  --dur-loop: 1.6s; /* one cycle of something that waits: a pulse, a skeleton's light */
+  --dur-loop-slow: 2.4s; /* a light passing over a label, a ring turning */
   --stagger: 40ms; /* between items coming in one after another */
   --rise: 6px; /* how far things travel when they come in */
   --press-scale: 0.97;
+  --press-scale-soft: 0.99; /* large surfaces pressed: cards, rows */
   --pop-scale: 0.97; /* menus and dialogs start a little smaller, never from 0 */
 
   /* Glisse (Liquid Glass controls): our accent and surfaces. */
@@ -321,7 +324,7 @@ html:root[data-glass-tone="tinted"][data-theme="atmosphere"] {
     background-color: var(--glass-hover);
   }
   .glass-interactive:active {
-    transform: scale(0.985);
+    transform: scale(var(--press-scale-soft));
   }
   .glass-interactive:is([aria-current="page"], [data-active], [aria-selected="true"]) {
     background-color: var(--glass-selected);
@@ -399,7 +402,7 @@ html:root[data-glass-tone="tinted"][data-theme="atmosphere"] {
   width: 100%;
   height: 100%;
   opacity: 0;
-  transition: opacity 600ms var(--ease-standard);
+  transition: opacity var(--dur-data) var(--ease-standard);
 }
 .ambient-canvas[data-ready] {
   opacity: 1;
@@ -565,7 +568,7 @@ html:root[data-glass-tone="tinted"][data-theme="atmosphere"] {
     opacity var(--dur-panel) var(--ease-standard);
 }
 .shell-lens[data-lifted] {
-  transition-duration: 160ms;
+  transition-duration: var(--dur-micro);
 }
 @media (prefers-reduced-motion: reduce) {
   .shell-lens {
@@ -606,8 +609,8 @@ html:root[data-glass-tone="tinted"][data-theme="atmosphere"] {
     inset 0 0 0 1px color-mix(in oklch, var(--glass-border) 70%, transparent);
   will-change: transform, opacity;
   transition:
-    transform 240ms cubic-bezier(0.32, 0.72, 0, 1),
-    opacity 160ms var(--ease-standard);
+    transform var(--dur-panel) var(--ease-drawer),
+    opacity var(--dur-micro) var(--ease-standard);
 }
 /* Rows under a pill do not light up on their own as well (the current page keeps its own look). */
 @media (hover: hover) and (pointer: fine) {
@@ -618,7 +621,7 @@ html:root[data-glass-tone="tinted"][data-theme="atmosphere"] {
 }
 @media (prefers-reduced-motion: reduce) {
   .hover-pill {
-    transition: opacity 120ms linear;
+    transition: opacity var(--dur-instant) linear;
   }
 }
 
@@ -809,6 +812,11 @@ html:root:not([data-theme="atmosphere"]) :is(.glass-elevated, .glass-solid) {
 html:root:not([data-theme="atmosphere"]) .glass-standard {
   background-image: none;
   box-shadow: none;
+}
+/* A sheet's veil (components/ui/sheet.tsx): tinted only; its light blur stays Atmosphère's, where glass lives. */
+html:root:not([data-theme="atmosphere"]) .sheet-veil {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 /* Section titles: a quiet line in the sentence's own case. */
 .sidebar-label {
