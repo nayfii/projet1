@@ -8,7 +8,7 @@ import { memberOrNull } from "@/lib/auth/guards";
 import { toErrorCode, type ActionResult } from "@/lib/errors";
 import { getCompanyModels } from "@/modules/providers/server/models";
 import { MODEL_CHOICE_AUTO } from "@/modules/providers/catalog";
-import { listConversations } from "./queries";
+import { getEarlierTimelineMessages, listConversations } from "./queries";
 
 const choiceSchema = z.string().regex(/^[a-z0-9][a-z0-9._-]{1,62}$/);
 
@@ -147,6 +147,18 @@ export async function searchConversationsAction(query: string): Promise<SearchHi
     snippet: r.snippet,
     matchedAt: r.matched_at,
   }));
+}
+
+/**
+ * "Charger les messages précédents": the page of messages before the oldest one shown, as this person may see them
+ * (RLS: a participant only, and in a group never before the point they may see), and how many are still older.
+ */
+export async function loadEarlierMessagesAction(input: { conversationId: string; before: number }) {
+  const ctx = await memberOrNull();
+  if (!ctx) return null;
+  const parsed = z.object({ conversationId: z.uuid(), before: z.number().int().min(1).max(2_147_483_647) }).safeParse(input);
+  if (!parsed.success) return null;
+  return getEarlierTimelineMessages(parsed.data.conversationId, parsed.data.before);
 }
 
 /** The sidebar's recent conversations, reloaded when a colleague adds this person to one. */

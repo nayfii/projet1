@@ -50,7 +50,8 @@ vi.mock("@/modules/providers/server/registry", async (importOriginal) => {
 });
 
 const { prepareChatTurn } = await import("@/modules/conversations/server/chat-service");
-const { getConversation, TIMELINE_MAX_MESSAGES } = await import("@/modules/conversations/server/queries");
+const { getConversation, getEarlierTimelineMessages, TIMELINE_PAGE } = await import("@/modules/conversations/server/queries");
+const { loadEarlierMessagesAction } = await import("@/modules/conversations/server/actions");
 const { draftToolAction } = await import("@/modules/agents/server/actions");
 const { draftConversationHandover } = await import("@/modules/collaboration/server/handover");
 const { suggestFromConversationAction } = await import("@/modules/memory/server/actions");
@@ -164,10 +165,10 @@ describe("a conversation longer than one database request (R2)", () => {
     as(owner);
     const conversation = (await getConversation(longConversation))!;
     const [{ visible }] = await sql<{ visible: number }>("select count(*)::int as visible from public.messages where conversation_id = $1 and superseded_at is null", [longConversation]);
-    expect(conversation.messages).toHaveLength(TIMELINE_MAX_MESSAGES);
+    expect(conversation.messages).toHaveLength(TIMELINE_PAGE);
     expect(conversation.messages.at(-1)!.id).toBe(answerId);
     expect(conversation.messages.at(-2)!.content).toBe("Question finale ZX");
-    expect(conversation.olderNotLoaded).toBe(visible - TIMELINE_MAX_MESSAGES);
+    expect(conversation.olderNotLoaded).toBe(visible - TIMELINE_PAGE);
     // The count reveals nothing to someone who may not open the conversation.
     expect((await bob.client.rpc("conversation_older_messages", { p_conversation: longConversation, p_before: 100_000 })).data).toBe(0);
     expect((await owner.client.rpc("conversation_older_messages", { p_conversation: longConversation, p_before: 100_000 })).data).toBe(visible);
@@ -175,6 +176,53 @@ describe("a conversation longer than one database request (R2)", () => {
     // Oldest first on screen, no gap.
     const seqs = conversation.messages.map((m) => m.seq);
     expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
+  });
+
+  it("earlier messages come page by page on request, right before the oldest one shown, until the first", async () => {
+    as(owner);
+    const [{ visible }] = await sql<{ visible: number }>("select count(*)::int as visible from public.messages where conversation_id = $1 and superseded_at is null", [longConversation]);
+    const conversation = (await getConversation(longConversation))!;
+    // A source on an answer of the second page is read with that page.
+    const [{ id: older, seq: olderSeq }] = await sql<{ id: string; seq: number }>(
+      "select id, seq from public.messages where conversation_id = $1 and superseded_at is null and author_type = 'assistant' and seq < $2 order by seq desc offset 10 limit 1",
+      [longConversation, conversation.messages[0].seq],
+    );
+    const [{ id: oldEntry }] = await sql<{ id: string }>(
+      "insert into public.memory_entries (space_id, company_id, title, content, source_type, author_id) values ($1, $2, 'Ancien', 'Une règle plus ancienne.', 'manual', $3) returning id",
+      [companySpace, company, owner.id],
+    );
+    await sql(
+      "insert into public.message_sources (message_id, conversation_id, position, source_type, space_id, entry_id, title, excerpt) values ($1, $2, 1, 'memory_entry', $3, $4, 'Ancien', 'Une règle plus ancienne.')",
+      [older, longConversation, companySpace, oldEntry],
+    );
+    const pages = [conversation.messages];
+    let left = conversation.olderNotLoaded;
+    while (left > 0) {
+      const page = (await loadEarlierMessagesAction({ conversationId: longConversation, before: pages[0][0].seq }))!;
+      expect(page.messages.length).toBe(Math.min(TIMELINE_PAGE, left));
+      expect(page.olderNotLoaded).toBe(left - page.messages.length);
+      pages.unshift(page.messages);
+      left = page.olderNotLoaded;
+    }
+    const all = pages.flat();
+    expect(all).toHaveLength(visible);
+    const seqs = all.map((m) => m.seq);
+    expect(new Set(seqs).size).toBe(visible);
+    expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
+    expect(all[0].content).toBe("Q-0001");
+    expect(all.find((m) => m.id === older)!.sources.map((s) => s.excerpt)).toEqual(["Une règle plus ancienne."]);
+    expect(all.find((m) => m.seq === olderSeq)!.id).toBe(older);
+    // Before the first message: nothing.
+    expect(await getEarlierTimelineMessages(longConversation, all[0].seq)).toEqual({ messages: [], olderNotLoaded: 0 });
+  });
+
+  it("a colleague who does not take part in the conversation gets nothing from it, page after page", async () => {
+    as(bob);
+    expect(await loadEarlierMessagesAction({ conversationId: longConversation, before: 100_000 })).toEqual({ messages: [], olderNotLoaded: 0 });
+    expect(await getConversation(longConversation)).toBeNull();
+    // Malformed input is refused.
+    expect(await loadEarlierMessagesAction({ conversationId: "nope", before: 10 })).toBeNull();
+    expect(await loadEarlierMessagesAction({ conversationId: longConversation, before: -1 })).toBeNull();
   });
 
   // The conversation's title is its first message ("Q-0001"): the oldest answer is the marker here.
