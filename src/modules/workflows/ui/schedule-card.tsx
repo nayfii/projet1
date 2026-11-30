@@ -196,7 +196,7 @@ export function ScheduleCard({ conversationId, text, modelChoice, models, onSche
     );
   }
 
-  const field = "h-9 w-full rounded-lg border bg-transparent px-2 text-sm outline-none transition-colors duration-150 focus-visible:border-ring";
+  const field = "h-9 w-full rounded-lg border bg-transparent px-2 text-sm outline-none transition-colors focus-visible:border-ring";
   return (
     <section className="motion-pop max-h-[60dvh] space-y-3 overflow-y-auto overscroll-contain rounded-xl border bg-card p-3.5 text-[13px]" data-testid="schedule-card" aria-labelledby="schedule-title">
       <div className="flex items-start gap-2.5">
@@ -257,7 +257,7 @@ export function ScheduleCard({ conversationId, text, modelChoice, models, onSche
         <Label htmlFor="schedule-request" className="text-xs">
           {t("schedule.request")}
         </Label>
-        <textarea id="schedule-request" value={request} onChange={(e) => setRequest(e.target.value)} rows={2} maxLength={2000} className="w-full resize-y rounded-lg border bg-transparent px-3 py-2 text-sm outline-none transition-colors duration-150 focus-visible:border-ring" />
+        <textarea id="schedule-request" value={request} onChange={(e) => setRequest(e.target.value)} rows={2} maxLength={2000} className="w-full resize-y rounded-lg border bg-transparent px-3 py-2 text-sm outline-none transition-colors focus-visible:border-ring" />
       </div>
 
       <div className="grid gap-2 sm:grid-cols-2">

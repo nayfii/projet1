@@ -18,7 +18,7 @@ function DialogContent({
   return (
     <DialogPrimitive.Portal>
       {/* A tinted veil, no blur: blurring the whole screen behind a dialog cost frames while it opened. */}
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[oklch(0.1_0.02_var(--tint-h)/0.32)] duration-[var(--dur-panel)] data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0" />
+      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[oklch(0.1_0.02_var(--tint-h)/0.32)] duration-[var(--dur-complex)] ease-[var(--ease-out)] data-[state=closed]:duration-[var(--dur-micro)] data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0" />
       {/* Firm frosted glass, ready at once (a dialog opens instantly, even the first time). */}
       <DialogPrimitive.Content
         className={cn(

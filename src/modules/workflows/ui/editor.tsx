@@ -36,6 +36,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { DURATION } from "@/lib/motion";
 import { createDraftSaver, type SaveState } from "../draft-saver";
 import { stepNodeId } from "../approval";
 import { addStep, arrange, duplicateStep, isTrigger, lastStep, removeItems, sameSteps, setRunSettings, setStepConfig, type Anchor } from "../editing";
@@ -74,7 +75,7 @@ export type EditorWorkflow = {
 
 // The side panel sits beside the canvas from 1024 px; below, it is a full sheet over the canvas.
 const isWide = () => window.matchMedia("(min-width: 1024px)").matches;
-const motionMs = () => (window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 200);
+const motionMs = () => (window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : DURATION.standard * 1000);
 
 /** The interface's light or dark (`data-scheme` on <html>), for the canvas. */
 function subscribeScheme(callback: () => void) {
@@ -582,7 +583,7 @@ function EditorInner({ workflow, context, canEdit, start: opened = null }: { wor
               disabled={readOnly}
               maxLength={120}
               aria-label={t("name")}
-              className="h-8 min-w-24 max-w-[18rem] truncate rounded-lg border border-transparent bg-transparent px-2 text-sm font-medium outline-none transition-colors duration-150 field-sizing-content hover:border-input focus-visible:border-ring disabled:hover:border-transparent max-sm:flex-1"
+              className="h-8 min-w-24 max-w-[18rem] truncate rounded-lg border border-transparent bg-transparent px-2 text-sm font-medium outline-none transition-colors field-sizing-content hover:border-input focus-visible:border-ring disabled:hover:border-transparent max-sm:flex-1"
             />
             <Badge variant={active ? "brand" : "outline"} className="hidden shrink-0 md:inline-flex" data-testid="workflow-status">
               {active ? t("statusActive") : t("statusPaused")}
@@ -757,7 +758,7 @@ function EditorInner({ workflow, context, canEdit, start: opened = null }: { wor
               variant="outline"
               size="sm"
               onClick={() => openPanel("copilot")}
-              className={cn("absolute bottom-3 left-3 z-10 bg-card shadow-xs animate-in fade-in-0 duration-150 motion-reduce:animate-none", panel.narrow ? "max-lg:hidden" : "max-lg:inline-flex", panel.wide ? "lg:hidden" : "lg:inline-flex")}
+              className={cn("motion-fade absolute bottom-3 left-3 z-10 bg-card shadow-xs", panel.narrow ? "max-lg:hidden" : "max-lg:inline-flex", panel.wide ? "lg:hidden" : "lg:inline-flex")}
             >
               <SparklesIcon />
               {t("tab.copilot")}
@@ -790,7 +791,7 @@ function EditorInner({ workflow, context, canEdit, start: opened = null }: { wor
             </div>
 
             {selectedNodes.length + selection.edges.length > 1 && !readOnly ? (
-              <div className="absolute left-1/2 top-3 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border bg-card py-1 pl-3 pr-1 text-xs shadow-xs animate-in fade-in-0 duration-150 motion-reduce:animate-none">
+              <div className="absolute left-1/2 top-3 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border bg-card py-1 pl-3 pr-1 text-xs shadow-xs motion-pop">
                 {t("selectedCount", { count: selectedNodes.length + selection.edges.length })}
                 <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs hover:text-destructive" onClick={removeSelected}>
                   <Trash2Icon />
@@ -803,7 +804,7 @@ function EditorInner({ workflow, context, canEdit, start: opened = null }: { wor
               <aside
                 data-testid="node-library"
                 aria-label={t("addStep")}
-                className="absolute inset-0 z-30 flex flex-col bg-background animate-in fade-in-0 slide-in-from-left-2 duration-200 ease-out motion-reduce:animate-none md:right-auto md:w-72 md:border-r md:shadow-[12px_0_32px_-24px_var(--glass-shadow-color)]"
+                className="absolute inset-0 z-30 flex flex-col bg-background animate-in fade-in-0 slide-in-from-left-2 duration-[var(--dur-standard)] ease-[var(--ease-out)] md:right-auto md:w-72 md:border-r md:shadow-[12px_0_32px_-24px_var(--glass-shadow-color)]"
               >
                 <Library context={context} after={anchorName} hasTrigger={hasTrigger} onAdd={(type) => insert(type, { anchor: library.anchor })} onClose={closeLibrary} />
               </aside>
@@ -816,13 +817,15 @@ function EditorInner({ workflow, context, canEdit, start: opened = null }: { wor
             data-testid="side-panel"
             className={cn(
               "z-30 flex-col bg-background",
-              "max-lg:absolute max-lg:inset-0 max-lg:animate-in max-lg:fade-in-0 max-lg:slide-in-from-bottom-2 max-lg:duration-200 max-lg:ease-out motion-reduce:animate-none",
+              "max-lg:absolute max-lg:inset-0 max-lg:animate-in max-lg:fade-in-0 max-lg:slide-in-from-bottom-2 max-lg:duration-[var(--dur-standard)] max-lg:ease-[var(--ease-out)]",
               "lg:w-[22.5rem] lg:shrink-0 lg:border-l xl:w-96",
               panel.narrow ? "max-lg:flex" : "max-lg:hidden",
               panel.wide ? "lg:flex" : "lg:hidden",
             )}
           >
             <div className="flex h-12 shrink-0 items-center gap-1 border-b px-2">
+              {/* A tab's content switches at once (docs/MOTION.md); the selection's pill changes colour only (a
+                  gliding pill would bring motion's layout code into this page, docs/MOTION_AUDIT.md O2). */}
               <div role="tablist" aria-label={t("panelTabs")} className="flex items-center gap-0.5">
                 {TABS.map((k) => (
                   <button
@@ -835,7 +838,7 @@ function EditorInner({ workflow, context, canEdit, start: opened = null }: { wor
                     disabled={k === "settings" && !primary}
                     onClick={() => setTab(k)}
                     className={cn(
-                      "h-8 rounded-full px-3 text-[13px] transition-colors duration-150 disabled:pointer-events-none disabled:opacity-40",
+                      "h-8 rounded-full px-3 text-[13px] transition-colors disabled:pointer-events-none disabled:opacity-40",
                       shownTab === k ? "bg-accent font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
                     )}
                   >
@@ -848,7 +851,7 @@ function EditorInner({ workflow, context, canEdit, start: opened = null }: { wor
               </Button>
             </div>
             <div className="relative min-h-0 flex-1">
-              <div role="tabpanel" id="wf-tabpanel-settings" aria-labelledby="wf-tab-settings" hidden={shownTab !== "settings"} className="h-full overflow-y-auto overscroll-contain px-4 py-4 animate-in fade-in-0 duration-150 motion-reduce:animate-none">
+              <div role="tabpanel" id="wf-tabpanel-settings" aria-labelledby="wf-tab-settings" hidden={shownTab !== "settings"} className="h-full overflow-y-auto overscroll-contain px-4 py-4">
                 {primary ? (
                   <SettingsPanel
                     key={primary.id}

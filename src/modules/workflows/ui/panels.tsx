@@ -76,7 +76,7 @@ export function Library({ context, after, hasTrigger, onAdd, onClose }: { contex
                     }}
                     onClick={() => onAdd(n.type)}
                     title={missingApp ? t("needsApp") : undefined}
-                    className="flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left transition-colors duration-150 hover:bg-accent focus-visible:bg-accent focus-visible:outline-none disabled:pointer-events-none disabled:opacity-55"
+                    className="flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-accent focus-visible:bg-accent focus-visible:outline-none disabled:pointer-events-none disabled:opacity-55"
                   >
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[13px]">{name(n.type)}</span>
@@ -229,7 +229,7 @@ export function CopilotPanel({
             ) : null}
             <div className="space-y-1.5">
               {examples.map((e) => (
-                <button key={e} type="button" disabled={readOnly} onClick={() => void send(e)} className="block w-full rounded-xl border px-3 py-2 text-left text-[13px] text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground disabled:opacity-50">
+                <button key={e} type="button" disabled={readOnly} onClick={() => void send(e)} className="block w-full rounded-xl border px-3 py-2 text-left text-[13px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50">
                   {e}
                 </button>
               ))}
@@ -238,11 +238,11 @@ export function CopilotPanel({
         ) : null}
         {messages.map((m, i) =>
           m.role === "user" ? (
-            <div key={i} className="flex justify-end pl-8 animate-in fade-in-0 duration-150 motion-reduce:animate-none">
+            <div key={i} className="flex justify-end pl-8 animate-message-in">
               <p className="max-w-full whitespace-pre-wrap break-words rounded-2xl bg-muted px-3.5 py-2 text-[13px] leading-5">{m.text}</p>
             </div>
           ) : (
-            <div key={i} className="space-y-2 text-[13px] leading-5 animate-in fade-in-0 duration-200 motion-reduce:animate-none">
+            <div key={i} className="space-y-2 text-[13px] leading-5 animate-message-in">
               <p>
                 {m.text}
                 {m.note ? <span className="text-muted-foreground"> {m.note}</span> : null}
@@ -299,7 +299,7 @@ export function CopilotPanel({
           void send(draft);
         }}
       >
-        <div className="flex items-end gap-2 rounded-[22px] border bg-card px-3 py-1.5 transition-colors duration-150 focus-within:border-ring">
+        <div className="flex items-end gap-2 rounded-[22px] border bg-card px-3 py-1.5 transition-colors focus-within:border-ring">
           <textarea
             ref={box}
             value={draft}
@@ -383,7 +383,7 @@ export function RunsPanel({
           onChange={(e) => onInput(e.target.value)}
           rows={4}
           disabled={readOnly}
-          className="w-full resize-y rounded-xl border bg-transparent px-3 py-2 text-[13px] outline-none transition-colors duration-150 focus-visible:border-ring"
+          className="w-full resize-y rounded-xl border bg-transparent px-3 py-2 text-[13px] outline-none transition-colors focus-visible:border-ring"
         />
         <p className="text-[11.5px] leading-4 text-muted-foreground">{t("testHint")}</p>
         <Estimate estimate={estimate} className="rounded-lg bg-muted/60 px-3 py-2 text-xs" />
@@ -426,7 +426,7 @@ export function RunsPanel({
           <ol className="divide-y rounded-xl border">
             {run.steps.map((s) => (
               <li key={`${s.nodeId}-${s.iteration}`}>
-                <button type="button" onClick={() => onFocusStep(stepNodeId(s.nodeId))} className="w-full space-y-1 px-3 py-2 text-left text-xs transition-colors duration-150 hover:bg-accent/60">
+                <button type="button" onClick={() => onFocusStep(stepNodeId(s.nodeId))} className="w-full space-y-1 px-3 py-2 text-left text-xs transition-colors hover:bg-accent/60">
                   <span className="flex items-center gap-2">
                     <StepIcon status={s.errorCode?.startsWith("approval_") ? "refused" : s.status} />
                     <span className="min-w-0 flex-1 truncate font-medium">
@@ -459,7 +459,7 @@ export function RunsPanel({
           <ul className="divide-y rounded-xl border text-xs" data-testid="run-history">
             {runs.map((r) => (
               <li key={r.id}>
-                <button type="button" onClick={() => onOpenRun(r.id)} className={cn("flex w-full items-center gap-2 px-3 py-2 text-left transition-colors duration-150 hover:bg-accent/60", run?.id === r.id && "bg-accent/50")}>
+                <button type="button" onClick={() => onOpenRun(r.id)} className={cn("flex w-full items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-accent/60", run?.id === r.id && "bg-accent/50")}>
                   <StepIcon status={r.status} />
                   <span className="min-w-0 flex-1 truncate">
                     {runLabel(r.mode)} · {format.relativeTime(new Date(Math.min(Date.parse(r.createdAt), now.getTime())), now)}

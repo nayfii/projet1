@@ -151,6 +151,10 @@ function Chip({ active, onClick, children, testId }: { active: boolean; onClick:
   );
 }
 
+/**
+ * A chip's panel: its frame comes in once, when it opens; what it loads then fades in inside the same frame (the
+ * loading line and the loaded content share one frame, so the panel never enters twice).
+ */
 const panel = "rounded-xl border bg-card/60 px-3.5 py-3 text-[13px] animate-message-in";
 
 function UsedPanel({ messageId }: { messageId: string }) {
@@ -163,57 +167,65 @@ function UsedPanel({ messageId }: { messageId: string }) {
       alive = false;
     };
   }, [messageId]);
-  if (data === undefined) return <p className={cn(panel, "text-muted-foreground")}>{t("loading")}</p>;
+  if (data === undefined) {
+    return (
+      <div className={panel}>
+        <p className="text-muted-foreground">{t("loading")}</p>
+      </div>
+    );
+  }
   if (!data) return null;
   const groups: { reason: UsedMemory["reason"]; items: UsedMemory[] }[] = [
     { reason: "brief", items: data.items.filter((i) => i.reason === "brief") },
     { reason: "search", items: data.items.filter((i) => i.reason === "search") },
   ];
   return (
-    <div className={cn(panel, "space-y-3")} data-testid="memory-used-panel">
-      <p className="text-muted-foreground">{t("whyIntro")}</p>
-      {groups.map((g) =>
-        g.items.length ? (
-          <div key={g.reason} className="space-y-1.5">
-            <p className="text-xs font-medium text-muted-foreground">{t(`reason.${g.reason}`)}</p>
-            <ul className="space-y-1.5">
-              {g.items.map((i) => (
-                <li key={i.id}>
-                  <Link href={i.href} className="group block rounded-lg px-2 py-1.5 transition-colors hover:bg-muted">
-                    <span className="flex items-baseline justify-between gap-3">
-                      <span className="font-medium">{i.title}</span>
-                      <span className="shrink-0 text-[11px] text-muted-foreground">
-                        {memoryLabel(i.where.kind, i.where.clientName, t)}
-                        {i.date ? ` · ${new Date(i.date).toLocaleDateString()}` : ""}
+    <div className={panel}>
+      <div className="motion-fade space-y-3" data-testid="memory-used-panel">
+        <p className="text-muted-foreground">{t("whyIntro")}</p>
+        {groups.map((g) =>
+          g.items.length ? (
+            <div key={g.reason} className="space-y-1.5">
+              <p className="text-xs font-medium text-muted-foreground">{t(`reason.${g.reason}`)}</p>
+              <ul className="space-y-1.5">
+                {g.items.map((i) => (
+                  <li key={i.id}>
+                    <Link href={i.href} className="group block rounded-lg px-2 py-1.5 transition-colors hover:bg-muted">
+                      <span className="flex items-baseline justify-between gap-3">
+                        <span className="font-medium">{i.title}</span>
+                        <span className="shrink-0 text-[11px] text-muted-foreground">
+                          {memoryLabel(i.where.kind, i.where.clientName, t)}
+                          {i.date ? ` · ${new Date(i.date).toLocaleDateString()}` : ""}
+                        </span>
                       </span>
-                    </span>
-                    <span className="line-clamp-2 text-muted-foreground">{i.excerpt}</span>
-                    {i.via || i.stale || (i.confidence !== null && i.confidence !== undefined) ? (
-                      <span className="mt-0.5 block text-[11px] text-muted-foreground/80" data-testid="memory-used-why">
-                        {[
-                          i.via ? t(`via.${i.via}`) : null,
-                          i.confidence !== null && i.confidence !== undefined ? t("learnedConfidence", { confidence: Math.round(i.confidence * 100) }) : null,
-                          i.stale ? t("staleShort") : null,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </span>
-                    ) : null}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null,
-      )}
-      {data.recent > 0 ? <p className="text-muted-foreground">{t("recentUsed", { count: data.recent })}</p> : null}
-      {data.pending > 0 ? <p className="text-muted-foreground">{t("pendingNotice")}</p> : null}
-      {data.blocked.map((b, i) => (
-        <p key={i} className="flex items-start gap-1.5 text-muted-foreground">
-          <ShieldOffIcon className="mt-0.5 size-3.5 shrink-0" />
-          {t("blocked", { memory: memoryLabel(b.kind as MemoryKind, b.clientName, t) })}
-        </p>
-      ))}
+                      <span className="line-clamp-2 text-muted-foreground">{i.excerpt}</span>
+                      {i.via || i.stale || (i.confidence !== null && i.confidence !== undefined) ? (
+                        <span className="mt-0.5 block text-[11px] text-muted-foreground/80" data-testid="memory-used-why">
+                          {[
+                            i.via ? t(`via.${i.via}`) : null,
+                            i.confidence !== null && i.confidence !== undefined ? t("learnedConfidence", { confidence: Math.round(i.confidence * 100) }) : null,
+                            i.stale ? t("staleShort") : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </span>
+                      ) : null}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null,
+        )}
+        {data.recent > 0 ? <p className="text-muted-foreground">{t("recentUsed", { count: data.recent })}</p> : null}
+        {data.pending > 0 ? <p className="text-muted-foreground">{t("pendingNotice")}</p> : null}
+        {data.blocked.map((b, i) => (
+          <p key={i} className="flex items-start gap-1.5 text-muted-foreground">
+            <ShieldOffIcon className="mt-0.5 size-3.5 shrink-0" />
+            {t("blocked", { memory: memoryLabel(b.kind as MemoryKind, b.clientName, t) })}
+          </p>
+        ))}
+      </div>
     </div>
   );
 }
@@ -226,50 +238,58 @@ function LearnedPanel({ learning, onLearning, onClose }: { learning: LearningSta
   React.useEffect(() => {
     void load();
   }, [load]);
-  if (data === undefined) return <p className={cn(panel, "text-muted-foreground")}>{t("loading")}</p>;
+  if (data === undefined) {
+    return (
+      <div className={panel}>
+        <p className="text-muted-foreground">{t("loading")}</p>
+      </div>
+    );
+  }
   if (!data) return null;
   const facts = data.facts.filter((f) => f.status === "active");
   return (
-    <div className={cn(panel, "space-y-3")} data-testid="memory-learned-panel">
-      {facts.length > 0 ? (
-        <div className="space-y-1.5">
-          <p className="text-xs font-medium text-muted-foreground">{t("learnedFor", { client: data.clientName ?? "" })}</p>
-          <ul className="space-y-1">
-            {facts.map((f) => (
-              <FactRow key={f.id} fact={f} onChanged={load} />
-            ))}
-          </ul>
-        </div>
-      ) : null}
-      {data.proposed.length > 0 ? (
-        <div className="space-y-1.5">
-          <p className="text-xs font-medium text-muted-foreground">{t("confirmIntro")}</p>
-          <ul className="space-y-1">
-            {data.proposed.map((p) => (
-              <ProposalRow key={p.id} proposal={p} onDecided={load} />
-            ))}
-          </ul>
-        </div>
-      ) : null}
-      {learning.keptPrivate > 0 ? <p className="text-xs text-muted-foreground">{t("keptPrivate", { count: learning.keptPrivate })}</p> : null}
-      {facts.length > 0 && facts.some((f) => f.canWrite) ? (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 gap-1.5 px-2 text-xs text-muted-foreground"
-          onClick={async () => {
-            const result = await runAction(() => forgetLearningAction({ jobId: learning.jobId }));
-            if (!result) return;
-            if (!result.ok) return void toast.error(tErrors(result.error));
-            toast.success(t("forgotten"));
-            onLearning({ ...learning, forgotten: true });
-            onClose();
-          }}
-        >
-          <XIcon className="size-3.5" />
-          {t("forget")}
-        </Button>
-      ) : null}
+    <div className={panel}>
+      <div className="motion-fade space-y-3" data-testid="memory-learned-panel">
+        {facts.length > 0 ? (
+          <div className="space-y-1.5">
+            <p className="text-xs font-medium text-muted-foreground">{t("learnedFor", { client: data.clientName ?? "" })}</p>
+            <ul className="space-y-1">
+              {facts.map((f) => (
+                <FactRow key={f.id} fact={f} onChanged={load} />
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {data.proposed.length > 0 ? (
+          <div className="space-y-1.5">
+            <p className="text-xs font-medium text-muted-foreground">{t("confirmIntro")}</p>
+            <ul className="space-y-1">
+              {data.proposed.map((p) => (
+                <ProposalRow key={p.id} proposal={p} onDecided={load} />
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {learning.keptPrivate > 0 ? <p className="text-xs text-muted-foreground">{t("keptPrivate", { count: learning.keptPrivate })}</p> : null}
+        {facts.length > 0 && facts.some((f) => f.canWrite) ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 gap-1.5 px-2 text-xs text-muted-foreground"
+            onClick={async () => {
+              const result = await runAction(() => forgetLearningAction({ jobId: learning.jobId }));
+              if (!result) return;
+              if (!result.ok) return void toast.error(tErrors(result.error));
+              toast.success(t("forgotten"));
+              onLearning({ ...learning, forgotten: true });
+              onClose();
+            }}
+          >
+            <XIcon className="size-3.5" />
+            {t("forget")}
+          </Button>
+        ) : null}
+      </div>
     </div>
   );
 }

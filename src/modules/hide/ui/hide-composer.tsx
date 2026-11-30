@@ -297,7 +297,7 @@ export function AutoSwitch({ state, disabled }: { state: HideComposerState; disa
           disabled={disabled}
           onClick={() => state.setOn(!state.on)}
           className={cn(
-            "flex size-9 items-center justify-center rounded-full transition-colors duration-150 hover:bg-accent disabled:opacity-50",
+            "flex size-9 items-center justify-center rounded-full transition-colors hover:bg-accent disabled:opacity-50",
             state.on ? "text-success" : "text-foreground/80",
           )}
         >

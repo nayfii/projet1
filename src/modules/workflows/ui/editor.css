@@ -6,7 +6,7 @@
   height: 10px;
   border: 2px solid var(--card);
   background: color-mix(in oklab, var(--muted-foreground) 80%, transparent);
-  transition: background-color 150ms ease-out;
+  transition: background-color var(--dur-micro) var(--ease-out);
 }
 .wf-canvas .react-flow__handle.wf-handle:hover,
 .wf-canvas .react-flow__handle.wf-handle.connectingto,

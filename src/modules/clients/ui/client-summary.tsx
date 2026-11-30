@@ -9,6 +9,7 @@ import { clientSummaryAction } from "../server/actions";
 import type { ClientSummary } from "../server/summary";
 import { Skeleton } from "@/components/ui/skeleton";
 import { runAction } from "@/lib/action-client";
+import { cn } from "@/lib/utils";
 
 /** "En bref": the client in a few lines, made by the AI from what this person may open. */
 export function ClientSummaryCard({ clientId }: { clientId: string }) {
@@ -69,7 +70,8 @@ export function ClientSummaryCard({ clientId }: { clientId: string }) {
           <Skeleton className="h-3 w-3/4 rounded-full" />
         </div>
       ) : state && "text" in state ? (
-        <div className={loading ? "opacity-60 transition-opacity" : "animate-message-in"}>
+        // Fades in once when it first arrives; a refresh dims it and brings it back, without coming in again.
+        <div className={cn("motion-fade transition-opacity", loading && "opacity-60")}>
           <div className="text-[15px] leading-relaxed">
             <Markdown>{state.text}</Markdown>
           </div>

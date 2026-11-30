@@ -167,7 +167,7 @@ export function AppShell(props: ShellProps) {
               onClick={toggle}
               aria-label={collapsed ? props.labels.expandSidebar : props.labels.collapseSidebar}
               aria-expanded={!collapsed}
-              className="absolute -right-3 top-[34px] z-10 flex size-6 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-[0_4px_14px_-4px_var(--glass-shadow-color)] transition-transform duration-[var(--dur-micro)] hover:scale-110 active:scale-95"
+              className="absolute -right-3 top-[34px] z-10 flex size-6 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-[0_4px_14px_-4px_var(--glass-shadow-color)] transition-transform duration-[var(--dur-micro)] active:scale-[var(--press-scale)] active:duration-[var(--dur-instant)]"
             >
               <ChevronLeftIcon className={cn("size-3.5 transition-transform duration-[var(--dur-layout)]", collapsed && "rotate-180")} />
             </button>
