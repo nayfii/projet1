@@ -31,7 +31,7 @@ Do not reread the whole repository: docs/ARCHITECTURE.md maps it.
 
 ## Current state (2026-11-30, early morning)
 - Done and pushed on `preview/audit-securite-perf-visuel`:
-  - Missions 01–05, 06, 07 (both parts: export and deletion of an account and a company), 08, 09, 10, 11–13 (Consciousness 2.0), 14, 15, 16 (chat parity: blocks, typed parts, page split, diagrams, formulas, quizzes, forms, calculators, timelines, comparisons, live apps, artifact editing, versions, PowerPoint; 17.1 read aloud with device voices, 17.4 deep research with a budget per research set in our console), 18 and 20 (plugins), 21, 24–25 steps A and B (Cendr Meeting), 26 (the home page as a daily view), 27 (light mode), 28 pass 1 + follow-ups.
+  - Missions 01–05, 06, 07 (both parts: export and deletion of an account and a company), 08, 09, 10, 11–13 (Consciousness 2.0), 14, 15, 16 (chat parity: blocks, typed parts, page split, diagrams, formulas, quizzes, forms, calculators, timelines, comparisons, live apps, artifact editing, versions, PowerPoint; 17.1 read aloud with device voices, 17.2 scheduled tasks from the chat, 17.3 a workflow from the conversation, 17.4 deep research with a budget per research set in our console), 18 and 20, 22 (workflow guided mode, cost per run) (plugins), 21, 24–25 steps A and B (Cendr Meeting), 26 (the home page as a daily view), 27 (light mode), 28 pass 1 + follow-ups.
 - Tests on d842c2f (merge of 26 and 15.3): unit 1,031; integration 533 passed / 6 skipped; typecheck, lint, build clean; e2e home, interactive-blocks, chat, chat-ux, answer-blocks, study-blocks, csp, data-rights, artifact-edit: 71/71.
 - Decisions taken at the merges (technical, documented):
   - The home's first paint is 34–46 % slower than the old greeting-and-tiles page (about 20 reads instead of 8); every absolute budget holds. Accepted as new content, not a slower existing feature; fewer round trips planned in Mission 28 pass 2 (PERFORMANCE_BASELINE §7.13).
@@ -44,9 +44,7 @@ Do not reread the whole repository: docs/ARCHITECTURE.md maps it.
 
 ## Next exact action
 1. Merge each agent branch when it reports. Run typecheck, lint, unit, integration, build and full e2e. Push, then watch CI.
-2. In progress (agents, in worktrees):
-   - 17.2 scheduled tasks from the chat, 17.3 a workflow from the conversation, and Mission 22 (guided mode, cost per run) (port 3800).
-   17.5 (code execution) waits for the founder's choice.
+2. No agent running. 17.5 (code execution) waits for the founder's choice.
 3. Remaining, in plan order:
    - 19 is blocked by the OAuth apps;
    - 23;
