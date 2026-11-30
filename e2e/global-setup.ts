@@ -1,6 +1,7 @@
 import { execSync } from "node:child_process";
 import { rmSync } from "node:fs";
 import pg from "pg";
+import { TWO_STEP_SECRETS } from "./two-step-secrets";
 
 /**
  * The specs sign up owners who create their own company: sign-up is opened in the local database
@@ -10,7 +11,7 @@ export default async function setup() {
   // E2E_KEEP_TEAM_FACTOR=1: keep our team account's two-step factor and its stored secret, so a run
   // started beside another one (another port, the same local database) does not break that run's sign-ins.
   const keepTeamFactor = process.env.E2E_KEEP_TEAM_FACTOR === "1";
-  if (!keepTeamFactor) rmSync("test-results/.two-step-secrets.json", { force: true });
+  if (!keepTeamFactor) rmSync(TWO_STEP_SECRETS, { force: true });
   const status = JSON.parse(execSync("supabase status -o json", { stdio: ["ignore", "pipe", "ignore"] }).toString()) as { DB_URL: string };
   const db = new pg.Client({ connectionString: status.DB_URL });
   await db.connect();

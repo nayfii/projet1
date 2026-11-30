@@ -1,9 +1,11 @@
 import { execSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import pg from "pg";
 import { expect, type BrowserContext, type Page } from "@playwright/test";
 import { latestLinkFor } from "./mail";
 import { totpCode } from "../tests/helpers/totp";
+import { TWO_STEP_SECRETS as SECRETS } from "./two-step-secrets";
 
 const shots = process.env.E2E_SCREENSHOTS;
 
@@ -69,7 +71,7 @@ export async function passTwoStep(page: Page, email: string) {
   if (await page.getByTestId("two-step-qr").or(page.getByRole("heading", { name: "Protégez votre accès" })).first().isVisible()) {
     const secret = (await page.getByTestId("two-step-secret").textContent())!.trim();
     secrets[email] = secret;
-    mkdirSync("test-results", { recursive: true });
+    mkdirSync(dirname(SECRETS), { recursive: true });
     writeFileSync(SECRETS, JSON.stringify(secrets));
     await page.getByLabel("Code à 6 chiffres").fill(totpCode(secret));
     await page.getByRole("button", { name: "Activer la double authentification" }).click();
@@ -80,7 +82,6 @@ export async function passTwoStep(page: Page, email: string) {
   await page.waitForURL((url) => !url.pathname.startsWith("/auth/two-step"));
 }
 
-const SECRETS = "test-results/.two-step-secrets.json";
 function readSecrets(): Record<string, string> {
   return existsSync(SECRETS) ? (JSON.parse(readFileSync(SECRETS, "utf8")) as Record<string, string>) : {};
 }
@@ -141,7 +142,7 @@ export async function signInHere(page: Page, email: string, landing: string, opt
       "insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, created_at, updated_at, secret) select gen_random_uuid(), id, 'e2e', 'totp', 'verified', now(), now(), $2 from auth.users where email = $1",
       [email, secret],
     );
-    mkdirSync("test-results", { recursive: true });
+    mkdirSync(dirname(SECRETS), { recursive: true });
     writeFileSync(SECRETS, JSON.stringify({ ...readSecrets(), [email]: secret }));
     await page.goto("/auth/two-step");
     await passTwoStep(page, email);
