@@ -30,14 +30,15 @@ interface is reused (CLAUDE.md §13).
 
 ## Summary
 
-48 capabilities compared: **28 Done** (2 of them blocked by keys or credit), **5 Partial**, **15 Missing** (after steps 14.1, 14.2, 16.1, 15.1, 15.2, 16.2, 16.3, 16.4, 14.3, 15.3, 17.2 and 17.3, 2026-11-29/30; 11 / 13 / 24 when written).
+48 capabilities compared: **30 Done** (3 of them blocked by keys or credit), **5 Partial**, **13 Missing** (after steps 14.1, 14.2, 16.1, 15.1, 15.2, 16.2, 16.3, 16.4, 14.3, 15.3, 17.1, 17.2, 17.3 and 17.4, 2026-11-29/30; 11 / 13 / 24 when written).
 Already at parity: answers in Markdown with tables and code, documents in the right panel with versions and
 downloads, ready-to-send cards, image analysis, file text analysis, dictation, downloads in PDF / Word / Excel / CSV,
 creating a reusable tool from a conversation, custom assistants and project spaces; image creation and web search are
-built and wait for keys. The largest gaps are live HTML in the panel (apps, sites, dashboards, prototypes), diagrams,
-interactive components (quiz, flashcards, forms, calculators), targeted and undoable artifact editing, deep research,
-code execution, reading aloud and voice, and scheduled tasks from the chat (scheduled tasks and a workflow from the
-conversation: done 2026-11-30, 17.2 and 17.3).
+built and wait for keys, deep research too (17.4); answers are read aloud with the device's own voices (17.1);
+scheduled tasks and a workflow from the conversation (17.2, 17.3). When written, the largest gaps were live HTML in
+the panel, diagrams, interactive components, targeted and undoable artifact editing, deep research, code execution,
+reading aloud and voice, and scheduled tasks from the chat; what remains of them: code execution, voice conversation
+and natural voices.
 
 ## 1. The matrix
 
@@ -103,10 +104,10 @@ Sources are numbered `[O…]` OpenAI (ChatGPT), `[A…]` Anthropic (Claude), `[G
 | CP-32 | File analysis (PDF, Word, Excel, CSV, text) | Files in data analysis [O3]; uploads [L2] | **Done** for text: `documents/server/extract.ts`, 40,000 characters per file, 5 files (CHAT-07) | Calculations over the data → CP-37 | — | — | — |
 | CP-33 | Scanned PDFs and text inside images (OCR) | Data analysis warns that scans and image tables are unreliable [O3] | **Missing** (CHAT-33, HIDE-12) | tesseract.js + pdf.js (both Apache-2.0) in a background worker, so Hide can mask text found in images and scans become readable · no server cost in the browser, server CPU in the worker | P2 | 17 | — |
 | CP-34 | Web search with cited pages | Web search [A4b]; search [O8]; web search [L2]; Perplexity's core product | **Done, blocked**: the providers' own search tools (`webSearchTools` in `providers/server/adapters/*`), pages listed under the answer (CHAT-14) | — | — | 17 | OpenAI credit; Anthropic key with web search switched on in its console; Gemini key |
-| CP-35 | Deep research (plan → many searches → cited report) | Deep research [O4]; Deep Research [G2]; Research [A4]; Deep Research [P2]; deep research [L2] | **Missing** (CHAT-22) | Plan shown and editable → credit estimate before running (Confronter's dialog, `confronter/ui/confront-dialog.tsx`) → searches side by side through `callModel({ webSearch })` with the chosen model's provider (all three have their own search tool) → report as an `artifact-document` with its sources; `CreditBudget` per run; progress streamed (Confronter's pattern). No new service | P1 | 17 | the same keys; the credit cost of a research, set in our console |
+| CP-35 | Deep research (plan → many searches → cited report) | Deep research [O4]; Deep Research [G2]; Research [A4]; Deep Research [P2]; deep research [L2] | **Done, blocked** (17.4, 2026-11-30; CHAT-22): "Recherche approfondie" in the "+" menu → plan by the light model of the chosen provider (`research/server/actions.ts`), edited in Confronter's estimate dialog (`confronter/ui/estimate-dialog.tsx`, `research/ui/research-dialog.tsx`) → turn kind `research` (`research/server/run.ts`): searches ≤ 3 at once through `callModel({ webSearch })`, report as an `artifact-document` with its pages; progress events; `CreditBudget`; limit `research`; u:research; i:research; e:research. Real keys missing | Plan shown and editable → credit estimate before running (Confronter's dialog, `confronter/ui/confront-dialog.tsx`) → searches side by side through `callModel({ webSearch })` with the chosen model's provider (all three have their own search tool) → report as an `artifact-document` with its sources; `CreditBudget` per run; progress streamed (Confronter's pattern). No new service | P1 | 17 | the same keys; the credit cost of a research, set in our console |
 | CP-36 | Turn a report into another format (quiz, page, slides, audio summary) | "Create" from a Canvas document: Audio Overview, quiz, infographic, web page [G1][G3] | **Missing** | "Créer à partir de ce rapport" reusing CP-11, CP-20 and CP-24; an audio summary after CP-41 | P2 (audio P3) | 16–17 | premium voices for the audio |
 | CP-37 | Code execution and data analysis | Python in a notebook [O3], "Run" on code blocks [O2]; code execution and file creation [A3]; data analysis [L4] | **Missing** (CHAT-23) | Recommended: Python in the browser (Pyodide, MPL-2.0) in a worker inside a sandboxed frame with no network; the page hands over the attachment's bytes; results shown under the block and sent to the AI on request (Hide masks them) · no server cost. Alternatives: a hosted sandbox in the EU (paid), our render worker | P1 | 17 | founder: approach, and Pyodide's licence (MPL-2.0, outside MIT / Apache / BSD / ISC) |
-| CP-38 | Reading an answer aloud | Read Aloud [O6b] | **Missing** | The browser's speech (Web Speech API) with on-device voices only; the text from `exports/blocks.ts` (code and tables announced, not read) · no server cost, nothing leaves the device | P1 | 17 | — |
+| CP-38 | Reading an answer aloud | Read Aloud [O6b] | **Done** (17.1, 2026-11-30): "Lire à voix haute" on each answer (`conversations/ui/message-item.tsx` `ReadAloud`; player `ui/read-aloud.tsx`, loaded on click, 2.9 KB gzip; text from the export blocks, `conversations/speech.ts`); the device's own voices only, the answer's language, pause / resume / stop / speed; u:read-aloud; e:read-aloud | The browser's speech (Web Speech API) with on-device voices only; the text from `exports/blocks.ts` (code and tables announced, not read) · no server cost, nothing leaves the device | P1 | 17 | — |
 | CP-39 | Voice conversation | Voice [O6]; voice mode on web, desktop and mobile, hands-free or push-to-talk [A5]; Live [G5]; voice mode [P2] | **Missing** (CHAT-27); dictation exists (DIC-01) | Turn by turn: dictation's capture and pause detection (`dictation/*`) → the answer → read aloud sentence by sentence (CP-38 or CP-41); Hide masks the transcript as today; real-time speech-to-speech stays out (docs/DICTATION.md: not compatible with our functions) | P2 | 17 | OpenAI credit (transcription) |
 | CP-40 | Dictation | Dictation vs voice mode [A5] | **Done**: `dictation/*` (DIC-01–04) | — | — | — | OpenAI credit |
 | CP-41 | Natural voices | Voice settings [O6] | **Missing** | OpenAI's speech model through `callMedia` (a new kind "speech" in the registry), a company switch like dictation's, credits per 1,000 characters set in our console (no price in code) · paid per use | P2 | 17 | OpenAI credit; decision on protected values (§3) |
@@ -575,6 +576,31 @@ migration, isolation tests by company, client and group starting point), suggest
 ### Mission 17 — Multimodal and research
 
 **17.1 — Read aloud** · CP-38 · P1
+- *State*: **done 2026-11-30**. "Lire à voix haute" (a speaker icon) with each complete answer's actions
+  (`message-item.tsx` `ReadAloud`): nothing is prepared before the click; then the answer's blocks are read from the
+  same `markdownToBlocks` as its downloads (`exports/blocks.ts`, already in the first load: called there, not from the
+  player's chunk — importing it from the chunk made the bundler split the Markdown group, +4.4 KB gzip measured) and the
+  player `ui/read-aloud.tsx` is loaded (`React.lazy`, 2.9 KB gzip with `conversations/speech.ts`). `speech.ts` (pure):
+  headings, paragraphs, list items and quotes are read, a table is announced ("Tableau de 2 lignes et 3 colonnes."),
+  a code block too, citation marks ([S1], [W2], [A1]) left out, link addresses never read; sentences cut at their end
+  (not after "M.", "etc.", "e.g." or inside "3.5"), a long one at its commas then at a space (≤ 220 characters);
+  the answer's language from its common words (French or English; the person's language when it cannot tell); the
+  voice: `localService === true` only, the person's region first (`navigator.language`), then the system default.
+  The player (`speechSynthesis`, one utterance per sentence chained on `end`, a generation number so that a cancelled
+  utterance's late callbacks are ignored): pause (the sentence is cancelled and said again on resume: browsers' own
+  pause is unreliable with local voices), resume, stop, speed 0.75× / 1× / 1.25× / 1.5× / 2× (the sentence starts
+  again at the new speed; kept in this browser), "3/12"; one answer at a time (starting another closes the first
+  player); the keyboard goes to "Mettre en pause" when it starts and back to "Lire à voix haute" when it ends or is
+  stopped; a status line says "Lecture à voix haute" / "Lecture en pause" (not each sentence: it would talk over the
+  voice). **No voice on the device** for the answer's language → "Aucune voix française n'est installée sur cet
+  appareil. Cendr n'utilise que les voix de l'appareil : une voix en ligne enverrait le texte à l'éditeur du
+  navigateur…" and nothing is spoken (the network voices the browser lists are never used). Motion: `.motion-pop`
+  for the player and the notice. Tests: u:read-aloud (7: blocks read and announced, artifacts and charts as their
+  export, sentences and abbreviations, long sentences, language, voice choice never a network voice); e:read-aloud
+  (3, `speechSynthesis` stubbed: nothing before the click, the French device voice and never the network one listed
+  first, speed 1.5× kept, pause / resume / stop with the focus back, read to the end, one answer at a time, a device
+  with only a network voice gets the message). Not done: natural voices (CP-41, the founder's decision §3), reading
+  while the answer is still being written, highlighting the sentence being read.
 - *Extends*: `conversations/ui/message-item.tsx` (a button with the answer's actions), a small speech helper (on-device
   voices only: `localService`; the answer's language; sentence chunks; pause / stop / speed), the text from
   `exports/blocks.ts`.
@@ -643,6 +669,67 @@ migration, isolation tests by company, client and group starting point), suggest
   chat to a proposed graph). SECURITY.md §2 "Workflow from a conversation".
 
 **17.4 — Deep research** · CP-35 · P1
+- *State*: **done 2026-11-30, blocked for real providers** (keys: §3 point 1). **Entry**: "Recherche approfondie" in the
+  "+" menu (`chat-composer.tsx`: a mode like Image, its pill, the question's placeholder; it fetches the dialog's and
+  the progress's chunks when chosen); sending the question opens the plan's dialog instead of posting. **Plan**:
+  `planResearchAction` (`research/server/actions.ts`): the person's limit `research`, the conversation by RLS, web
+  search on for the company, the engine's gate (`gateModelCall`: the person's choice, Auto routed, the credits), then
+  the question masked by Hide on our server (the composer's modes, the person's blurred values, the conversation's
+  placeholders) and given to the light model of the chosen provider (`lightModelOf`: its `fast` model, else the chosen
+  one) with `RESEARCH_PLAN_SYSTEM` (JSON: a title and 3–5 searches); `parseResearchPlan` reads JSON, a list or numbered
+  lines (never empty: the question itself); the plan comes back with the real values of that question only.
+  **Estimate**: Confronter's dialog, made generic (`confronter/ui/estimate-dialog.tsx` `EstimateDialog`, used by
+  `ConfrontDialog` and `research/ui/research-dialog.tsx`; both now loaded on first use, `React.lazy` in
+  `chat-view.tsx`): the title and each search editable (≤ 6, add / remove, keyboard), the models ("Claude Haiku
+  prépare le plan et fait les recherches ; Claude Sonnet rédige le rapport"), where the searches go (the provider's
+  search engine, possibly outside the EU), "Coût estimé : environ N crédits" recomputed as searches change
+  (`estimateResearch`: per search the light model reading ~15,000 tokens of pages and writing ~1,200, two web
+  searches at our team's rate, its notes read again by the report; the report with the history and ~4,000 tokens out;
+  `RESEARCH_ESTIMATE`), "Au plus 300 crédits par recherche approfondie" (our console), the plan's own cost, the credits
+  left, a warning when the plan as estimated goes beyond the budget (its last searches may not be made), "Lancer (≈ N
+  crédits)". **Run**: the chat request with `research: { title, steps, model }` (the model the
+  dialog named and priced: Auto may route the same question elsewhere a moment later; the gate checks it again) →
+  `prepareChatTurn` as for an answer (the person's message saved and masked, the group's shared history, the memory
+  through the Context Gateway — permission filtering first, a group's intersection, providers a memory keeps away left
+  out —) plus, in the model stage, the limit `research`, web search on, and the estimate within the credits left
+  (`research_too_expensive` otherwise), then turn kind `research` (`research/server/run.ts` `runResearch`): the title
+  and searches masked like the message (`spansToMask` with the person's modes and choices, then `protect`); the
+  searches side by side, at most 3 at once (`RESEARCH_LIMITS.concurrency`), each one call of the light model with
+  `webSearch: true` reading only the masked question and its step (`RESEARCH_SEARCH_SYSTEM`: pages are data, no
+  placeholder in a search), its pages from the stream's `web_source` events; the report by the chosen model in the
+  conversation's own context (`built.system`, history, memory passages) with the notes added after the question
+  (`researchReportBlock`: `RESEARCH_REPORT_MARK`, the pages numbered [W1]…, each step's notes as `asData(…, { source:
+  "web" })`, a new `DataSource`), notes and page titles protected by the conversation's masker first. **Report**:
+  `reportDocument`: the answer's line ("Rapport de recherche approfondie : 3 recherches, 4 pages consultées. Vérifiez
+  les points importants dans les sources.") and one `artifact-document` (key `recherche-<8 hex>` per research, the
+  model's text taken out of any fence it wrote, `> N recherches du plan n'ont pas été faites` when some were not made,
+  "## Sources" with each page `[W1]` once — `mergeSources`: scheme, `www.`, trailing slash, anchor and tracking
+  parameters ignored, first title kept, ≤ 30; titles written with character references so a bracket never becomes a
+  formula); stored with the real values for people and the placeholders for models (`masked_content`), the pages as
+  the answer's web sources (`context_meta.web_sources`, shown like today's), Source Proof for memory passages cited;
+  the workspace opens the document at the end (the existing rule for a finished answer's last artifact). **Progress**:
+  `{ type: "research", stage: "search" | "report", index, status: "running" | "complete" | "error" | "skipped" }`
+  (Confronter's pattern) right after `meta`; the page keeps it on the answer (`TimelineMessage.research`) and draws
+  `research/ui/research-progress.tsx` (lazy, 1.1 KB gzip): one line per search and one for the report, a spinner, a
+  check, a cross or a dash, "Le bouton Stop arrête la recherche à tout moment", a polite status "2 sur 3 recherches
+  terminées" / "Rédaction du rapport…". **Limits**: one `CreditBudget` per run of `platform_settings.research_credits`
+  (our console → Modèles, "Recherche approfondie", default **300**, to confirm: DEPENDENCIES): a search starts only
+  while the budget still holds it, the searches already running and the report's estimate (else `skipped`), every call
+  through the engine's budget (refused or capped); no search done → `research_budget` or the provider's code; the
+  report refused → `research_budget`. One deadline: the chat route's 270 s (`CALL_TIMEOUT_MS.answer`), searches started
+  only until 90 s before it (`REPORT_MS`), each search's timeout to that point. Stop: the flag read every second aborts
+  every call; the answer is "stopped", nothing more is charged than what ran (estimated when a call was cut). One usage
+  row per call, feature `research` (migration `20261130410001_deep_research.sql`: the setting, `platform_set_research_rate`
+  — platform admins only, logged —, the feature). No failover between providers during a research; nothing learned into
+  client memory from it (web content, not the person's facts). **Simulated provider**: "Task: plan a web research." →
+  a title and three searches from the question as received; "Task: search the web for one research step." → one web
+  search, two pages (one shared by every step), notes quoting the step as received ("[[slow]]" in a step: ~6 s);
+  "[Deep research: write the report]" → a report citing [W1]… and [S1] when memory was given. **Measures**
+  (PERFORMANCE_BASELINE §7.15): chat first load +132 B gzip for both steps (Confronter's dialog now on demand), the
+  first progress line 125–257 ms after "Lancer" (5 runs, load 2–4) (time-to-first-token budget 300 ms), ordinary turns unchanged.
+  Tests: u:research (13), i:research (13: one usage row per call, Hide on every search, the budget stopping searches and holding nothing, `blocked_providers`, the limit, a group's intersection, the model the plan named, the console setting, web search off), e:research (3: plan by keyboard → estimate → progress → report in the workspace → PDF → reload; Stop; phone width, dark, reduced motion). Not done: research longer than the route's 300 s (Mission 21's
+  engine), "create from this report" (CP-36), connected apps as sources (CP-48), a research model's own reasoning
+  parameters, real providers.
 - *Extends*: the "+" menu; a research turn kind in `chat-service.ts` (plan by a light model of the chosen provider,
   shown and editable; the estimate dialog of `confronter/ui/confront-dialog.tsx`; searches side by side, at most 3 at
   once, through `callModel({ webSearch: true })`; synthesis into an `artifact-document`; web sources stored as today),
@@ -684,11 +771,15 @@ a second image provider (CP-29) and area editing (CP-30); "create from this repo
    locked box in the browser; its main component (Pyodide) has a licence (MPL-2.0) outside our usual list, so it needs
    your agreement, ideally after a quick look by a lawyer; (b) a paid hosted service, which must be in the EU (rule of
    CLAUDE.md §8); (c) our own render server, once it is hosted (DEPENDENCIES #9). Recommendation: (a) first.
-3. **Reading aloud.** Free voices of the computer now (quality depends on the device, nothing leaves it). Later,
-   natural voices from OpenAI, paid in credits: decide whether protected values (names, IBANs) are read out — then they
-   reach OpenAI — or replaced by neutral words.
-4. **Deep research.** Choose its price in credits (set in our console, like Confronter). It uses each AI's own search:
-   no new supplier. A dedicated search service could come later (paid; EU processing to check).
+3. **Reading aloud.** Built (17.1) with the free voices of the computer (quality depends on the device, nothing leaves
+   it; without a voice installed, Cendr says so). Later, natural voices from OpenAI, paid in credits: decide whether
+   protected values (names, IBANs) are read out — then they reach OpenAI — or replaced by neutral words.
+4. **Deep research.** Built (17.4). Its price is a **budget per research**, set in our console (Modèles → "Recherche
+   approfondie"); **default 300 credits, to confirm** (room for six searches and a report with Claude's or Gemini's
+   models at today's rates — about 120 credits for three searches with a balanced model —; each call is still charged
+   at its own rate and the dialog shows the estimate before running; with ChatGPT's most advanced model a plan can go
+   beyond 300, and the dialog then says its last searches may not be made). It uses each AI's own search: no new supplier; the searches
+   may be processed outside the EU. A dedicated search service could come later (paid; EU processing to check).
 5. **Scheduled tasks.** Built (2026-11-30): they run on the workflows' clock, every 5 minutes at best, so the card says
    the time is approximate. For on-the-minute tasks, the reliable 1-minute clock (Vercel Pro or Supabase's scheduler:
    DEPENDENCIES, "Workflows' 1-minute clock"); in production the clock itself still needs its settings (#5). An

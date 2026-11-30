@@ -21,6 +21,7 @@ import {
   SparklesIcon,
   UserPlusIcon,
   UsersIcon,
+  Volume2Icon,
 } from "lucide-react";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -55,7 +56,7 @@ import { ProtectedText } from "@/modules/hide/ui/hide-composer";
 import { mentionsPerson, type PersonToken } from "@/modules/collaboration/mentions";
 import { ConfrontationView } from "@/modules/confronter/ui/confrontation-view";
 import type { ConfrontationProgress } from "@/modules/confronter/types";
-import { hasTable } from "@/modules/exports/blocks";
+import { hasTable, markdownToBlocks } from "@/modules/exports/blocks";
 import { useDownload } from "@/lib/download";
 import { ArtifactCard, ArtifactMessageContext } from "@/modules/artifacts/ui/artifact-card";
 
@@ -66,6 +67,11 @@ import { artifactSource, artifactsIn, textBeforeArtifacts } from "@/modules/arti
 import { selectionIn } from "@/modules/artifacts/edit";
 import { PassageQuote } from "@/modules/artifacts/ui/passage-edit";
 import { postedResults, ResultCard } from "./blocks/block-results";
+
+// Deep research (CHAT_PARITY 17.4): its progress, loaded only while one runs here.
+const ResearchProgress = React.lazy(() => import("@/modules/research/ui/research-progress"));
+// Read aloud (CHAT_PARITY 17.1): the player and its text, loaded on the first click only.
+const ReadAloudPlayer = React.lazy(() => import("./read-aloud"));
 
 // Video agents only: the render panel (and the edit plan's checks) is loaded when an answer can be made
 // into an MP4, not with every conversation (PERFORMANCE_BASELINE §4 item 6).
@@ -613,6 +619,10 @@ function AssistantMessage({
           failed={message.status === "error"}
           onCite={message.sources.length ? setOpenSource : undefined}
         />
+      ) : waiting && message.research ? (
+        <React.Suspense fallback={<p className="text-shimmer h-7 text-[14px] font-medium">{t("thinking")}</p>}>
+          <ResearchProgress state={message.research} />
+        </React.Suspense>
       ) : waiting ? (
         <p className="flex h-7 items-center gap-2 text-[14px]" role="status">
           <span className="text-shimmer font-medium">
@@ -652,7 +662,11 @@ function AssistantMessage({
       {message.status === "error" && !confrontation ? (
         <div role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/20 bg-destructive-soft/60 px-3 py-2.5 text-sm">
           <AlertCircleIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
-          <span>{t(`providerErrors.${errorKey}`, { model: brand })}</span>
+          <span>
+            {message.errorCode === "research_budget" || message.errorCode === "research_failed"
+              ? t(`researchErrors.${message.errorCode}`)
+              : t(`providerErrors.${errorKey}`, { model: brand })}
+          </span>
         </div>
       ) : null}
       {message.status === "stopped" && !confrontation ? <p className="text-[13px] text-muted-foreground">{t("stopped")}</p> : null}
@@ -726,6 +740,7 @@ function AssistantMessage({
           {message.status === "complete" ? <SaveToMemory message={message} memoryTargets={memoryTargets} conversationId={conversationId} /> : null}
           {!confrontation && !imageAnswer && message.status === "complete" ? <ConfrontButton onConfront={onConfront} /> : null}
           {message.status === "complete" && message.content.trim() ? <ExportMenu messageId={message.id} table={table} /> : null}
+          {message.status === "complete" && message.content.trim() && !imageAnswer ? <ReadAloud text={message.content} /> : null}
           {canRegenerate ? (
             <>
               <Tooltip content={t("regenerate")}>
@@ -760,6 +775,43 @@ function AssistantMessage({
         </div>
       ) : null}
     </article>
+  );
+}
+
+/**
+ * "Lire à voix haute" (CHAT_PARITY 17.1): the device's own voices only, loaded and started on click; the focus comes
+ * back here when the reading ends or is stopped from the player.
+ */
+function ReadAloud({ text }: { text: string }) {
+  const t = useTranslations("chat");
+  const [on, setOn] = React.useState(false);
+  const button = React.useRef<HTMLButtonElement>(null);
+  const refocus = React.useRef(false);
+  const closePlayer = React.useCallback((focus: boolean) => {
+    refocus.current = focus;
+    setOn(false);
+  }, []);
+  React.useEffect(() => {
+    if (!on && refocus.current) {
+      refocus.current = false;
+      button.current?.focus();
+    }
+  }, [on]);
+  // The answer's blocks, as its downloads read them: only once the person asked for it.
+  const blocks = React.useMemo(() => (on ? markdownToBlocks(text) : null), [on, text]);
+  if (blocks) {
+    return (
+      <React.Suspense fallback={null}>
+        <ReadAloudPlayer text={text} blocks={blocks} onClose={closePlayer} />
+      </React.Suspense>
+    );
+  }
+  return (
+    <Tooltip content={t("readAloud.start")}>
+      <Button ref={button} variant="ghost" size="icon-sm" aria-label={t("readAloud.start")} onClick={() => setOn(true)}>
+        <Volume2Icon />
+      </Button>
+    </Tooltip>
   );
 }
 

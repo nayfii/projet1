@@ -134,6 +134,33 @@ export function createFakeProvider(id: ProviderId): ChatProvider {
         );
         return;
       }
+      // Deep research (CHAT_PARITY 17.4): a plan from the question as received, notes for one step (one web search and two
+      // pages — one shared by every step, so merging can be tested), each kept with its placeholders. "[[slow]]" in a step
+      // makes its search last about 6 seconds (Stop during a research).
+      if (request.system.startsWith("Task: plan a web research.")) {
+        const question = text.replace(/^Question:\n/, "").replace(/\s+/g, " ").trim();
+        yield* simulated(
+          JSON.stringify({
+            title: `[TEST] Recherche : ${question.slice(0, 60)}`,
+            steps: [`[TEST] Contexte : ${question.slice(0, 200)}`, "[TEST] Chiffres récents du marché", "[TEST] Avis et retours d'expérience"],
+          }),
+        );
+        return;
+      }
+      if (request.system.startsWith("Task: search the web for one research step.")) {
+        const step = /\nThis step:\n([\s\S]*)$/.exec(text)?.[1]?.trim() ?? "";
+        if (step.includes("[[slow]]")) {
+          for (let i = 0; i < 60 && !signal.aborted; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+          if (signal.aborted) return;
+        }
+        if (request.webSearch) {
+          yield { type: "web_search" };
+          yield { type: "web_source", url: "https://example.com/research/common", title: "[TEST] Page commune" };
+          yield { type: "web_source", url: `https://www.example.com/research/${createHash("sha256").update(step).digest("hex").slice(0, 8)}/`, title: `[TEST] Page : ${step.slice(0, 40)}` };
+        }
+        yield* simulated(`- [TEST] Notes pour « ${step} » (example.com).`);
+        return;
+      }
       if (request.system.startsWith("Task: title a conversation.")) {
         // Like a real model on the same subject: an existing title is kept; otherwise the first words.
         const current = /^Current title: (.+)$/m.exec(text)?.[1] ?? "(none)";
@@ -149,6 +176,31 @@ export function createFakeProvider(id: ProviderId): ChatProvider {
       // Memory passages are numbered "[S1] …" in the system prompt: cite the first one, like a real model would.
       const passages = [...prompt.matchAll(/^\[S(\d+)\] /gm)].length;
       const images = request.messages.flatMap((m) => m.content).filter((p) => p.type === "image").length;
+      // Deep research's report (CHAT_PARITY 17.4): written from the steps' notes, citing the pages and the memory as told.
+      if (text.includes("[Deep research: write the report]")) {
+        const steps = [...text.matchAll(/^Step \d+: (.+)$/gm)].map((m) => m[1]);
+        const pages = [...text.matchAll(/^\[W(\d+)\] /gm)].length;
+        const notes = [...text.matchAll(/^- \[TEST\] Notes pour « (.+) » \(example\.com\)\.$/gm)].map((m) => m[1]);
+        yield* simulated(
+          [
+            "## Synthèse",
+            "",
+            `[TEST] Rapport simulé de **${request.apiModelId}** à partir de ${steps.length} recherches${pages ? " [W1]" : ""}.`,
+            ...(passages > 0 ? ["", "[TEST] D'après la mémoire de l'entreprise [S1]."] : []),
+            "",
+            "## Recherches",
+            "",
+            ...steps.map((step, i) => `- ${step}${pages > 1 ? ` [W${Math.min(pages, i + 2)}]` : ""}`),
+            "",
+            `[TEST] Notes reçues : ${notes.length}.`,
+            "",
+            "## Limites",
+            "",
+            "[TEST] Rapport simulé (mode test) : rien n'a été vérifié.",
+          ].join("\n"),
+        );
+        return;
+      }
       // Who Can Help: suggest a listed colleague whose declared expertise appears in the question.
       const colleagues = prompt.split("## Colleagues who can help")[1] ?? "";
       const helper = [...colleagues.matchAll(/^- (.+?): (.+)$/gm)].find((m) =>

@@ -636,6 +636,7 @@
       "settings_web_search_rate": "a réglé le tarif de la recherche sur internet",
       "settings_avatar_rate": "a réglé le tarif des avatars 3D",
       "settings_image_rate": "a réglé le tarif des images",
+      "settings_research_rate": "a réglé le budget de la recherche approfondie",
       "workflow_activated": "a activé un workflow",
       "workflow_paused": "a mis un workflow en pause",
       "workflow_deleted": "a supprimé un workflow",
@@ -994,7 +995,9 @@
       "confront_too_expensive": "Il ne reste pas assez de crédits ce mois-ci pour lancer une confrontation.",
       "images_disabled": "La création d'images est désactivée dans votre entreprise.",
       "rate_limited": "Trop de demandes en peu de temps. Réessayez dans {seconds} s.",
-      "company_deleting": "La suppression de l'entreprise est programmée : l'IA est arrêtée d'ici là. Vos conversations restent lisibles."
+      "company_deleting": "La suppression de l'entreprise est programmée : l'IA est arrêtée d'ici là. Vos conversations restent lisibles.",
+      "research_unavailable": "La recherche approfondie passe par la recherche sur internet, désactivée pour votre entreprise (Administration → Modèles).",
+      "research_too_expensive": "Il ne reste pas assez de crédits ce mois-ci pour cette recherche approfondie. Retirez des recherches du plan, ou demandez à un administrateur d'augmenter la limite."
     },
     "removeAttachment": "Retirer {name}",
     "placeholder": "Écrivez votre message…",
@@ -1233,7 +1236,35 @@
     "scheduledTasks": "{count, plural, one {# tâche planifiée} other {# tâches planifiées}}",
     "workflowFromConversation": "Créer un workflow à partir de cette conversation",
     "scheduledBy": "Tâche planifiée · {name}",
-    "scheduledTest": "Test de la tâche · {name}"
+    "scheduledTest": "Test de la tâche · {name}",
+    "researchErrors": {
+      "research_budget": "La recherche approfondie s'est arrêtée : son budget de crédits est atteint. Les crédits utilisés sont comptés.",
+      "research_failed": "La recherche approfondie n'a pas pu aboutir. Les crédits utilisés sont comptés ; vous pouvez réessayer."
+    },
+    "researchMode": "Recherche approfondie",
+    "researchModeHint": "Recherche approfondie",
+    "researchModeOff": "Quitter la recherche approfondie",
+    "researchPlaceholder": "Quelle question faut-il approfondir ?",
+    "readAloud": {
+      "start": "Lire à voix haute",
+      "pause": "Mettre en pause",
+      "resume": "Reprendre la lecture",
+      "stop": "Arrêter la lecture",
+      "speed": "Vitesse de lecture : {rate}",
+      "speedTitle": "Vitesse",
+      "reading": "Lecture à voix haute",
+      "paused": "Lecture en pause",
+      "preparing": "Préparation de la lecture…",
+      "noVoice": "Aucune voix {language} n'est installée sur cet appareil. Cendr n'utilise que les voix de l'appareil : une voix en ligne enverrait le texte à l'éditeur du navigateur. Ajoutez une voix dans les réglages de votre système.",
+      "unsupported": "Ce navigateur ne sait pas lire à voix haute.",
+      "close": "Fermer",
+      "language": {
+        "fr": "française",
+        "en": "anglaise"
+      },
+      "table": "Tableau de {rows, plural, one {# ligne} other {# lignes}} et {cols, plural, one {# colonne} other {# colonnes}}.",
+      "code": "Bloc de code."
+    }
   },
   "quota": {
     "warningUser": "Vous avez utilisé {percent} % de vos crédits IA ce mois-ci.",
@@ -1305,7 +1336,8 @@
       "image": "Images",
       "workflow": "Workflows",
       "summary": "Résumés des longues conversations",
-      "meeting": "Réunions (transcription et comptes rendus)"
+      "meeting": "Réunions (transcription et comptes rendus)",
+      "research": "Recherche approfondie"
     },
     "limitLabel": "Limite : {limit}",
     "noLimit": "Sans limite personnelle",
@@ -1418,7 +1450,12 @@
     "imageRateCost": "Coût estimé (USD)",
     "imageRateSave": "Enregistrer",
     "sortOrder": "Ordre",
-    "sortOrderHint": "Ordre dans les listes ; à qualité égale, Auto préfère le plus petit."
+    "sortOrderHint": "Ordre dans les listes ; à qualité égale, Auto préfère le plus petit.",
+    "researchRateTitle": "Recherche approfondie",
+    "researchRateHint": "Le plus de crédits qu'une recherche approfondie peut utiliser en tout (son budget). Chaque appel à l'IA et chaque recherche sur internet restent comptés à leur tarif ; la recherche s'arrête avant de dépasser ce budget. Valeur par défaut (300) à confirmer.",
+    "researchRateCredits": "Crédits au plus par recherche",
+    "researchRateSave": "Enregistrer",
+    "researchRateSaved": "Budget de la recherche approfondie enregistré"
   },
   "memory": {
     "title": "Conscience",
@@ -5365,6 +5402,52 @@
       "notIncluded": "Non inclus : les enregistrements audio des réunions (la transcription et le compte rendu le sont), les sources citées sous les réponses (leur texte est dans les documents et la mémoire).",
       "omitted": "Fichiers non inclus (trop volumineux pour l'export, ou illisibles au moment de l'export) — ils restent consultables dans Cendr :",
       "omittedNone": "Tous les fichiers d'origine sont inclus."
+    }
+  },
+  "research": {
+    "title": "Recherche approfondie",
+    "description": "Un plan de recherches sur internet, que vous pouvez modifier. Les recherches se font côte à côte, puis l'IA rédige un rapport avec ses sources, ouvert à droite.",
+    "planning": "Préparation du plan…",
+    "planTitle": "Titre du rapport",
+    "steps": "Recherches",
+    "step": "Recherche {n}",
+    "removeStep": "Retirer la recherche {n}",
+    "addStep": "Ajouter une recherche",
+    "maxSteps": "{max} recherches au plus.",
+    "models": "{light} prépare le plan et fait les recherches ; {model} rédige le rapport.",
+    "privacy": "Les recherches partent sans les données protégées par Hide. Elles passent par le moteur de recherche du fournisseur de l'IA, qui peut les traiter hors de l'Union européenne.",
+    "cost": "Coût estimé : environ {credits} crédits",
+    "costHint": "Au plus {budget} crédits par recherche approfondie : elle s'arrête avant de les dépasser. Le coût réel est compté sur votre quota (le plan : {plan} crédits).",
+    "remaining": "Crédits restants ce mois-ci : {credits}",
+    "notEnough": "Il ne reste pas assez de crédits ce mois-ci pour ce plan. Retirez des recherches, ou demandez à un administrateur d'augmenter la limite.",
+    "overBudget": "Ce plan dépasse le budget d'une recherche approfondie : ses dernières recherches pourraient ne pas être faites. Retirez des recherches, ou choisissez une IA moins coûteuse.",
+    "run": "Lancer (≈ {credits} crédits)",
+    "runPlain": "Lancer la recherche",
+    "retry": "Réessayer",
+    "unavailable": {
+      "not_found": "Cette conversation n'est plus disponible.",
+      "web_search_off": "La recherche approfondie passe par la recherche sur internet, désactivée pour votre entreprise (Administration → Modèles).",
+      "no_model": "Aucune IA autorisée et disponible ne peut faire cette recherche pour le moment.",
+      "quota_user": "Votre limite personnelle de crédits est atteinte pour ce mois.",
+      "quota_company": "La limite de crédits de l'entreprise est atteinte pour ce mois.",
+      "hide_unavailable": "La protection des données (Hide) n'est pas disponible : rien n'a été envoyé.",
+      "rate_limited": "Beaucoup de recherches approfondies ont été demandées. Réessayez dans {seconds} s.",
+      "company_deleting": "La suppression de l'entreprise est programmée : l'IA n'est plus disponible.",
+      "plan_failed": "Le plan n'a pas pu être préparé (l'IA n'a pas répondu). Rien n'a été recherché ; vous pouvez réessayer."
+    },
+    "progress": {
+      "search": "Recherche {n} sur {total}",
+      "report": "Rédaction du rapport",
+      "status": {
+        "running": "en cours",
+        "complete": "terminée",
+        "error": "échouée",
+        "skipped": "non faite",
+        "waiting": "en attente"
+      },
+      "announce": "{done} sur {total} recherches terminées",
+      "announceReport": "Rédaction du rapport…",
+      "stopHint": "Le bouton Stop arrête la recherche à tout moment."
     }
   }
 }

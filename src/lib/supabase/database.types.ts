@@ -1809,14 +1809,14 @@ isOneToOne: false
                   ]
                 },"platform_settings": {
                   Row: {
-                    "app_review_enabled": boolean,"avatar_cost_usd": number,"avatar_credits": number,"company_deletion_grace_days": number,"dictation_cost_usd_per_minute": number,"dictation_credits_per_minute": number,"id": boolean,"image_cost_usd": number,"image_credits": number,"open_signup": boolean,"updated_at": string,"updated_by": string | null,"usd_to_eur": number | null,"video_apps_enabled": boolean,"web_search_cost_usd": number,"web_search_credits": number
+                    "app_review_enabled": boolean,"avatar_cost_usd": number,"avatar_credits": number,"company_deletion_grace_days": number,"dictation_cost_usd_per_minute": number,"dictation_credits_per_minute": number,"id": boolean,"image_cost_usd": number,"image_credits": number,"open_signup": boolean,"research_credits": number,"updated_at": string,"updated_by": string | null,"usd_to_eur": number | null,"video_apps_enabled": boolean,"web_search_cost_usd": number,"web_search_credits": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "app_review_enabled"?: boolean,"avatar_cost_usd"?: number,"avatar_credits"?: number,"company_deletion_grace_days"?: number,"dictation_cost_usd_per_minute"?: number,"dictation_credits_per_minute"?: number,"id"?: boolean,"image_cost_usd"?: number,"image_credits"?: number,"open_signup"?: boolean,"updated_at"?: string,"updated_by"?: string | null,"usd_to_eur"?: number | null,"video_apps_enabled"?: boolean,"web_search_cost_usd"?: number,"web_search_credits"?: number
+                    "app_review_enabled"?: boolean,"avatar_cost_usd"?: number,"avatar_credits"?: number,"company_deletion_grace_days"?: number,"dictation_cost_usd_per_minute"?: number,"dictation_credits_per_minute"?: number,"id"?: boolean,"image_cost_usd"?: number,"image_credits"?: number,"open_signup"?: boolean,"research_credits"?: number,"updated_at"?: string,"updated_by"?: string | null,"usd_to_eur"?: number | null,"video_apps_enabled"?: boolean,"web_search_cost_usd"?: number,"web_search_credits"?: number
                   }
                   Update: {
-                    "app_review_enabled"?: boolean,"avatar_cost_usd"?: number,"avatar_credits"?: number,"company_deletion_grace_days"?: number,"dictation_cost_usd_per_minute"?: number,"dictation_credits_per_minute"?: number,"id"?: boolean,"image_cost_usd"?: number,"image_credits"?: number,"open_signup"?: boolean,"updated_at"?: string,"updated_by"?: string | null,"usd_to_eur"?: number | null,"video_apps_enabled"?: boolean,"web_search_cost_usd"?: number,"web_search_credits"?: number
+                    "app_review_enabled"?: boolean,"avatar_cost_usd"?: number,"avatar_credits"?: number,"company_deletion_grace_days"?: number,"dictation_cost_usd_per_minute"?: number,"dictation_credits_per_minute"?: number,"id"?: boolean,"image_cost_usd"?: number,"image_credits"?: number,"open_signup"?: boolean,"research_credits"?: number,"updated_at"?: string,"updated_by"?: string | null,"usd_to_eur"?: number | null,"video_apps_enabled"?: boolean,"web_search_cost_usd"?: number,"web_search_credits"?: number
                   }
                   Relationships: [
                     {
@@ -3367,6 +3367,9 @@ isOneToOne: false
                            },
 "platform_set_render_rate":
 { Args: { "p_credits_per_second": number,"p_kind": string }; Returns: undefined
+                           },
+"platform_set_research_rate":
+{ Args: { "p_credits": number }; Returns: undefined
                            },
 "platform_set_web_search_rate":
 { Args: { "p_cost_usd": number,"p_credits": number }; Returns: undefined

@@ -13,6 +13,11 @@
 export const RATE_LIMITS = {
   /** `/api/chat`: a message, Regenerate, an app run, "@Albert", an image, a Confronter run. */
   chat: { max: 30, windowSeconds: 60 },
+  /**
+   * Deep research (CHAT_PARITY 17.4), on top of `chat`: each plan written (a light model) and each research run (several
+   * searches and a report). A research takes minutes: thirty an hour is far more than a person asks by hand.
+   */
+  research: { max: 30, windowSeconds: 3600 },
   /** `/api/dictation` (one part every few seconds while speaking) and `/api/dictation/clean`. */
   dictation: { max: 120, windowSeconds: 60 },
   /** A workflow's "Lancer un test" and manual runs. */

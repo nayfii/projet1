@@ -29,7 +29,6 @@ import { AddPeopleDialog, TypingLine } from "@/modules/collaboration/ui/people";
 import { HandoverCard } from "@/modules/collaboration/ui/handover-card";
 import { mentionsPerson, naturalMention, parseMention, personTokens, type PersonToken } from "@/modules/collaboration/mentions";
 import { useConversationRealtime } from "@/modules/collaboration/ui/use-conversation-realtime";
-import { ConfrontDialog } from "@/modules/confronter/ui/confront-dialog";
 import type { ConfrontEstimate } from "@/modules/confronter/server/actions";
 import type { Confrontation, ConfrontationProgress } from "@/modules/confronter/types";
 import type { ToolEditorContext } from "@/modules/agents/ui/turn-into-tool-dialog";
@@ -50,6 +49,13 @@ import { createComposerText } from "./composer-text";
 import { DRAFT_KEY, writeLocal } from "./chat-storage";
 import { confirmPending, mergeMessages, pendingUserMessage } from "./timeline-messages";
 import { useTimelineScroll } from "./use-timeline-scroll";
+import type { ResearchTarget } from "@/modules/research/ui/research-dialog";
+import type { ResearchPlan } from "@/modules/research/types";
+
+// The dialogs shown before a costly request, loaded the first time one is asked for (then kept, so they close with their
+// motion): Confronter's (CLAUDE.md §4.5) and deep research's plan (CHAT_PARITY 17.4), which share the estimate dialog.
+const ConfrontDialog = React.lazy(() => import("@/modules/confronter/ui/confront-dialog").then((m) => ({ default: m.ConfrontDialog })));
+const ResearchDialog = React.lazy(() => import("@/modules/research/ui/research-dialog"));
 
 type Props = {
   conversation: {
@@ -159,6 +165,14 @@ export function ChatView(props: Props) {
   // Confronter: the question being confirmed, and live progress of running confrontations.
   const [confrontTarget, setConfrontTarget] = React.useState<{ conversationId: string; messageId: string; excerpt: string } | null>(null);
   const [confrontProgress, setConfrontProgress] = React.useState<Record<string, ConfrontationProgress>>({});
+  // Deep research: the question whose plan is being read and edited (`raw`: the box's text, sent as it is once run).
+  const [researchTarget, setResearchTarget] = React.useState<(ResearchTarget & { raw: string }) | null>(null);
+  // Which of these two dialogs were opened at least once (their code is then loaded).
+  const [dialogsUsed, setDialogsUsed] = React.useState({ confront: false, research: false });
+  const openConfront = (target: NonNullable<typeof confrontTarget>) => {
+    setDialogsUsed((used) => (used.confront ? used : { ...used, confront: true }));
+    setConfrontTarget(target);
+  };
 
   const abortRef = React.useRef<AbortController | null>(null);
   // Stop clicked before the server said which answer it is writing: stop it as soon as it does.
@@ -423,7 +437,10 @@ export function ChatView(props: Props) {
     chatList.upsert({ id: pending.id, title: derived, clientId: pending.clientId, clientName: pending.clientName });
   }
 
-  async function stream(payload: Record<string, unknown>, options: { replaced?: TimelineMessage; onRefused?: () => void; onSaved?: () => void; confrontation?: Confrontation } = {}) {
+  async function stream(
+    payload: Record<string, unknown>,
+    options: { replaced?: TimelineMessage; onRefused?: () => void; onSaved?: () => void; confrontation?: Confrontation; /** A deep research's searches. */ research?: string[] } = {},
+  ) {
     setBusy(true);
     setRequestError(null);
     scroll.follow();
@@ -508,6 +525,18 @@ export function ChatView(props: Props) {
               const list = (all[id] ?? []).filter((p) => !(p.stage === event.stage && p.modelId === event.modelId));
               return { ...all, [id]: [...list, { stage: event.stage, modelId: event.modelId, status: event.status }] };
             });
+          } else if (event.type === "research") {
+            // Deep research: a search of the plan, or the report, changed state.
+            const id = currentLive;
+            setMessages((list) =>
+              list.map((m) => {
+                if (m.id !== id || !m.research) return m;
+                if (event.stage === "report") return { ...m, research: { ...m.research, report: event.status } };
+                const status = [...m.research.status];
+                status[event.index] = event.status;
+                return { ...m, research: { ...m.research, status } };
+              }),
+            );
           } else if (event.type === "confrontation") {
             const id = currentLive;
             setMessages((list) => list.map((m) => (m.id === id ? { ...m, confrontation: event.confrontation } : m)));
@@ -556,6 +585,7 @@ export function ChatView(props: Props) {
                   suggestedColleagues: [],
                   webSources: [],
                   confrontation: options.confrontation ?? null,
+                  research: options.research ? { steps: options.research, status: options.research.map(() => null), report: null } : null,
                 },
               ];
             });
@@ -583,6 +613,7 @@ export function ChatView(props: Props) {
                       status: "complete",
                       searching: false,
                       imaging: false,
+                      research: null,
                       appActivity: null,
                       appSources: event.pluginSources ?? [],
                       appActions: event.pluginActions ?? [],
@@ -645,12 +676,20 @@ export function ChatView(props: Props) {
    * `hidePayload`: given once the person answered the confirmation ("Protéger et envoyer" / "Envoyer tel quel");
    * `override`: text sent instead of the input (an edited prompt, or dictation sent with the arrow);
    * `withComposer`: the input's files go with it and the input is emptied (dictation);
-   * `passage`: a passage selected in the workspace, to change (16.2: `override` is the request).
+   * `passage`: a passage selected in the workspace, to change (16.2: `override` is the request);
+   * `research`: the plan of a deep research, read and edited by the person (17.4: `override` is the question).
    */
-  async function send(hidePayload?: HidePayload, override?: string, withComposer = false, passage?: { version: ArtifactVersion; range: PassageRange; onRefused: () => void }) {
+  async function send(
+    hidePayload?: HidePayload,
+    override?: string,
+    withComposer = false,
+    passage?: { version: ArtifactVersion; range: PassageRange; onRefused: () => void },
+    research?: ResearchPlan & { model: string },
+  ) {
     const box = composer.current;
     if (!box) return;
-    const { text: input, attachments, imageMode, canSend, hide } = box.draft();
+    const { text: input, attachments, imageMode: imageAsked, researchMode, canSend, hide } = box.draft();
+    const imageMode = imageAsked && !research;
     if (override === undefined ? !canSend : busy || pendingElsewhere || inputBlocked) return;
     // Without "Masquage auto", items still in red are confirmed before anything is sent.
     if (!hidePayload && override === undefined) {
@@ -678,13 +717,22 @@ export function ChatView(props: Props) {
         setModelChoice(target.id);
       }
     }
+    // Deep research (17.4): the question first gets its plan, read and edited in a dialog; its "Lancer" sends both.
+    if (researchMode && !research && !passage && override === undefined) {
+      if (!text) return;
+      const target = await ensureConversation();
+      if (!target) return;
+      setDialogsUsed((used) => (used.research ? used : { ...used, research: true }));
+      setResearchTarget({ conversationId: target, question: text, raw: override ?? input, modelChoice: choice, hide: hideChoices });
+      return;
+    }
     const ready = override === undefined || withComposer ? attachments.filter((a) => a.id) : [];
     const id = await ensureConversation();
     if (!id) return;
     // The artifact shown in the workspace goes with the message (CHAT_PARITY 16.2): the model is told it is open; a
     // selected passage goes with its place (our server writes it into the message: `content` shows it at once).
     const shown = passage?.version ?? (workspace ? (workspace.versions.find((v) => v.version === workspace.version) ?? workspace.versions.at(-1)) : undefined);
-    const artifact = shown && !imageMode ? { messageId: shown.messageId, index: shown.index, ...(passage ? { selection: passage.range } : {}) } : undefined;
+    const artifact = shown && !imageMode && !research ? { messageId: shown.messageId, index: shown.index, ...(passage ? { selection: passage.range } : {}) } : undefined;
     const content = passage
       ? withSelection(text, { key: passage.version.key, ref: { messageId: passage.version.messageId, index: passage.version.index }, range: passage.range, passage: passage.version.body.slice(passage.range.start, passage.range.end) })
       : text;
@@ -723,8 +771,10 @@ export function ChatView(props: Props) {
         hide: hideChoices,
         ...(imageMode ? { image: true } : {}),
         ...(artifact ? { artifact } : {}),
+        ...(research ? { research } : {}),
       },
       {
+        research: research?.steps,
         // Refused before anything was saved: give the user their text and files back (a passage's request stays in the workspace).
         onRefused: () => {
           provisionalTitle.current = null;
@@ -735,6 +785,13 @@ export function ChatView(props: Props) {
       },
     );
     refreshTitle(id, text);
+  }
+
+  /** The deep research's plan, once run from its dialog: the question (as typed) and its files leave with it. */
+  function runResearch(plan: ResearchPlan, model: string) {
+    const target = researchTarget;
+    setResearchTarget(null);
+    if (target) void send(target.hide, target.raw, true, undefined, { ...plan, model });
   }
 
   /** Edit an earlier prompt: it and what follows are set aside on the server, then the new version is sent. */
@@ -882,7 +939,7 @@ export function ChatView(props: Props) {
     actionsRef.current = {
       regenerate: (m, choice) => regenerate(m, choice),
       invite: (userId) => openAdd([userId]),
-      confront: (question) => conversationId && setConfrontTarget({ conversationId, messageId: question.id, excerpt: question.content.slice(0, 200) }),
+      confront: (question) => conversationId && openConfront({ conversationId, messageId: question.id, excerpt: question.content.slice(0, 200) }),
       learning: (id, state) => setMessages((list) => list.map((x) => (x.id === id ? { ...x, learning: state } : x))),
       edit: (m, text) => void editPrompt(m, text),
     };
@@ -1053,7 +1110,16 @@ export function ChatView(props: Props) {
       </div>
       {fresh ? <div className="min-h-0 flex-1 overflow-y-auto">{readOnly ? null : <StarterIdeas onPick={fillComposer} />}</div> : null}
 
-      <ConfrontDialog target={confrontTarget} onOpenChange={(open) => !open && setConfrontTarget(null)} onRun={confront} />
+      {dialogsUsed.confront ? (
+        <React.Suspense fallback={null}>
+          <ConfrontDialog target={confrontTarget} onOpenChange={(open) => !open && setConfrontTarget(null)} onRun={confront} />
+        </React.Suspense>
+      ) : null}
+      {dialogsUsed.research ? (
+        <React.Suspense fallback={null}>
+          <ResearchDialog target={researchTarget} onOpenChange={(open) => !open && setResearchTarget(null)} onRun={runResearch} />
+        </React.Suspense>
+      ) : null}
       <AddPeopleDialog
         open={adding !== null}
         onOpenChange={(open) => {
