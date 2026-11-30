@@ -45,10 +45,9 @@ Do not reread the whole repository: docs/ARCHITECTURE.md maps it.
 
 ## Next exact action
 1. Merge each agent branch when it reports. Run typecheck, lint, unit, integration, build and full e2e. Push, then watch CI.
-2. No agent running. 17.5 (code execution) waits for the founder's choice.
+2. In progress (agents, in worktrees): Mission 23 Agents 2.0 (port 3700); Mission 28 pass 2 (port 3800). 17.5 (code execution) waits for the founder's choice.
 3. Remaining, in plan order:
    - 19 is blocked by the OAuth apps;
-   - 23;
    - Meeting C (blocked);
    - 27b and 27c (accessibility, the global motion pass with the skills);
    - 28 pass 2 (slow-profile first visits, fewer messages per conversation page, console lists including the usage table, fewer round trips for the home, answer blocks mounted twice);
