@@ -9,6 +9,7 @@ import { APP_TOOL_DEFINITION, appendTurnSection, appSection, formatResult, offer
 import { simulatedIntegrationsEnabled } from "@/lib/env";
 import { NODES } from "@/modules/workflows/nodes";
 import { TOOL_CAPABILITIES } from "@/modules/agents/definitions";
+import { appToolKinds } from "@/modules/agents/autonomy";
 import { TURN_CONTEXT_TITLE } from "@/modules/conversations/system-prompt";
 import { createAiSdkProvider } from "@/modules/providers/server/ai-sdk-adapter";
 import type { ChatEvent, ChatTools } from "@/modules/providers/types";
@@ -61,8 +62,17 @@ describe("one registry", () => {
     }
   });
 
-  it("an app's tools are registered capabilities too", () => {
-    for (const tool of TOOL_CAPABILITIES) expect(CENDR_CAPABILITIES.find((c) => c.id === `cendr.${tool}`)?.usesApp, tool).toBe(true);
+  it("an app's tools are registered capabilities too: Cendr's own, or connected apps' by kind of data (Mission 23)", () => {
+    for (const tool of TOOL_CAPABILITIES) {
+      if (!tool.startsWith("apps.")) {
+        expect(CENDR_CAPABILITIES.find((c) => c.id === `cendr.${tool}`)?.usesApp, tool).toBe(true);
+        continue;
+      }
+      // Each kind reaches capabilities the chat may offer: at least a read, from a provider that is built.
+      const kind = appToolKinds([tool])[0];
+      const reached = chatCapabilities().filter((c) => c.data === kind);
+      expect(reached.some((c) => c.kind === "read"), tool).toBe(true);
+    }
   });
 
   it("the chat may offer reads and writes of the built providers only; catalogue entries beyond P0 have none", () => {

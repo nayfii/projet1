@@ -187,7 +187,8 @@ const ACTION_COLUMNS = "id, company_id, conversation_id, message_id, requester_i
 
 /**
  * A write proposed by the AI under an answer, or asked by the person from a meeting (its follow-up sent
- * through their mailbox, Mission 25): stored, never run (the person confirms it on its card).
+ * through their mailbox, Mission 25): stored, never run (the person confirms it on its card). `running`: an app's
+ * run at level "execute" (Mission 23) runs it at once — recorded first, as running, then finished by the caller.
  */
 export async function insertPluginAction(row: {
   companyId: string;
@@ -198,6 +199,7 @@ export async function insertPluginAction(row: {
   capability: string;
   input: Record<string, unknown>;
   spans: PluginActionRow["spans"];
+  running?: boolean;
 }): Promise<PluginActionRow> {
   const place = "meetingId" in row.place ? { meeting_id: row.place.meetingId } : { conversation_id: row.place.conversationId, message_id: row.place.messageId };
   const { data, error } = await createAdminClient()
@@ -211,6 +213,7 @@ export async function insertPluginAction(row: {
       capability: row.capability,
       input: row.input as never,
       spans: row.spans as never,
+      ...(row.running ? { status: "running", decided_at: new Date().toISOString() } : {}),
     })
     .select(ACTION_COLUMNS)
     .single();

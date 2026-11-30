@@ -28,6 +28,8 @@ async function sync(): Promise<void> {
     instructions: a.instructions,
     input_fields: a.fields.map((f) => ({ key: f.key, label: f.label, type: f.type, required: f.required, ...(f.options ? { options: f.options } : {}) })),
     tools: a.tools,
+    // Mission 23: the default level (the database keeps it within the app's ceiling).
+    autonomy: a.autonomy ?? "draft",
     memory_scope: a.memoryScope,
     output_format: a.outputFormat,
     visibility: "private",

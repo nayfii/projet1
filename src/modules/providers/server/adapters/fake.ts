@@ -227,8 +227,13 @@ export function createFakeProvider(id: ProviderId): ChatProvider {
       // the calls the person's message asks the simulated model to make.
       const offered = [...(turnContext.split("## Connected apps")[1] ?? "").matchAll(/^- ([a-z_]+\.[a-z_]+) · /gm)].map((m) => m[1]);
       const appResults: string[] = [];
+      // Like the SDK's loop: each round of tool calls is one step, charged for everything it was sent; after each one
+      // the caller may stop the answer there (`stopAfter`: a run's budget, Mission 23) — no answer step then.
+      const baseInput =
+        estimateTokens(request.system) + request.messages.reduce((sum, m) => sum + estimateTokens(m.content.map((p) => (p.type === "text" ? p.text : "")).join("")), 0);
+      const stepped = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 };
       if (request.tools?.definitions.length) {
-        const calls = [...text.matchAll(/\[\[plugin(?::([a-z_]+\.[a-z_]+))?(?:\s+(\{[^\]]*\}))?\]\]/g)].slice(0, Math.max(0, request.tools.maxSteps - 1));
+        const calls = [...text.matchAll(/\[\[plugin(?::([a-z_]+\.[a-z_]+))?(?:\s+(\{.*?\}))?\]\]/g)].slice(0, Math.max(0, request.tools.maxSteps - 1));
         for (const [i, m] of calls.entries()) {
           if (signal.aborted) return;
           const capability = m[1] ?? offered[0];
@@ -243,6 +248,14 @@ export function createFakeProvider(id: ProviderId): ChatProvider {
           yield { type: "tool_call", id: call.id, name: call.name, input: call.input };
           appResults.push(await request.tools.run(call, signal));
           yield { type: "tool_result", id: call.id, name: call.name };
+          const last = { inputTokens: baseInput + appResults.slice(0, -1).reduce((sum, r) => sum + estimateTokens(r), 0), outputTokens: 20, cachedInputTokens: 0 };
+          stepped.inputTokens += last.inputTokens;
+          stepped.outputTokens += last.outputTokens;
+          if (request.tools.stopAfter?.({ total: { ...stepped }, last, steps: i + 1 })) {
+            yield { type: "usage", usage: { ...stepped } };
+            yield { type: "done", finishReason: "tool-calls" };
+            return;
+          }
         }
       }
       const answer = [
@@ -315,7 +328,11 @@ export function createFakeProvider(id: ProviderId): ChatProvider {
         estimateTokens(request.system) +
         request.messages.reduce((sum, m) => sum + estimateTokens(m.content.map((p) => (p.type === "text" ? p.text : "")).join("")), 0) +
         appResults.reduce((sum, r) => sum + estimateTokens(r), 0);
-      yield { type: "usage", usage: { inputTokens: input, outputTokens: estimateTokens(written), cachedInputTokens: Math.min(input, simulatedCache(id, request)) } };
+      // The answer's step, plus the tool steps before it (each charged for what it was sent, like a real provider).
+      yield {
+        type: "usage",
+        usage: { inputTokens: stepped.inputTokens + input, outputTokens: stepped.outputTokens + estimateTokens(written), cachedInputTokens: Math.min(input, simulatedCache(id, request)) },
+      };
       yield { type: "done", finishReason: cut ? "length" : "stop" };
     },
   };

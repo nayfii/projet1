@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { APP_TOOLS } from "./autonomy";
 
 /**
  * Tools and agents share one framework (CLAUDE.md §4.6, §4.7): instructions, an input form, allowed
@@ -21,11 +22,13 @@ export const MEMORY_SCOPES = ["none", "company", "company_and_client"] as const;
 export type MemoryScope = (typeof MEMORY_SCOPES)[number];
 
 /**
- * What an app may use besides its form: each one is a capability of the one tool registry
- * (`integrations/capabilities.ts`, id `cendr.<name>`; checked in tests/unit/tool-registry.test.ts). Connected
- * apps' capabilities (plugins) are not offered inside an app's conversation yet: that is Mission 23's agent engine.
+ * What an app may use besides its form, all from the one tool registry (`integrations/capabilities.ts`; checked in
+ * tests/unit/tool-registry.test.ts): "attachments" is Cendr's own `cendr.attachments`; "apps.<kind>" are the
+ * connected apps' capabilities holding that kind of data (e-mail, calendar, files, messages, pages, designs —
+ * whichever provider the person connected). What a run may do with them is its autonomy level (`autonomy.ts`,
+ * Mission 23's agent engine).
  */
-export const TOOL_CAPABILITIES = ["attachments"] as const;
+export const TOOL_CAPABILITIES = ["attachments", ...APP_TOOLS] as const;
 export type ToolCapability = (typeof TOOL_CAPABILITIES)[number];
 
 export const VISIBILITIES = ["private", "team", "company"] as const;

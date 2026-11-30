@@ -65,6 +65,9 @@ export const ERROR_CODES = [
   "company_deleting",
   // A person's own lists (personal memory notes, the home page's to-dos, Mission 26).
   "limit_reached",
+  // Mission 23: a person asked for a higher autonomy level than they may use; a company above the app's ceiling.
+  "autonomy_too_high",
+  "autonomy_above_cap",
   "unknown",
 ] as const;
 

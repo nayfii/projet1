@@ -3,6 +3,48 @@
 Newest first. One entry per significant piece of work: what, why, files, tests, performance, problems, next.
 Details stay in the domain docs and docs/STATUS.md; this is the chronological trail.
 
+## 2026-11-30 — Mission 23: the agent engine (Agents 2.0)
+- **Why**: MASTER_PLAN §23 (scenarios H and L); FEATURE_MATRIX APP-14, APP-15, SCN-H, SCN-L; CLAUDE.md §4.6–4.7, §11
+  (Applications), §12 (acting outside only within the workspace's rules), §15.
+- **What** (the apps framework extended, never a second agent system; docs/ARCHITECTURE.md §A3 "Agent engine"):
+  (1) an app's tools come from the one registry by kind of data (`agents.tools`: `apps.email|calendar|files|messages|
+  pages|designs`); built-ins: Meeting Prep (agenda, mail, files), Email Responder (mail), Proposal Writer and Weekly
+  Dashboard (files); team tools tick them in the editor. (2) Five autonomy levels (`agents/autonomy.ts`) with a default,
+  a ceiling at launch, the company's maximum per role (Administration → Agents et outils) and the person lowering it in
+  the run form; the database guards the person's choice, our server takes the lower of the two on every turn. (3) The
+  chat turn runs it: `resolveRunAgent(…, { chosen })`, `runPolicy` → `planChatPlugins({ policy })` — only the app's
+  kinds, writes refused / carded / run at once by level, 6 calls at most —, the level's line in the app's block of the
+  stable system prompt. (4) A budget per run: the company's, else our team's `agent_run_credits` (300, console →
+  Modèles; the research-rate form generalised, not duplicated); the engine stops a loop before the step that would go
+  past it (`ChatTools.stopAfter` → AI SDK `stopWhen`; the simulated provider alike). (5) The run's report kept with the
+  answer (`context_meta.agent_run`) and shown under it in words, on demand.
+- **Decisions taken by default** (DEPENDENCIES #15, to confirm): ceiling "Exécuter avec validation" for legal,
+  accounting, finance and anything that sends e-mails or invitations; built-ins at "Brouillon" except the e-mail reply
+  ("Exécuter avec validation"); team tools "Exécuter avec validation" when they may write, else "Brouillon"; at
+  "Exécuter" an e-mail or invitation is still a card; 6 app calls per answer; 300 credits per run when the company set
+  no budget, applied only to runs that may call apps (a single answer stays bounded by its output and the quotas, as
+  before); a level is chosen when a run starts (no control to change it inside a running conversation); a team tool's
+  settings row holds only its autonomy (its other columns are never read as an adaptation).
+- **Migration**: `20261130500001_agent_engine.sql` (additive: widened `agents_tools_check`, `agents.autonomy`,
+  `company_agent_settings.autonomy`, `conversations.agent_autonomy` + guard trigger, `platform_settings.agent_run_credits`,
+  `admin_set_agent_autonomy`, `platform_set_agent_run_rate`, private helpers). Applied locally with `supabase migration
+  up`; `pnpm db:types`.
+- **Tests**: typecheck, lint; unit 1,126 (new `agent-engine` 13; `engine` +3, `tool-registry` updated); integration full
+  suite 568 passed / 6 skipped / 1 failed — the failure (`workflow-chat` "is the catalogue's prices…": a doubled price
+  not seen by the estimate) fails the same way on the starting tree `44fa8b4`, alone, so it is not this change; new
+  `agent-engine` 11/11; e2e on our production build (:3700): `agent-engine` 5/5, `agents` 7/7, `tools` 5/5,
+  `plugins-chat` 4/4, `chat` 17/18 — "the platform admin sees credits…" signs in as our team's shared account, whose
+  two-step key this run must not reset (another agent's runs use it); not a regression of this change. Captures (light,
+  dark, phone) looked at: run form, the administration's dialog, scenario H, scenario L (calls, budget).
+- **Performance** (PERFORMANCE_BASELINE §7.17): `/chat` first load +110 B gzip (budget +1 KB); the run report 1.5 KB on
+  demand; `/apps/[id]` +805 B, `/admin/agents` +936 B; cold loads and an ordinary answer unchanged within noise
+  (24 alternated samples per side, order flipped each round; the perf spec's readiness check timed out on both builds).
+- **Problems met**: the simulated model read a call's JSON only without `]` (an e-mail's recipients are a list): it
+  now reads up to `}]]`; the administration's "Adapter" dialog had no scroll once taller than the screen (fixed); a
+  select's listbox hides the dialog from the accessibility tree (an e2e check moved before opening it).
+- **Next**: APP-18 ("Lancer une appli" workflow node with a call-graph check), APP-16 (an agent from one sentence),
+  APP-17 (test runs), real apps once the OAuth apps exist (DEP #6).
+
 ## 2026-11-30 — Chat parity 17.2 and 17.3, Mission 22: workflows from the chat, guided mode, the cost of a run
 - **Why**: docs/CHAT_PARITY.md CP-44, CP-45 (P1); MASTER_PLAN §22 (scenario E); FEATURE_MATRIX CHAT-25, CHAT-26, WF-05, WF-10, SCN-E.
 - **What**: (1) a rule-based detector of a wish to repeat (`workflows/schedule-intent.ts`, FR/EN) and the "Planifier"

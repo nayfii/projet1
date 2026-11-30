@@ -12,6 +12,7 @@ import { getToolEditorContext, reachableClients } from "@/modules/agents/server/
 import { AgentBadges } from "@/modules/agents/ui/agent-badges";
 import { RunForm } from "@/modules/agents/ui/run-form";
 import { agentText, type DynamicT } from "@/modules/agents/labels";
+import { connectedKinds } from "@/modules/integrations/server/chat-tools";
 
 const UUID = /^[0-9a-f-]{36}$/i;
 
@@ -31,10 +32,12 @@ export default async function ToolPage({ params, searchParams }: PageProps<"/app
   const agent = UUID.test(id) ? await getAgent(ctx, id) : null;
   if (!agent) notFound();
   const supabase = await createClient();
-  const [clients, editor, { data: features }] = await Promise.all([
+  const [clients, editor, { data: features }, kinds] = await Promise.all([
     reachableClients(ctx),
     getToolEditorContext(ctx),
     supabase.from("company_ai_settings").select("dictation_enabled").eq("company_id", ctx.active.companyId).maybeSingle(),
+    // Mission 23: which of the app's connected apps this person has connected (read only when it uses some).
+    agent.appTools.length ? connectedKinds(supabase, ctx).catch(() => []) : Promise.resolve([]),
   ]);
   const canDelete = !agent.builtin && (agent.mine || (agent.visibility !== "private" && hasScope(ctx.active, "agents")));
 
@@ -51,6 +54,7 @@ export default async function ToolPage({ params, searchParams }: PageProps<"/app
       />
       <RunForm agent={agent} clients={clients} editor={editor} canDelete={canDelete} initialClient={typeof client === "string" ? client : undefined}
         dictation={features?.dictation_enabled ?? true}
+        connectedKinds={kinds}
       />
     </PageContainer>
   );

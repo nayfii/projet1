@@ -313,5 +313,15 @@ test("the chat works on a phone", async ({ browser }) => {
   await mobile.goto(conversationUrl);
   await expect(mobile.getByRole("textbox", { name: "Écrivez votre message…" })).toBeVisible();
   await shot(mobile, "33-mobile-chat");
+  // A model chosen by name is longer than "Auto": its name gives way, the header never runs off the screen.
+  await mobile.getByRole("button", { name: "Choisir le modèle" }).first().click();
+  const named = mobile.getByRole("menuitem").filter({ hasNotText: "Auto" }).and(mobile.locator(":not([data-disabled])"));
+  await named.last().click();
+  await expect(mobile.getByRole("menu")).toHaveCount(0);
+  // The smallest phones still sold (320 px) leave the least room.
+  await mobile.setViewportSize({ width: 320, height: 640 });
+  expect(await mobile.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  const header = mobile.locator("header").filter({ has: mobile.getByRole("button", { name: "Choisir le modèle" }) }).first();
+  expect(await header.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
   await phone.close();
 });

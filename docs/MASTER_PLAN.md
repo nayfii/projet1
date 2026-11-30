@@ -39,7 +39,7 @@ database changes are additive migrations only (`migrations-safety.test.ts`); pro
 | 20 | Integration marketplace | 18 | **Done 2026-11-29** (catalogue by category, permissions in plain words, statuses incl. last sync and "En attente de validation", requests to the Owner, entries beyond P0 "Bientôt" only) | INTEGRATIONS.md |
 | 21 | Workflow execution engine | 07, 18 | **Done 2026-11-29** (approvals, parallel branches, error policy per step, budget and steps per run, chains that cannot loop, the clock in concurrent batches with lag). Left: e-mail notices (sender), the 1-minute clock (hosting) | R3, R5, WORKFLOWS.md |
 | 22 | Workflow builder & copilot | 21 | **Done 2026-11-30** (editor redone 2026-11-28; guided mode — one sentence, the proposal, missing connections with Plugins, Tester, Activer with the warning — in the same editor and copilot; cost estimate per run in credits from the catalogue; with CHAT_PARITY 17.2 and 17.3: scheduled tasks and a workflow from the chat). Left: real-model quality of the proposals (credit), connecting a missing app needs OAuth apps (DEP #6) | WORKFLOWS.md |
-| 23 | Agent engine | 08, 18, 21 | Planned | matrix AGT rows |
+| 23 | Agent engine | 08, 18, 21 | **Done 2026-11-30** (the apps framework extended: tools from the one registry by kind of data, five autonomy levels with a ceiling, the company's maximum per role and the person lowering only, a budget per run and a call limit that stop a loop, the run's report under each answer; scenarios H and L with the simulated provider). Left: a "Lancer une appli" workflow node (APP-18), a builder from one sentence (APP-16), test runs (APP-17), real apps (OAuth apps, DEP #6), defaults to confirm (DEP #15) | matrix AGT rows |
 | 24 | Cendr Meeting capture | 07, 06 | **Step A done 2026-11-29** (record / import, background transcription and report, link, chat with Source Proof, rights, deletion; docs/MEETINGS.md). Left: real-model checks (OpenAI credit), the worker hosted for video imports; step B | dictation pipeline to reuse |
 | 25 | Cendr Meeting intelligence | 24, 12 | **Step B done 2026-11-29** (speakers with manual correction, report templates per kind, actions with owner and state, follow-up draft sent only through a confirmation card, next meeting's brief, comparison, workflow trigger, access audit; docs/MEETINGS.md §11). Left: founder decisions (retention, consent, memory from meetings — DEP #12), real-model checks (OpenAI credit), CRM (needs a CRM plugin), step C | Meeting Minutes app to reuse |
 | 26 | Daily intelligence & home | 12, 18, 21 | **Done 2026-11-29** (HOME-01–07: Today, À regarder, Reprendre, Agenda et e-mails, shortcuts by role; every list from its own module with the person's session, streamed, no model call). Left: scenario G's real mail and calendar (OAuth apps, DEPENDENCIES #6), PM tools | home page, Studio overview patterns |
@@ -195,6 +195,40 @@ the native design of each, priorities P0–P3, steps 14.1–17.5 with tests, per
   connection for real (OAuth apps, DEP #6), the 1-minute clock (hosting), monthly schedules (the trigger has none).
 ### 23 — Agent engine
 - **Plan**: agents = apps + tools + memory scope + budget + autonomy level (Observe/Recommend/Draft/Execute with approval/Execute) on the engine of 08 and the registry of 18; approval inbox. **Acceptance**: scenario H and L (loop stopped by budget).
+- **Done 2026-11-30** (docs/ARCHITECTURE.md §A3 "Agent engine" and Part B §4.5 for what was extended and why; migration
+  `20261130500001_agent_engine.sql`, additive): **no second agent system** — an app (built-in agent or team tool) keeps
+  its instructions, form, models, memory scope and output format, and gains:
+  (1) **tools from the one registry** — `agents.tools` names kinds of data (`apps.email`, `apps.calendar`, `apps.files`,
+  `apps.messages`, `apps.pages`, `apps.designs`, besides `attachments`), whatever provider is connected; Meeting Prep reads
+  agenda, mail and files, Email Responder mail, Proposal Writer and Weekly Dashboard files; team tools tick them in the
+  editor ("Applis connectées"). (2) **Autonomy levels** (`agents/autonomy.ts`): Observer, Recommander, Brouillon (writes
+  refused, nothing stored), Exécuter avec validation (every write a card — Mission 18's — in the conversation and the
+  home's "Aujourd'hui", no new inbox), Exécuter (writes run at once through the single door, except e-mails and
+  invitations: still a card). **Who sets it**: the app's default (built-ins Brouillon, the e-mail reply and team tools
+  that may write Exécuter avec validation), its ceiling at launch (legal, accounting, finance, e-mail or calendar: never
+  above Exécuter avec validation), the company's maximum per role (Administration → Agents et outils: "Adapter" for
+  built-ins, "Autonomie" for shared team tools), the person lowering it in the run form, never raising it (SQL guard on
+  `conversations.agent_autonomy` and our server on every turn). The Application Review Assistant stays hidden.
+  (3) **Budget per run** (`CreditBudget`): the company's, else our team's `agent_run_credits` (300, console → Modèles)
+  for a run that may loop; **loops bounded** by 6 app calls and by the budget — the engine stops before the step that
+  would go past it (`ChatTools.stopAfter`, AI SDK `stopWhen`; the answer is kept, charged, and says why).
+  (4) **Visibility**: each answer keeps its run report (`context_meta.agent_run`), shown under it in words (level, each
+  call and its outcome, actions out of the limit, credits out of the budget, why it stopped) with the apps' sources and
+  the cards. (5) **Safety**: the chat turn's own Hide, rights, memory scope, group intersection (personal connections
+  never in a group), `asData` for what apps return; the level's line in the app's block of the stable system prompt.
+- **Tests**: unit `agent-engine.test.ts` (level resolution: ceiling, company maximum per role, person lowering only;
+  write modes; report; stop conditions), `engine.test.ts` (+3: a loop stops before the step past its budget),
+  `tool-registry.test.ts` (apps' tools are registry kinds); integration `agent-engine.test.ts` (11: defaults and ceiling,
+  company maximum, a person cannot raise a level by the form, the database or a turn; a write at Draft never runs; at
+  Exécuter avec validation a card that runs only once confirmed and is listed in "Aujourd'hui"; at Exécuter a channel
+  post runs at once; call limit; budget stop; group intersection; company isolation; our team reads nothing); e2e
+  `agent-engine.spec.ts` (5: the app made from a conversation with its connected apps, the administration's levels,
+  scenario H, scenario L with the call limit and the budget).
+- **Measures** (PERFORMANCE_BASELINE §7.17): `/chat` first load +110 B gzip (budget +1 KB); the run report 1.5 KB gzip on
+  demand; ordinary chat turns unchanged (one more column read with the conversation).
+- **Left**: a "Lancer une appli" workflow node with its call-graph check (APP-18), an agent builder from one sentence
+  (APP-16), agent test runs (APP-17), lowering the level inside a running conversation (only when starting it), real
+  reads and writes (OAuth apps, DEP #6), the defaults to confirm (DEP #15).
 
 ### 24–25 — Cendr Meeting (founder's decision 2026-11-29: a first version, then the rest — nothing dropped)
 Reuses dictation's capture and transcription, the Meeting Minutes app, clients/projects, memory and the chat.

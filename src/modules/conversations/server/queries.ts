@@ -11,6 +11,7 @@ import { isHideMode, type HideCounts, type Span } from "@/modules/hide/categorie
 import { isMemoryTrace, toLearningState, type LearningState, type SourceProof } from "@/modules/memory/types";
 import { isConfrontation } from "@/modules/confronter/types";
 import { PROVIDER_IDS, type ProviderId } from "@/modules/providers/types";
+import { agentRunOf } from "@/modules/agents/run-report";
 
 const STALE_STREAM_MS = 5 * 60 * 1000;
 
@@ -306,6 +307,7 @@ async function loadTimeline(supabase: UserClientLike, conversationId: string, { 
     ),
     appSources: appSourcesOf(m.context_meta),
     appActions: actionsByMessage.get(m.id) ?? [],
+    agentRun: agentRunOf(m.context_meta),
     confrontation: isConfrontation(m.confrontation) ? m.confrontation : null,
     memory: isMemoryTrace((m.context_meta as { memory?: unknown } | null)?.memory) ? (m.context_meta as { memory: TimelineMessage["memory"] }).memory : null,
     learning: learningByMessage.get(m.id) ?? null,

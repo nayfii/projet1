@@ -6,6 +6,7 @@ import type { Confrontation, ConfrontationStage } from "@/modules/confronter/typ
 import type { ResearchStepStatus } from "@/modules/research/types";
 import type { MemoryTrace, SourceProof } from "@/modules/memory/types";
 import type { AppActivity, PluginActionView, PluginSource } from "@/modules/integrations/chat";
+import type { AgentRunReport } from "@/modules/agents/run-report";
 
 /**
  * Wire format of POST /api/chat: one JSON object per line (NDJSON).
@@ -70,6 +71,8 @@ export type ChatStreamEvent =
       pluginSources?: PluginSource[];
       /** Writes the answer proposed: cards the person confirms (shown to them only). */
       pluginActions?: PluginActionView[];
+      /** An app's run (Mission 23): its level, its calls in words, its credits and why it stopped early. */
+      agentRun?: AgentRunReport;
       /** The answer as stored when our server rewrote it (a new passage put back into its artifact: CHAT_PARITY 16.2). */
       content?: string;
     }

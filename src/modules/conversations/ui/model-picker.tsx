@@ -60,10 +60,12 @@ export function ModelPicker({
         disabled={disabled}
         aria-label={t("modelPicker")}
         className={cn(
-          "flex shrink-0 items-center gap-1.5 transition-colors disabled:opacity-50",
+          "flex items-center gap-1.5 transition-colors disabled:opacity-50",
+          // In the header the name gives way (truncated) before the header's other controls: on a phone a long
+          // model name otherwise pushed the row wider than the screen.
           header
-            ? "h-9 max-w-[min(18rem,60vw)] rounded-lg px-2 text-[17px] text-foreground hover:bg-accent data-[state=open]:bg-accent"
-            : "h-8 max-w-56 rounded-full pr-2.5 pl-1 text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground",
+            ? "h-9 min-w-0 max-w-[min(18rem,60vw)] rounded-lg px-2 text-[17px] text-foreground hover:bg-accent data-[state=open]:bg-accent"
+            : "h-8 max-w-56 shrink-0 rounded-full pr-2.5 pl-1 text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground",
         )}
       >
         {/* Switching model: the new logo and name slide in softly where the old ones were. */}

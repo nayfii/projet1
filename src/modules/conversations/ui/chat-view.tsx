@@ -619,6 +619,7 @@ export function ChatView(props: Props) {
                       appActivity: null,
                       appSources: event.pluginSources ?? [],
                       appActions: event.pluginActions ?? [],
+                      agentRun: event.agentRun ?? null,
                       // Images the answer made: shown in it, like ChatGPT.
                       attachments: event.images?.length
                         ? event.images.map((image) => ({ id: image.id, filename: image.filename, kind: "image" as const, truncated: false, generated: true }))
