@@ -61,6 +61,11 @@ import type { AppActivity, PluginSource } from "@/modules/integrations/chat";
 import type { AutoCategory } from "@/modules/hide/categories";
 import { MAX_PASSAGE_CHARS, withSelection } from "@/modules/artifacts/edit";
 import { openedArtifact, passageComposer, selectionTurn, turnArtifact, type ArtifactTurn } from "@/modules/artifacts/server/chat-turn";
+// Deep research (CHAT_PARITY 17.4): its own turn kind, prepared by the same stages as an answer.
+import { RESEARCH_LIMITS, researchCredits, type ResearchCost, type ResearchPlan } from "@/modules/research/types";
+import { quoteResearch } from "@/modules/research/server/quote";
+import { runResearch } from "@/modules/research/server/run";
+import { takeRateLimit } from "@/modules/usage/server/rate-limit";
 
 const MODEL_CHOICE = /^[a-z0-9][a-z0-9._-]{1,62}$/;
 
@@ -111,6 +116,17 @@ export const chatRequestSchema = z
           .optional(),
       })
       .optional(),
+    // "Recherche approfondie" (CHAT_PARITY 17.4): the plan the person read and edited (its title, one line per search). The
+    // message is the question; the searches run after it is saved and masked, each line masked like the message.
+    research: z
+      .object({
+        title: z.string().trim().min(1).max(RESEARCH_LIMITS.titleChars),
+        steps: z.array(z.string().trim().min(1).max(RESEARCH_LIMITS.stepChars)).min(RESEARCH_LIMITS.minSteps).max(RESEARCH_LIMITS.maxSteps),
+        // The model the plan's dialog named and priced (Auto may route the same question elsewhere a moment later); the
+        // company's rules are checked again by the gate.
+        model: z.string().regex(MODEL_CHOICE).optional(),
+      })
+      .optional(),
     // Hide: modes for this message and, in Manual mode, the values blurred or left visible.
     hide: z
       .object({
@@ -123,15 +139,17 @@ export const chatRequestSchema = z
   .refine((v) => [v.message, v.regenerate, v.confront].filter(Boolean).length === 1)
   .refine((v) => !v.silent || Boolean(v.message))
   .refine((v) => !v.result || (Boolean(v.message) && (v.silent === true || v.result.of === FORM_RESULT)))
-  .refine((v) => !v.artifact || (Boolean(v.message) && !v.silent));
+  .refine((v) => !v.artifact || (Boolean(v.message) && !v.silent))
+  .refine((v) => !v.research || (Boolean(v.message) && !v.silent && !v.result && !v.artifact && !v.image));
 
 export type ChatRequestInput = z.infer<typeof chatRequestSchema>;
 
 /** What the turn does once prepared (the turn's log line, docs/OBSERVABILITY.md). */
-export type TurnKind = "answer" | "confront" | "image" | "post";
+export type TurnKind = "answer" | "confront" | "image" | "post" | "research";
 
 type Prepared =
-  | { ok: false; error: ChatRequestError; status: number }
+  /** `retryAfter`: rate_limited, the seconds to wait (the route answers 429 with them). */
+  | { ok: false; error: ChatRequestError; status: number; retryAfter?: number }
   /** `afterwards`: work that runs once the answer is streamed and saved (learning), never delaying it. */
   | { ok: true; kind: TurnKind; run: () => AsyncGenerator<ChatStreamEvent>; afterwards?: () => Promise<void> };
 
@@ -330,7 +348,7 @@ async function turnScope(ctx: MemberContext, input: ChatRequestInput): Promise<T
   // A conversation about a meeting (its own session: the meeting's read rule, the group's intersection).
   const meeting = ahead(readMeetingLink(supabase, input.conversationId).catch(() => null));
   // Connected apps (Mission 18): only an answer to a message or Regenerate may use them.
-  const pluginConnections = ahead(input.confront || input.silent || input.image ? Promise.resolve([]) : readChatConnections(supabase, ctx).catch(() => []));
+  const pluginConnections = ahead(input.confront || input.silent || input.image || input.research ? Promise.resolve([]) : readChatConnections(supabase, ctx).catch(() => []));
 
   const { data: conversation } = await conversationRead;
   if (!conversation || conversation.company_id !== companyId) return fail("not_found", 404);
@@ -448,13 +466,15 @@ async function turnIntent(input: ChatRequestInput, scope: TurnScope): Promise<Tu
   // naming an assistant ("Coucou @Claude, …") hands that turn to it.
   const mention = input.message ? parseMention(newText) : null;
   // "Modifier ce passage" in the workspace (16.2) asks the AI too.
-  const aiRequested = !input.silent && (!group || Boolean(input.regenerate) || Boolean(input.confront) || mention !== null || named !== null || Boolean(input.artifact?.selection));
+  // A deep research is an explicit request too (CHAT_PARITY 17.4).
+  const aiRequested =
+    !input.silent && (!group || Boolean(input.regenerate) || Boolean(input.confront) || Boolean(input.research) || mention !== null || named !== null || Boolean(input.artifact?.selection));
 
   // Images: a request for an image (or the "Image" button) goes to ChatGPT's image model. A change
   // ("ajoute un chapeau") applies to the photo attached, else to the conversation's last image.
   let imageTurn: TurnIntent["imageTurn"] = null;
   // A filled form (CHAT_PARITY 15.3) is never a request for an image, whatever its fields say.
-  if (input.message && aiRequested && !agent && !input.result) {
+  if (input.message && aiRequested && !agent && !input.result && !input.research) {
     const attached = pending.filter((a) => a.kind === "image");
     const lastImage = attached.length
       ? null
@@ -493,6 +513,8 @@ type TurnModel = {
   confrontation: Extract<ConfrontPlan, { ok: true }> | null;
   /** The conversation's model choice saved (started here, awaited before the turn runs). */
   choiceSaved: Promise<unknown>;
+  /** Deep research (CHAT_PARITY 17.4): the plan, its light model and its cost, checked before anything is saved. */
+  research: { plan: ResearchPlan; light: CatalogModel; cost: ResearchCost } | null;
 };
 
 /** Model: the mentioned provider, else the explicit choice, else the conversation's; Auto routes with simple rules. Quotas before any call. */
@@ -513,6 +535,8 @@ async function turnModel(ctx: MemberContext, input: ChatRequestInput, scope: Tur
     if (!mentioned || (agent?.allowedModels.length && !agent.allowedModels.includes(mentioned.id))) return fail("model_not_allowed", 409);
     choice = mentioned.id;
   }
+  // A deep research runs with the model its plan's dialog named and priced.
+  if (input.research?.model) choice = input.research.model;
   const lastUser = [...base].reverse().find((r) => r.author_type === "user");
   const routedText = input.message ? newText : (lastUser?.content ?? "");
   const routedAttachments = (input.message ? pending : (lastUser?.attachments ?? [])) as AttachmentRow[];
@@ -520,11 +544,7 @@ async function turnModel(ctx: MemberContext, input: ChatRequestInput, scope: Tur
   let confrontation: TurnModel["confrontation"] = null;
   let route: RouterInput | null = null;
   if (input.confront) {
-    const historyChars = base.reduce(
-      (n, r) => n + r.content.length + ((r.attachments ?? []) as AttachmentRow[]).reduce((m, a) => m + (a.extracted_text?.length ?? 0), 0),
-      0,
-    );
-    const plan = await planConfrontation(companyId, historyChars, models);
+    const plan = await planConfrontation(companyId, historyCharsOf(base), models);
     if (!plan.ok) {
       if (plan.reason === "not_enough_models") return fail("confront_unavailable", 409);
       await logBlockedRequest(companyId, ctx.user.id, plan.reason);
@@ -575,11 +595,27 @@ async function turnModel(ctx: MemberContext, input: ChatRequestInput, scope: Tur
     resolution = { model: gate.model, routing: gate.routing };
   }
 
+  // Deep research: its own limit per person, web search on, and its estimate within the credits left (as Confronter).
+  let research: TurnModel["research"] = null;
+  if (input.research && resolution) {
+    const rate = await takeRateLimit("research", { companyId, userId: ctx.user.id }, supabase);
+    if (!rate.ok) return { ...fail("rate_limited", 429), retryAfter: rate.retryAfter };
+    // Not in an app's conversation (its instructions and models are its own; the composer does not offer it there).
+    if (agent || (await scope.aiSwitches)?.web_search_enabled === false) return fail("research_unavailable", 409);
+    const quote = await quoteResearch({ companyId, models, chosen: resolution.model, historyChars: historyCharsOf(base) + newText.length });
+    if (!quote.ok) {
+      await logBlockedRequest(companyId, ctx.user.id, quote.reason);
+      return fail(quote.reason === "quota_user" ? "quota_exceeded_user" : "quota_exceeded_company", 402);
+    }
+    if (researchCredits(quote.cost, input.research.steps.length) > quote.remaining) return fail("research_too_expensive", 402);
+    research = { plan: { title: input.research.title, steps: input.research.steps }, light: quote.light, cost: quote.cost };
+  }
+
   const choiceSaved =
     input.modelChoice && input.modelChoice !== conversation.model_choice
       ? ahead(supabase.from("conversations").update({ model_choice: input.modelChoice }).eq("id", conversation.id))
       : Promise.resolve(null);
-  return { ok: true, models, lastUser, routedText, resolution, confrontation, choiceSaved, choice, route };
+  return { ok: true, models, lastUser, routedText, resolution, confrontation, choiceSaved, choice, route, research };
 }
 
 // ─── Stage 4 · context: Hide, the person's message, history, memory ──────────
@@ -588,6 +624,8 @@ type TurnContext = {
   base: HistoryRow[];
   masker: Masker | null;
   hideModes: HideMode[];
+  /** The person's Manual choices for this message (blurred, left visible): a research's plan lines follow them too. */
+  hideChoices: { blur: string[]; unblur: string[] };
   /** The company's automatic categories (Hide): what an app's result is masked for, like a document. */
   autoCategories: ReadonlySet<AutoCategory>;
   userMessage: Extract<ChatStreamEvent, { type: "meta" }>["userMessage"];
@@ -937,6 +975,7 @@ async function turnContext(
     base,
     masker,
     hideModes,
+    hideChoices: { blur: input.hide?.blur ?? [], unblur: input.hide?.unblur ?? [] },
     autoCategories,
     userMessage,
     company: { name: companyRes.data?.name ?? ctx.active.companyName, industry: companyRes.data?.industry, description: promptFacts.companyDescription },
@@ -983,7 +1022,7 @@ async function turnTools(
   // Connected apps (Mission 18): the person's usable connections, and what this message may need of them
   // (described in the per-turn context). Not in an app's conversation (Mission 23) nor in Confronter.
   const plugins: ChatPluginTurn | null =
-    !agent && !confrontation && resolution
+    !agent && !confrontation && !model.research && resolution
       ? planChatPlugins({
           ctx,
           supabase,
@@ -1062,6 +1101,36 @@ async function turnTools(
 
   const { model: chosen, routing } = resolution!;
   const routingInfo: RoutingInfo | null = routing ? toRoutingInfo(routing) : null;
+
+  // Deep research (CHAT_PARITY 17.4): the same context (Hide, the group's shared history, the permitted memory), then
+  // the searches and the report instead of one answer.
+  if (model.research) {
+    // The person's question, as saved and masked in the context stage.
+    const question = [...context.base].reverse().find((r) => r.author_type === "user")!;
+    const research = model.research;
+    return {
+      ok: true,
+      kind: "research",
+      run: () =>
+        runResearch({
+          ctx,
+          conversationId: conversation.id,
+          question: question.masked_content ?? question.content,
+          plan: research.plan,
+          hide: { masker, modes: context.hideModes, autoCategories: context.autoCategories, blur: context.hideChoices.blur, unblur: context.hideChoices.unblur },
+          model: chosen,
+          routing: routingInfo,
+          light: research.light,
+          context: built,
+          knowledge,
+          shownPlaceholders,
+          contextLimited: group && (historyLimited || memoryLimited),
+          memory: memory?.trace ?? null,
+          cost: research.cost,
+          locale: context.locale,
+        }),
+    };
+  }
   // Failover (Mission 09): when the model has an outage before writing anything, Auto answers with another
   // allowed model, an explicit choice only if the company allows it — within the app's own models, and never
   // with a provider a memory given here is kept away from.
@@ -1129,6 +1198,11 @@ async function turnTools(
         compose: workspace ? passageComposer(workspace, protect) : null,
       }),
   };
+}
+
+/** Characters of history a turn sends (messages and their files' text), as `history-chars.ts` counts them. */
+function historyCharsOf(rows: HistoryRow[]): number {
+  return rows.reduce((n, r) => n + r.content.length + ((r.attachments ?? []) as AttachmentRow[]).reduce((m, a) => m + (a.extracted_text?.length ?? 0), 0), 0);
 }
 
 /** The routing decision as stored with the answer and shown in its reason line. */

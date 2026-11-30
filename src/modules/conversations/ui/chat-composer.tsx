@@ -4,7 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { ArrowUpIcon, AtSignIcon, ImageIcon, LayoutGridIcon, PaperclipIcon, PlusIcon, SquareIcon, XIcon } from "lucide-react";
+import { ArrowUpIcon, AtSignIcon, ImageIcon, LayoutGridIcon, PaperclipIcon, PlusIcon, SquareIcon, GlobeIcon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -60,6 +60,8 @@ export type ComposerDraft = {
   attachments: PendingAttachment[];
   /** "Image": the next message asks ChatGPT's image model for an image. */
   imageMode: boolean;
+  /** "Recherche approfondie" (CHAT_PARITY 17.4): the next message is the question of a deep research (its plan first). */
+  researchMode: boolean;
   /** Something to send, and nothing in the way (an answer being written, a file uploading, no rights). */
   canSend: boolean;
   hide: HideComposerState;
@@ -67,7 +69,7 @@ export type ComposerDraft = {
 
 export type ComposerHandle = {
   draft: () => ComposerDraft;
-  /** The message is on its way: the text, the files and Image mode are cleared. */
+  /** The message is on its way: the text, the files, Image mode and research mode are cleared. */
   clear: () => void;
   /** Refused before anything was saved: the text and files come back. */
   restore: (text: string, attachments: PendingAttachment[]) => void;
@@ -166,6 +168,8 @@ export const ChatComposer = React.memo(function ChatComposer({
   const [slashDismissed, setSlashDismissed] = React.useState(false);
   // "Image": the next message asks ChatGPT's image model for an image (also detected from the text).
   const [imageMode, setImageMode] = React.useState(false);
+  // "Recherche approfondie": the next message asks for a plan of web searches, then a report (one or the other with Image).
+  const [researchMode, setResearchMode] = React.useState(false);
   // While dictating, the recording bar takes the whole toolbar line (nothing overlaps).
   const [dictating, setDictating] = React.useState(false);
   // What is being dictated, shown under the message box while the person talks.
@@ -186,11 +190,12 @@ export const ChatComposer = React.memo(function ChatComposer({
   const canSend = !busy && !pendingElsewhere && !inputBlocked && !uploading && (input.trim().length > 0 || attachments.some((a) => a.id));
 
   React.useImperativeHandle(ref, () => ({
-    draft: () => ({ text: input, attachments, imageMode, canSend, hide }),
+    draft: () => ({ text: input, attachments, imageMode, researchMode, canSend, hide }),
     clear: () => {
       setInput("");
       setAttachments([]);
       setImageMode(false);
+      setResearchMode(false);
     },
     restore: (text, files) => {
       setInput(text);
@@ -547,7 +552,7 @@ export const ChatComposer = React.memo(function ChatComposer({
               hide.setSelection(selected.length >= 2 ? selected : null);
             }}
             rows={1}
-            placeholder={imageMode ? t("imagePlaceholder") : group ? tCollab("groupPlaceholder") : t("placeholder")}
+            placeholder={imageMode ? t("imagePlaceholder") : researchMode ? t("researchPlaceholder") : group ? tCollab("groupPlaceholder") : t("placeholder")}
             aria-label={group ? tCollab("groupPlaceholder") : t("placeholder")}
             className={cn(
               TEXTAREA_LAYOUT,
@@ -592,9 +597,32 @@ export const ChatComposer = React.memo(function ChatComposer({
                 {tApps("picker")}
               </DropdownMenuItem>
               {images && !inAgent ? (
-                <DropdownMenuCheckboxItem checked={imageMode} onCheckedChange={(on) => setImageMode(on === true)}>
+                <DropdownMenuCheckboxItem
+                  checked={imageMode}
+                  onCheckedChange={(on) => {
+                    setImageMode(on === true);
+                    if (on === true) setResearchMode(false);
+                  }}
+                >
                   <ImageIcon className="size-4 text-muted-foreground" />
                   {t("imageModeHint")}
+                </DropdownMenuCheckboxItem>
+              ) : null}
+              {!inAgent ? (
+                <DropdownMenuCheckboxItem
+                  checked={researchMode}
+                  onCheckedChange={(on) => {
+                    setResearchMode(on === true);
+                    if (on === true) {
+                      setImageMode(false);
+                      // The plan's dialog and the progress are fetched now: they show at once when needed.
+                      void import("@/modules/research/ui/research-dialog").catch(() => undefined);
+                      void import("@/modules/research/ui/research-progress").catch(() => undefined);
+                    }
+                  }}
+                >
+                  <GlobeIcon className="size-4 text-muted-foreground" />
+                  {t("researchModeHint")}
                 </DropdownMenuCheckboxItem>
               ) : null}
             </DropdownMenuContent>
@@ -616,6 +644,26 @@ export const ChatComposer = React.memo(function ChatComposer({
               >
                 <ImageIcon />
                 {t("imageMode")}
+                <XIcon className="size-3.5 opacity-70" />
+              </Button>
+            </Tooltip>
+          ) : null}
+          {researchMode && !inAgent ? (
+            <Tooltip content={t("researchModeOff")}>
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-pressed
+                aria-label={t("researchModeOff")}
+                disabled={inputBlocked}
+                onClick={() => {
+                  setResearchMode(false);
+                  textarea.current?.focus();
+                }}
+                className="h-8 gap-1.5 rounded-full px-2.5 text-[13px] text-brand hover:bg-brand-soft"
+              >
+                <GlobeIcon />
+                <span className="hidden @sm:inline">{t("researchMode")}</span>
                 <XIcon className="size-3.5 opacity-70" />
               </Button>
             </Tooltip>

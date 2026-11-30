@@ -44,6 +44,8 @@ export const CLIENT_NAMESPACES = {
     "profile",
     "quota",
     "render",
+    // Deep research's dialog and progress (CHAT_PARITY 17.4), loaded with them.
+    "research",
     "shell",
     "sources",
     "tools",

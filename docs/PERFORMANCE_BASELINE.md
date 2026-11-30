@@ -988,3 +988,44 @@ comparison still checked there, +790 B without). Each lazy view costs about 120 
 |---|---:|---:|
 | One key typed → its results changed before the next frame (e2e, desktop, 3 runs) | yes; 5.2–14.2 ms to that frame | one frame |
 | 1,000 recomputations of 12 chained results (unit, Node) | < 1 ms each | — |
+
+### 7.15 Read aloud and deep research (CHAT_PARITY 17.1 and 17.4, 2026-11-30)
+
+*Method*: production builds of the starting tree (`f5e0b25`, built again from a clean copy: its `/chat` first load
+reads 492,446 B both times) and of each step of the change; first-load chunks of `.next/diagnostics/route-bundle-stats.json`
+gzipped at level 6 (§7.14's script), the first load's modules compared one by one (each Turbopack module factory parsed
+with acorn) to find what moved; on-demand chunks found by a string only they hold. Times: a local spec (not committed:
+`next start` on :3700, simulated provider, desktop Chromium) measuring in the page the click on "Envoyer" → the answer's
+first words, 8 ordinary turns after a warm-up, the starting build (:3701) and the change (:3700) alternated three times;
+the research's click on "Lancer" → the first progress line drawn, in `e2e/research.spec.ts` (in-page clock).
+Load average 2–4 during the runs (another agent's work on the same machine): differences under ~20 ms are noise.
+
+| Code (build, gzip 6) | Before | After |
+|---|---:|---:|
+| `/chat`, `/chat/[id]` first load | 492,446 B | 492,578 B: **+132 B** |
+| Shared by all routes | 234,194 B | 233,937 B (−257 B: modules regrouped) |
+| On demand: read-aloud player (with `speech.ts`) · research plan dialog · research progress · Confronter's dialog | — | 3,017 B (2.9 KB) · 2,506 B · 1,104 B · 1,588 B |
+
+How the +132 B was reached (each build measured): the first version imported `exports/blocks.ts` (`markdownToBlocks`,
+already in the first load) from the read-aloud chunk; Turbopack then split the hoisted Markdown group in five modules
+(the `react-markdown` / `remark` / registry group: 153.6 K characters became 32.9 K + 56.0 K + 49.9 K + 10.4 K + …) —
+**+4,507 B**. The blocks are now computed by `message-item.tsx` on the click and handed to the player (`speech.ts` only
+imports types): **+1,276 B**, the rest being the features' own code in the first load (the "+" menu item and its pill,
+`send`'s research path and its progress events, the answer's read-aloud button and lazy loaders, the research error
+lines) plus the estimate dialog shared by Confronter and the research (a module of its own once two chunks use it) and
+a new icon (Telescope, 0.65 K characters). With the globe icon already in the first load (the web pages under an
+answer) and **Confronter's dialog loaded on first use** (it was in every chat's first load; now `React.lazy`, kept
+mounted once opened so it still closes with its motion): **+132 B** for both features. Rule kept in ARCHITECTURE §A1.9:
+never import a first-load module from a lazy chunk without measuring.
+
+| Time (simulated provider) | Before | After | Budget |
+|---|---:|---:|---:|
+| Ordinary turn, click → first words (median of 8; three alternated pairs) | 112 · 127 · 115 ms | 99 · 97 · 114 ms | ≤ 300 ms (time to first token) |
+| Ordinary turn, same, earlier passes on a quieter machine (load 0.5) | 98 · 96 · 114 ms | — | |
+| Research, click on "Lancer" → first progress line drawn (5 runs) | — | 125 · 147 · 242 · 257 · 158 ms | ≤ 300 ms |
+| Research turn, our server before `meta` (`chat.turn` stages scope + intent + model + context + tools, 6 turns) | — | 84–184 ms (median 133) | |
+
+Nothing was added to ordinary turns: the research's reads (its limit, the quote's credits and rates) run only when a
+request carries `research`; an answer's actions gain one button (no work until clicked). The first progress line
+comes right after `meta` (before any model call); the plan's dialog and the progress' chunks are fetched when the person
+chooses "Recherche approfondie", so the first progress line does not wait for a chunk.

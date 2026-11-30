@@ -87,6 +87,7 @@ const KNOWN = new Set<string>([
   "settings_web_search_rate",
   "settings_avatar_rate",
   "settings_image_rate",
+  "settings_research_rate",
   // Workflows (Mission 21): turned on, paused, deleted, webhook secret, approvals — ids only, never content.
   "workflow_activated",
   "workflow_paused",
