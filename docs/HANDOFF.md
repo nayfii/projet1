@@ -45,10 +45,10 @@ Do not reread the whole repository: docs/ARCHITECTURE.md maps it.
 
 ## Next exact action
 1. Merge each agent branch when it reports. Run typecheck, lint, unit, integration, build and full e2e. Push, then watch CI.
-2. No agent running. Merged 2026-11-30: Mission 23 (agent engine: autonomy levels, budgets, the run's report) and Mission 28 pass 2 (blocks no longer drawn twice when a conversation opens, newest 100 messages with "load older", console lists paged on the server, appearance cookies written by the browser). 17.5 (code execution) waits for the founder's choice.
+2. In progress (agents, in worktrees): Mission 27c, the motion pass guided by the motion skills (port 3700); Mission 28 pass 3, the home's and the conversation page's server time (port 3800). Merged 2026-11-30: Mission 23 (agent engine: autonomy levels, budgets, the run's report) and Mission 28 pass 2 (blocks no longer drawn twice when a conversation opens, newest 100 messages with "load older", console lists paged on the server, appearance cookies written by the browser). 17.5 (code execution) waits for the founder's choice.
 3. Remaining, in plan order:
    - 19 is blocked by the OAuth apps;
    - Meeting C (blocked);
-   - 27b and 27c (accessibility, the global motion pass with the skills);
-   - 28 pass 3: fewer round trips for the home (about ten SQL functions used by the modules themselves, MASTER_PLAN 28), the conversation page's server time (content under 300 ms, PERFORMANCE_BASELINE §7.18 decision), the sidebar fold, the workflow editor on a slow device, low-end first visits;
+   - 27b (accessibility and automated visual checks);
+   - after 28 pass 3: the sidebar fold, the workflow editor on a slow device, low-end first visits;
    - 29, 30;
