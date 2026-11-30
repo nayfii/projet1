@@ -2,6 +2,7 @@ import "server-only";
 import { cache } from "react";
 import type { MemberContext } from "@/lib/auth/guards";
 import { createClient, type UserClient } from "@/lib/supabase/server";
+import type { Json } from "@/lib/supabase/database.types";
 import { fakeProviderEnabled, meetingTranscriptionModel } from "@/lib/env";
 import { isSpeakerModel } from "@/modules/dictation/server/transcribe";
 import type { PluginActionView } from "@/modules/integrations/chat";
@@ -72,16 +73,19 @@ function toSummary(r: ListRow, meId: string): MeetingSummary {
   };
 }
 
-/** The meetings this person may read in their company, newest first (200 at most; older ones by search later; the home page asks for a few). */
+/** The rows of `public.meetings_list` (also read inside the home page's "Reprendre"): the list's columns, as `LIST_COLUMNS` reads one meeting. */
+export function meetingSummariesFrom(rows: Json | null | undefined, meId: string): MeetingSummary[] {
+  return ((rows ?? []) as unknown as ListRow[]).map((r) => toSummary(r, meId));
+}
+
+/**
+ * The meetings this person may read in their company, newest first (200 at most; older ones by search later; the home
+ * page asks for a few): `public.meetings_list`, security invoker.
+ */
 export async function listMeetings(ctx: MemberContext, limit = 200): Promise<MeetingSummary[]> {
   const supabase = await createClient();
-  const { data } = await supabase
-    .from("meetings")
-    .select(LIST_COLUMNS)
-    .eq("company_id", ctx.active.companyId)
-    .order("started_at", { ascending: false })
-    .limit(Math.min(Math.max(limit, 1), 200));
-  return ((data ?? []) as unknown as ListRow[]).map((r) => toSummary(r, ctx.user.id));
+  const { data } = await supabase.rpc("meetings_list", { p_company: ctx.active.companyId, p_limit: Math.min(Math.max(limit, 1), 200) });
+  return meetingSummariesFrom(data, ctx.user.id);
 }
 
 export type MeetingSegment = { id: string; position: number; startMs: number | null; endMs: number | null; approximate: boolean; speaker: string | null; text: string };
@@ -284,26 +288,23 @@ export async function actionAssignees(meetingId: string): Promise<{ userId: stri
 
 export type MyMeetingAction = { id: string; action: string; due: string | null; meetingId: string; meetingTitle: string; meetingDate: string };
 
+/** The rows of `public.meeting_actions_of_mine`, newest meetings first (also read inside the home page's "Aujourd'hui"). */
+export function myMeetingActionsFrom(rows: Json | null | undefined): MyMeetingAction[] {
+  type Row = { id: string; action: string; due: string | null; meeting: { id: string; title: string; started_at: string } };
+  return ((rows ?? []) as unknown as Row[])
+    .map((a) => ({ id: a.id, action: a.action, due: a.due, meetingId: a.meeting.id, meetingTitle: a.meeting.title, meetingDate: a.meeting.started_at }))
+    .sort((a, b) => b.meetingDate.localeCompare(a.meetingDate));
+}
+
 /**
  * "Mes actions de réunions": the actions assigned to this person, not done yet, in meetings they may still
- * read (RLS), newest meetings first. Data only — the home page (Mission 26) can list the same.
+ * read (RLS), newest meetings first (`public.meeting_actions_of_mine`). Data only — the home page (Mission 26) lists
+ * the same.
  */
 export async function myMeetingActions(ctx: MemberContext, limit = 50): Promise<MyMeetingAction[]> {
   const supabase = await createClient();
-  const { data } = await supabase
-    .from("meeting_actions")
-    .select("id, action, due, meeting:meetings!inner(id, title, started_at, company_id)")
-    .eq("owner_id", ctx.user.id)
-    .is("done_at", null)
-    .eq("meeting.company_id", ctx.active.companyId)
-    .order("created_at", { ascending: false })
-    .limit(limit);
-  return (data ?? [])
-    .map((a) => {
-      const meeting = a.meeting as unknown as { id: string; title: string; started_at: string };
-      return { id: a.id, action: a.action, due: a.due, meetingId: meeting.id, meetingTitle: meeting.title, meetingDate: meeting.started_at };
-    })
-    .sort((a, b) => b.meetingDate.localeCompare(a.meetingDate));
+  const { data } = await supabase.rpc("meeting_actions_of_mine", { p_company: ctx.active.companyId, p_limit: limit });
+  return myMeetingActionsFrom(data);
 }
 
 /** Logs that a colleague opened the meeting (access audit; the creator's own visits are not logged). */

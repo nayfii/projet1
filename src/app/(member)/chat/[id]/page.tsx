@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { requireMember } from "@/lib/auth/guards";
-import { getConversation } from "@/modules/conversations/server/queries";
+import { conversationClientId, getConversation } from "@/modules/conversations/server/queries";
 import { getChatPageData } from "@/modules/conversations/server/page-data";
 import { ChatView } from "@/modules/conversations/ui/chat-view";
 import { getConversationPeople, getEligibleColleagues, getMyHandover } from "@/modules/collaboration/server/queries";
@@ -19,28 +19,33 @@ export async function generateMetadata({ params }: PageProps<"/chat/[id]">): Pro
 }
 
 export default async function ChatPage({ params }: PageProps<"/chat/[id]">) {
-  const ctx = await requireMember();
   const { id } = await params;
   const valid = /^[0-9a-f-]{36}$/i.test(id);
-  // The screen's own data loads at the same time as the conversation (nothing in it depends on it).
-  const pageData = getChatPageData(ctx);
+  // What needs only the address starts before the session's context: each read is the person's own (RLS: nothing for
+  // a conversation they may not open), and nothing is used before `requireMember` lets the page through. The
+  // conversation itself (its row and its timeline) is the title's read, already started.
+  const conversationRead = valid ? getConversation(id) : Promise.resolve(null);
   const people = valid ? getConversationPeople(id) : Promise.resolve([]);
-  // What only needs the address starts with the conversation (RLS: nothing for one this person may not open).
   const handoverRead = valid ? getMyHandover({ conversationId: id }) : Promise.resolve(null);
   const meetingRead = valid ? meetingOfConversation(id).catch(() => null) : Promise.resolve(null);
+  const ctx = await requireMember();
+  // The screen's own data loads at the same time as the conversation (nothing in it depends on it).
+  const pageData = getChatPageData(ctx);
   // "1 tâche planifiée" in the header (CHAT_PARITY 17.2): this person's workflows posting here.
   const tasksRead = valid ? scheduledTasksFor(ctx, id).catch(() => []) : Promise.resolve([]);
+  // Colleagues who could join: the members at once, those of the conversation's client once its row is read.
+  const colleaguesRead = valid ? getEligibleColleagues(ctx, conversationClientId(id)) : Promise.resolve([]);
   // RLS returns nothing for a conversation the user may not see: a 404 that does not confirm it exists.
-  const conversation = valid ? await getConversation(id) : null;
+  const conversation = await conversationRead;
   if (!conversation || conversation.company_id !== ctx.active.companyId) {
     // Settle the requests started above before leaving.
-    await Promise.allSettled([pageData, people, handoverRead, meetingRead, tasksRead]);
+    await Promise.allSettled([pageData, people, handoverRead, meetingRead, tasksRead, colleaguesRead]);
     notFound();
   }
   const [data, participants, colleagues, handover, agent, meeting, tasks] = await Promise.all([
     pageData,
     people,
-    getEligibleColleagues(ctx, conversation.client_id),
+    colleaguesRead,
     handoverRead,
     conversation.agent_id ? getAgent(ctx, conversation.agent_id) : Promise.resolve(null),
     meetingRead,

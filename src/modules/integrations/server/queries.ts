@@ -1,6 +1,7 @@
 import "server-only";
 import type { MemberContext } from "@/lib/auth/guards";
 import { createClient } from "@/lib/supabase/server";
+import type { Json } from "@/lib/supabase/database.types";
 import { canGovernIntegrations, providerAvailability, type ProviderAvailability } from "./access";
 import { integrationsConfigured } from "./crypto";
 
@@ -82,22 +83,22 @@ export type PendingPluginAction = {
   sourceTitle: string | null;
 };
 
-/**
- * The confirmation cards waiting for this person, not expired, newest first, bounded. Read with their session:
- * a card is readable by the person who asked only, while they may still open its conversation or meeting.
- */
-export async function myPendingPluginActions(ctx: MemberContext, limit = 10): Promise<PendingPluginAction[]> {
-  const supabase = await createClient();
-  const { data } = await supabase
-    .from("chat_plugin_actions")
-    .select("id, provider, capability, expires_at, created_at, conversation_id, meeting_id, conversation:conversations!chat_plugin_actions_conversation_id_fkey(title), meeting:meetings!chat_plugin_actions_meeting_id_fkey(title)")
-    .eq("company_id", ctx.active.companyId)
-    .eq("requester_id", ctx.user.id)
-    .eq("status", "pending")
-    .gt("expires_at", new Date().toISOString())
-    .order("created_at", { ascending: false })
-    .limit(limit);
-  return (data ?? []).map((a) => ({
+/** A confirmation card as `public.my_pending_plugin_actions` returns it (migration 20261130700001). */
+type PendingPluginActionRow = {
+  id: string;
+  provider: string;
+  capability: string;
+  expires_at: string;
+  created_at: string;
+  conversation_id: string | null;
+  meeting_id: string | null;
+  conversation: { title: string | null } | null;
+  meeting: { title: string } | null;
+};
+
+/** The rows of `public.my_pending_plugin_actions` (also read inside the home page's "Aujourd'hui"). */
+export function pendingPluginActionsFrom(rows: Json | null | undefined): PendingPluginAction[] {
+  return ((rows ?? []) as unknown as PendingPluginActionRow[]).map((a) => ({
     id: a.id,
     provider: a.provider,
     capability: a.capability,
@@ -105,30 +106,29 @@ export async function myPendingPluginActions(ctx: MemberContext, limit = 10): Pr
     createdAt: a.created_at,
     conversationId: a.conversation_id,
     meetingId: a.meeting_id,
-    sourceTitle: (a.conversation as { title: string | null } | null)?.title ?? (a.meeting as { title: string } | null)?.title ?? null,
+    sourceTitle: a.conversation?.title ?? a.meeting?.title ?? null,
   }));
 }
 
-/** This person's own connections that need them: expired (reconnect) or in error. */
-export async function myConnectionProblems(ctx: MemberContext): Promise<{ id: string; provider: string; status: "expired" | "error"; accountLabel: string | null }[]> {
+/**
+ * The confirmation cards waiting for this person, not expired, newest first, bounded. Read with their session
+ * (`public.my_pending_plugin_actions`, security invoker): a card is readable by the person who asked only, while they
+ * may still open its conversation or meeting.
+ */
+export async function myPendingPluginActions(ctx: MemberContext, limit = 10): Promise<PendingPluginAction[]> {
   const supabase = await createClient();
-  const { data } = await supabase
-    .from("integration_connections")
-    .select("id, provider, status, account_label")
-    .eq("company_id", ctx.active.companyId)
-    .eq("owner_id", ctx.user.id)
-    .in("status", ["expired", "error"])
-    .order("updated_at", { ascending: false })
-    .limit(5);
-  return (data ?? []).map((c) => ({ id: c.id, provider: c.provider, status: c.status as "expired" | "error", accountLabel: c.account_label }));
+  const { data } = await supabase.rpc("my_pending_plugin_actions", { p_company: ctx.active.companyId, p_limit: limit });
+  return pendingPluginActionsFrom(data);
 }
 
-/** How many requests to allow a plugin wait for a decision (the Owner and "models" Admins see them; RLS). */
-export async function pluginRequestsToDecide(ctx: MemberContext): Promise<number> {
-  if (!canGovernIntegrations(ctx)) return 0;
-  const supabase = await createClient();
-  const { count } = await supabase.from("integration_requests").select("id", { count: "exact", head: true }).eq("company_id", ctx.active.companyId).eq("status", "pending");
-  return count ?? 0;
+/** This person's own connections that need them, expired (reconnect) or in error: the rows of `public.my_connection_problems`. */
+export function connectionProblemsFrom(rows: Json | null | undefined): { id: string; provider: string; status: "expired" | "error"; accountLabel: string | null }[] {
+  return ((rows ?? []) as unknown as { id: string; provider: string; status: string; account_label: string | null }[]).map((c) => ({
+    id: c.id,
+    provider: c.provider,
+    status: c.status as "expired" | "error",
+    accountLabel: c.account_label,
+  }));
 }
 
 /** Connections this person may read files through (picker in the chat and in memories). */

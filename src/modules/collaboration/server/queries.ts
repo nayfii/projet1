@@ -39,10 +39,14 @@ export async function getConversationPeople(conversationId: string): Promise<Par
 /**
  * Colleagues who could join a conversation (or receive a transfer): active members, and for a
  * conversation about a restricted client only those with access to it. The database re-checks.
+ * `clientId` may still be on its way (a conversation's page reads the conversation meanwhile): the members are read
+ * at once.
  */
-export async function getEligibleColleagues(ctx: MemberContext, clientId: string | null): Promise<Colleague[]> {
-  const [members, clients] = await Promise.all([listMembers(ctx.active.companyId), clientId ? listClients(ctx.active.companyId, { includeArchived: true }) : Promise.resolve([])]);
-  const client = clientId ? clients.find((c) => c.id === clientId) : null;
+export async function getEligibleColleagues(ctx: MemberContext, clientId: string | null | PromiseLike<string | null>): Promise<Colleague[]> {
+  const membersRead = listMembers(ctx.active.companyId);
+  const id = await clientId;
+  const [members, clients] = await Promise.all([membersRead, id ? listClients(ctx.active.companyId, { includeArchived: true }) : Promise.resolve([])]);
+  const client = id ? clients.find((c) => c.id === id) : null;
   return members
     .filter((m) => m.status === "active" && m.userId !== ctx.user.id)
     .filter((m) => !client || client.visibility === "open" || m.role === "owner" || client.assignees.some((a) => a.userId === m.userId))

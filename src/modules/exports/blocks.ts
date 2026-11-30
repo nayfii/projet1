@@ -110,11 +110,14 @@ function toBlocks(node: Node, source: string, options: ExportOptions): Block[] {
   }
 }
 
+/** The Markdown reader, built once (each answer drawn reads its own: a processor per call cost 15–25 % of a parse). */
+const reader = unified().use(remarkParse).use(remarkGfm).freeze();
+
 export function markdownToBlocks(answer: string, options: ExportOptions = {}): Block[] {
   // A formula ($$…$$, \(…\), \[…\]) goes into the file as its LaTeX, in code: Word and PDF draw no formula, and its
   // text would otherwise lose its backslashes and underscores to Markdown.
   const markdown = mathAsCode(answer);
-  const tree = unified().use(remarkParse).use(remarkGfm).parse(markdown) as Node;
+  const tree = reader.parse(markdown) as Node;
   return (tree.children ?? []).flatMap((c) => toBlocks(c, markdown, options)).filter((b) => !(b.type === "paragraph" && !plain(b.inlines)));
 }
 

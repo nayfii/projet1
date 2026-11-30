@@ -1,6 +1,7 @@
 import "server-only";
 import type { MemberContext } from "@/lib/auth/guards";
 import { createClient } from "@/lib/supabase/server";
+import type { Json } from "@/lib/supabase/database.types";
 import { myMemorySpaces, ownerNamesOf, type MemorySpace } from "./retrieval";
 import { DOCUMENT_LEASE_MINUTES } from "@/modules/lifecycle/rules";
 
@@ -162,30 +163,26 @@ export type MemoryTodo = {
 };
 
 /**
- * Current tasks and deadlines that may concern this person, newest first, bounded: in the memories they may read
- * (RLS on every row), not done, not of an archived client or project, written by them or naming them
- * (`firstName`, matched loosely here; the caller keeps those that really concern them, `home/rules.ts`).
+ * A first name as the tasks' filter takes it (`public.memory_todos_for`): letters only, so nothing of a profile can
+ * become part of a pattern; under two letters, only the person's own entries are read.
  */
-export async function memoryTodosFor(ctx: MemberContext, firstName: string | null, limit = 40): Promise<MemoryTodo[]> {
-  const supabase = await createClient();
-  // A name goes into the filter only as letters (no PostgREST syntax can come from a profile).
+export function todoWord(firstName: string | null): string | null {
   const word = (firstName ?? "").normalize("NFC").replace(/[^\p{L}'-]+/gu, "").slice(0, 40);
-  const filter = word.length >= 2 ? `author_id.eq.${ctx.user.id},attributes->>owner.ilike.*${word}*` : `author_id.eq.${ctx.user.id}`;
-  const { data } = await supabase
-    .from("memory_entries")
-    .select(
-      "id, kind, title, attributes, author_id, created_at, space_id, space:memory_spaces!memory_entries_space_id_company_id_fkey(kind, client:clients(name, archived_at), team:teams(name), project:projects(name, archived_at))",
-    )
-    .eq("company_id", ctx.active.companyId)
-    .in("kind", ["task", "deadline"])
-    .eq("status", "active")
-    .or(filter)
-    .order("created_at", { ascending: false })
-    .limit(limit);
-  return (data ?? []).flatMap((e) => {
+  return word.length >= 2 ? word : null;
+}
+
+/**
+ * Current tasks and deadlines that may concern this person, newest first, bounded: the rows of
+ * `public.memory_todos_for` (read inside the home page's "Aujourd'hui"), in the memories they may read (RLS on every
+ * row), written by them or naming them (matched loosely there; the caller keeps those that really concern them,
+ * `home/rules.ts`). Done ones and those of an archived client or project are left out here.
+ */
+export function memoryTodosFrom(rows: Json | null | undefined, meId: string): MemoryTodo[] {
+  type Row = { id: string; kind: string; title: string; attributes: Json | null; author_id: string | null; created_at: string; space_id: string; space: SpaceRef };
+  return ((rows ?? []) as unknown as Row[]).flatMap((e) => {
     const attributes = (e.attributes ?? {}) as { owner?: unknown; due?: unknown; date?: unknown; done?: unknown };
     if (attributes.done === true) return [];
-    const space = e.space as unknown as SpaceRef;
+    const space = e.space;
     if (space?.client?.archived_at || space?.project?.archived_at) return [];
     const due = typeof attributes.due === "string" ? attributes.due : typeof attributes.date === "string" ? attributes.date : null;
     return [
@@ -194,7 +191,7 @@ export async function memoryTodosFor(ctx: MemberContext, firstName: string | nul
         kind: e.kind as MemoryTodo["kind"],
         title: e.title,
         owner: typeof attributes.owner === "string" && attributes.owner.trim() ? attributes.owner.trim() : null,
-        authoredByMe: e.author_id === ctx.user.id,
+        authoredByMe: e.author_id === meId,
         due,
         createdAt: e.created_at,
         spaceId: e.space_id,
@@ -204,46 +201,28 @@ export async function memoryTodosFor(ctx: MemberContext, firstName: string | nul
   });
 }
 
-/** Documents this person added whose reading failed in the last 30 days (newest first, bounded). */
-export async function myFailedDocuments(ctx: MemberContext, limit = 5) {
-  const supabase = await createClient();
-  const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
-  const { data } = await supabase
-    .from("documents")
-    .select("id, filename, space_id, error_code, updated_at")
-    .eq("company_id", ctx.active.companyId)
-    .eq("uploaded_by", ctx.user.id)
-    .eq("status", "failed")
-    .gte("updated_at", since)
-    .order("updated_at", { ascending: false })
-    .limit(limit);
-  return (data ?? []).map((d) => ({ id: d.id, filename: d.filename, spaceId: d.space_id, errorCode: d.error_code, at: d.updated_at }));
+/** Documents this person added whose reading failed in the last 30 days, newest first: the rows of `public.my_failed_documents`. */
+export function failedDocumentsFrom(rows: Json | null | undefined) {
+  return ((rows ?? []) as unknown as { id: string; filename: string; space_id: string; error_code: string | null; updated_at: string }[]).map((d) => ({
+    id: d.id,
+    filename: d.filename,
+    spaceId: d.space_id,
+    errorCode: d.error_code,
+    at: d.updated_at,
+  }));
 }
 
-/** The documents this person added lately and that are ready (to open again from the home). */
-export async function myRecentDocuments(ctx: MemberContext, limit = 4) {
-  const supabase = await createClient();
-  const { data } = await supabase
-    .from("documents")
-    .select("id, filename, space_id, created_at")
-    .eq("company_id", ctx.active.companyId)
-    .eq("uploaded_by", ctx.user.id)
-    .eq("status", "ready")
-    .order("created_at", { ascending: false })
-    .limit(limit);
-  return (data ?? []).map((d) => ({ id: d.id, filename: d.filename, spaceId: d.space_id, at: d.created_at }));
+/** The documents this person added lately and that are ready (to open again from the home): the rows of `public.my_recent_documents`. */
+export function recentDocumentsFrom(rows: Json | null | undefined) {
+  return ((rows ?? []) as unknown as { id: string; filename: string; space_id: string; created_at: string }[]).map((d) => ({ id: d.id, filename: d.filename, spaceId: d.space_id, at: d.created_at }));
 }
 
 /**
- * What the Conscience page asks this person to decide, counted: proposals waiting for them (their own
- * contradictions and suggestions, promotions into a memory they may write — RLS decides) and requests for
- * access to a client they may grant (not their own).
+ * What the Conscience page asks this person to decide, counted (`public.memory_decisions_waiting`): proposals waiting
+ * for them (their own contradictions and suggestions, promotions into a memory they may write — RLS decides) and
+ * requests for access to a client they may grant (not their own).
  */
-export async function memoryDecisionsWaiting(ctx: MemberContext): Promise<{ proposals: number; accessRequests: number }> {
-  const supabase = await createClient();
-  const [proposals, requests] = await Promise.all([
-    supabase.from("memory_suggestions").select("id", { count: "exact", head: true }).eq("company_id", ctx.active.companyId).eq("status", "pending"),
-    supabase.from("client_access_requests").select("id", { count: "exact", head: true }).eq("company_id", ctx.active.companyId).eq("status", "pending").neq("requester_id", ctx.user.id),
-  ]);
-  return { proposals: proposals.count ?? 0, accessRequests: requests.count ?? 0 };
+export function decisionsWaitingFrom(row: Json | null | undefined): { proposals: number; accessRequests: number } {
+  const counts = (row ?? {}) as { proposals?: number; access_requests?: number };
+  return { proposals: Number(counts.proposals ?? 0), accessRequests: Number(counts.access_requests ?? 0) };
 }

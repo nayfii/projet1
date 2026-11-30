@@ -1,6 +1,7 @@
 import "server-only";
 import type { MemberContext } from "@/lib/auth/guards";
 import { createClient } from "@/lib/supabase/server";
+import type { Json } from "@/lib/supabase/database.types";
 import { integrationsPageData } from "@/modules/integrations/server/queries";
 import { listMemorySpaces } from "@/modules/memory/server/queries";
 import { getCompanyModels } from "@/modules/providers/server/models";
@@ -135,59 +136,48 @@ const CHOSEN_STOPS = new Set(["paused", "cancelled", "approval_refused"]);
 
 /**
  * The workflows this person is the author of whose latest real run (not a test) in the last 7 days failed or
- * was stopped by a limit (approval expired, budget, steps…): for the home page's "À regarder". Bounded; read with
- * their session (a run is readable by whoever may edit its workflow).
+ * was stopped by a limit (approval expired, budget, steps…): for the home page's "À regarder". From the rows of
+ * `public.my_workflow_problem_runs` (their workflows' live runs of 7 days, newest first, read with their session: a
+ * run is readable by whoever may edit its workflow).
  */
-export async function myWorkflowProblems(ctx: MemberContext, limit = 5): Promise<{ workflowId: string; name: string; status: "failed" | "cancelled"; errorCode: string | null; at: string }[]> {
-  const supabase = await createClient();
-  const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
-  // One request: the runs of the workflows they are the author of (the join filters on the workflow's author).
-  const { data: runs } = await supabase
-    .from("workflow_runs")
-    .select("workflow_id, status, error_code, created_at, finished_at, workflow:workflows!inner(name, owner_id)")
-    .eq("company_id", ctx.active.companyId)
-    .eq("workflow.owner_id", ctx.user.id)
-    .eq("mode", "live")
-    .gte("created_at", since)
-    .order("created_at", { ascending: false })
-    .limit(200);
-  const latest = new Map<string, NonNullable<typeof runs>[number]>();
-  for (const r of runs ?? []) if (!latest.has(r.workflow_id)) latest.set(r.workflow_id, r);
+export function workflowProblemsFrom(rows: Json | null | undefined, limit = 5): { workflowId: string; name: string; status: "failed" | "cancelled"; errorCode: string | null; at: string }[] {
+  type Run = { workflow_id: string; status: string; error_code: string | null; created_at: string; finished_at: string | null; workflow: { name: string } | null };
+  const latest = new Map<string, Run>();
+  for (const r of (rows ?? []) as unknown as Run[]) if (!latest.has(r.workflow_id)) latest.set(r.workflow_id, r);
   return [...latest.values()]
     .filter((r) => r.status === "failed" || (r.status === "cancelled" && r.error_code !== null && !CHOSEN_STOPS.has(r.error_code)))
     .slice(0, limit)
     .map((r) => ({
       workflowId: r.workflow_id,
-      name: (r.workflow as unknown as { name: string } | null)?.name ?? "",
+      name: r.workflow?.name ?? "",
       status: r.status as "failed" | "cancelled",
       errorCode: r.error_code,
       at: r.finished_at ?? r.created_at,
     }));
 }
 
-/**
- * What waits for this person's yes or no ("À valider"): live requests only, newest first. Read with
- * their own session: the database shows a request to the person asked and nobody else.
- */
-export async function pendingApprovals(ctx: MemberContext): Promise<ApprovalView[]> {
-  const supabase = await createClient();
-  const { data } = await supabase
-    .from("workflow_approvals")
-    .select("id, run_id, workflow_id, node_id, message, preview, expires_at, created_at, workflow:workflows(name)")
-    .eq("company_id", ctx.active.companyId)
-    .eq("status", "pending")
-    .gt("expires_at", new Date().toISOString())
-    .order("created_at", { ascending: false })
-    .limit(50);
-  return (data ?? []).map((a) => ({
+/** The rows of `public.workflow_approvals_pending` (also read inside the home page's "Aujourd'hui"). */
+export function approvalsFrom(rows: Json | null | undefined): ApprovalView[] {
+  type Row = { id: string; run_id: string; workflow_id: string; node_id: string; message: string; preview: Json; expires_at: string; created_at: string; workflow: { name?: string } | null };
+  return ((rows ?? []) as unknown as Row[]).map((a) => ({
     id: a.id,
     runId: a.run_id,
     workflowId: a.workflow_id,
-    workflowName: (a.workflow as { name?: string } | null)?.name ?? "",
+    workflowName: a.workflow?.name ?? "",
     nodeId: a.node_id,
     message: a.message,
     preview: readPreview(a.preview),
     expiresAt: a.expires_at,
     createdAt: a.created_at,
   }));
+}
+
+/**
+ * What waits for this person's yes or no ("À valider"): live requests only, newest first (`public.workflow_approvals_pending`).
+ * Read with their own session: the database shows a request to the person asked and nobody else.
+ */
+export async function pendingApprovals(ctx: MemberContext): Promise<ApprovalView[]> {
+  const supabase = await createClient();
+  const { data } = await supabase.rpc("workflow_approvals_pending", { p_company: ctx.active.companyId });
+  return approvalsFrom(data);
 }

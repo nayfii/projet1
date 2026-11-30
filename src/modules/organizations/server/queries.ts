@@ -1,5 +1,6 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
+import type { Database, Json } from "@/lib/supabase/database.types";
 
 export async function getCompany(companyId: string) {
   const supabase = await createClient();
@@ -70,10 +71,17 @@ export async function getMyPendingInvitations() {
 
 export async function getCompanyPlan(companyId: string) {
   const supabase = await createClient();
-  const { data } = await supabase
-    .from("companies")
-    .select("plan:plans(name, seat_limit, monthly_credits, video_credits)")
-    .eq("id", companyId)
-    .maybeSingle();
-  return data?.plan ?? null;
+  const { data } = await supabase.rpc("company_plan", { p_company: companyId });
+  return companyPlanFrom(data);
+}
+
+export type CompanyPlan = Pick<Database["public"]["Tables"]["plans"]["Row"], "name" | "seat_limit" | "monthly_credits" | "video_credits">;
+
+/**
+ * The company's plan as `public.company_plan` returns it (also read inside the home page's "À regarder"): checked once
+ * for an active member of the company, where the plans policy walked every company on the plan (migration
+ * 20261130700001).
+ */
+export function companyPlanFrom(value: Json | null | undefined): CompanyPlan | null {
+  return (value ?? null) as CompanyPlan | null;
 }

@@ -103,10 +103,3 @@ export async function importPageData(ctx: MemberContext, selected: string | null
   // A database without the V1.1 migration (a preview on the production database): not available there yet.
   return { ready: !missing, history, destinations, reviewId, proposals };
 }
-
-/** Whether the person has ever imported (the home page suggests it until then). */
-export async function hasImported(ctx: MemberContext): Promise<boolean> {
-  const { count, error } = await (await createClient()).from("knowledge_imports").select("id", { count: "exact", head: true }).eq("company_id", ctx.active.companyId);
-  // A database without the V1.1 migration (preview): no suggestion.
-  return error ? true : (count ?? 0) > 0;
-}

@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import type { MemberContext } from "@/lib/auth/guards";
 import { createClient, type UserClient } from "@/lib/supabase/server";
 import type { Database } from "@/lib/supabase/database.types";
@@ -300,9 +301,10 @@ export async function listFavoriteApps(ctx: MemberContext): Promise<Set<string>>
 
 /**
  * The viewer's favourite apps that they may run now, by name (the home page's shortcuts, Mission 26): the
- * same rows and rules as the Applis page (RLS, launch switches, enabled for their role), bounded.
+ * same rows and rules as the Applis page (RLS, launch switches, enabled for their role), bounded. Read once per
+ * request (React cache: the home page starts it with its other sections).
  */
-export async function favoriteApps(ctx: MemberContext, limit = 4): Promise<AgentDetail[]> {
+export const favoriteApps = cache(async function favoriteApps(ctx: MemberContext, limit = 4): Promise<AgentDetail[]> {
   const favorites = await listFavoriteApps(ctx);
   if (favorites.size === 0) return [];
   await ensureBuiltinAgents();
@@ -318,7 +320,7 @@ export async function favoriteApps(ctx: MemberContext, limit = 4): Promise<Agent
     .filter((a) => a.usable)
     .sort((a, b) => a.name.localeCompare(b.name))
     .slice(0, limit);
-}
+});
 
 /** How often each app was started in the company over 30 days (counts only). */
 export async function popularApps(ctx: MemberContext): Promise<Map<string, number>> {

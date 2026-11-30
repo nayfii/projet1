@@ -20,7 +20,8 @@ export async function getChatPageData(ctx: MemberContext) {
   const [models, clients, quota, spaces, tMemory, hide, { data: membership }, { data: features }] = await Promise.all([
     getCompanyModels(companyId),
     listClients(companyId),
-    getMyQuota(companyId),
+    // The membership already holds the company's deletion date (no read of the company for it).
+    getMyQuota(companyId, { deletionDueAt: ctx.active.deletionDueAt ?? null }),
     myMemorySpaces(supabase, companyId),
     getTranslations("memory"),
     getHideSettings(supabase, companyId),

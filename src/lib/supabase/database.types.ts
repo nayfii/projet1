@@ -3012,6 +3012,9 @@ isOneToOne: false
 "company_deletion_grace_days":
 { Args: Record<PropertyKey, never>; Returns: number
                            },
+"company_plan":
+{ Args: { "p_company": string }; Returns: Json
+                           },
 "company_popular_apps":
 { Args: { "p_company": string }; Returns: {
               "agent_id": string,"uses": number
@@ -3024,6 +3027,9 @@ isOneToOne: false
                            },
 "company_purge_step":
 { Args: { "p_company": string,"p_limit"?: number }; Returns: Json
+                           },
+"company_todo_reads":
+{ Args: { "p_company": string,"p_credits": boolean,"p_seats": boolean,"p_tools": boolean }; Returns: Json
                            },
 "company_usage_summary":
 { Args: { "p_company": string,"p_from": string,"p_to": string }; Returns: Json
@@ -3044,6 +3050,9 @@ isOneToOne: false
                            },
 "conversation_summary_fingerprint":
 { Args: { "p_conversation": string,"p_from": number,"p_through": number }; Returns: string
+                           },
+"conversation_timeline":
+{ Args: { "p_before"?: number,"p_conversation": string,"p_ids"?: (string)[],"p_limit"?: number }; Returns: Json
                            },
 "correct_memory_entry":
 { Args: { "p_content": string,"p_entry": string,"p_title": string }; Returns: string
@@ -3114,6 +3123,9 @@ isOneToOne: false
 "forget_memory_job":
 { Args: { "p_job": string }; Returns: number
                            },
+"has_imported":
+{ Args: { "p_company": string }; Returns: boolean
+                           },
 "hide_assign_placeholders":
 { Args: { "p_conversation": string,"p_items"?: Json }; Returns: {
               "category": string,"placeholder": string,"value_ciphertext": string,"value_hash": string
@@ -3123,6 +3135,18 @@ isOneToOne: false
 { Args: { "p_conversation": string,"p_from_seq": number,"p_users": (string)[] }; Returns: {
               "client_name": string,"kind": Database["public"]['Enums']["memory_kind"],"owner_name": string,"space_id": string,"user_id": string
             }[]
+                           },
+"home_attention":
+{ Args: { "p_company": string,"p_credits": boolean,"p_plugin_requests": boolean,"p_seats": boolean,"p_tools": boolean }; Returns: Json
+                           },
+"home_continue":
+{ Args: { "p_company": string,"p_conversations": (string)[] }; Returns: Json
+                           },
+"home_setup":
+{ Args: { "p_checklist": boolean,"p_company": string }; Returns: Json
+                           },
+"home_today":
+{ Args: { "p_company": string,"p_word"?: string }; Returns: Json
                            },
 "integration_claim_refresh":
 { Args: { "p_connection": string,"p_seconds"?: number }; Returns: boolean
@@ -3171,6 +3195,9 @@ isOneToOne: false
 { Args: { "p_embedding"?: string,"p_embedding_model"?: string,"p_keywords": string,"p_limit"?: number,"p_min_similarity"?: number,"p_prefix"?: boolean,"p_space_ids": (string)[] }; Returns: {
               "char_end": number,"char_start": number,"confidence": number,"content": string,"document_id": string,"fresh_at": string,"id": string,"kind": string,"meaning_rank": number,"origin": string,"page": number,"score": number,"similarity": number,"source_date": string,"source_type": string,"space_id": string,"subject_key": string,"title": string,"valid_until": string,"words_rank": number
             }[]
+                           },
+"meeting_actions_of_mine":
+{ Args: { "p_company": string,"p_limit"?: number }; Returns: Json
                            },
 "meeting_add_part":
 { Args: { "p_duration_ms": number,"p_meeting": string,"p_mime": string,"p_path": string,"p_seq": number,"p_size": number }; Returns: boolean
@@ -3229,11 +3256,17 @@ isOneToOne: false
               "first": boolean,"saved": boolean
             }[]
                            },
+"meetings_list":
+{ Args: { "p_company": string,"p_limit"?: number }; Returns: Json
+                           },
 "memory_close_flags":
 { Args: { "p_limit"?: number }; Returns: number
                            },
 "memory_control_center":
 { Args: { "p_company": string,"p_limit"?: number,"p_model"?: string,"p_stale"?: Json }; Returns: Json
+                           },
+"memory_decisions_waiting":
+{ Args: { "p_company": string }; Returns: Json
                            },
 "memory_expire_due":
 { Args: { "p_limit"?: number }; Returns: number
@@ -3257,8 +3290,17 @@ isOneToOne: false
 "memory_reindex_store":
 { Args: { "p_items": Json,"p_model": string }; Returns: number
                            },
+"memory_todos_for":
+{ Args: { "p_company": string,"p_limit"?: number,"p_word"?: string }; Returns: Json
+                           },
 "model_health_snapshot":
 { Args: { "p_minutes"?: number }; Returns: Json
+                           },
+"my_connection_problems":
+{ Args: { "p_company": string }; Returns: Json
+                           },
+"my_failed_documents":
+{ Args: { "p_company": string,"p_limit"?: number }; Returns: Json
                            },
 "my_memberships":
 { Args: Record<PropertyKey, never>; Returns: {
@@ -3275,15 +3317,24 @@ isOneToOne: false
               "company_id": string,"company_name": string,"expires_at": string,"invitation_id": string,"invited_by_name": string,"role": Database["public"]['Enums']["company_role"]
             }[]
                            },
+"my_pending_plugin_actions":
+{ Args: { "p_company": string,"p_limit"?: number }; Returns: Json
+                           },
 "my_quota_status":
 { Args: { "p_company": string }; Returns: {
               "company_limit": number,"company_used": number,"period_start": string,"user_limit": number,"user_used": number
             }[]
                            },
+"my_recent_documents":
+{ Args: { "p_company": string,"p_limit"?: number }; Returns: Json
+                           },
 "my_video_credits":
 { Args: { "p_company": string }; Returns: {
               "video_limit": number,"video_reserved": number,"video_used": number
             }[]
+                           },
+"my_workflow_problem_runs":
+{ Args: { "p_company": string }; Returns: Json
                            },
 "pending_memory_jobs":
 { Args: { "p_except_conversation"?: string,"p_spaces": (string)[] }; Returns: number
@@ -3402,6 +3453,12 @@ isOneToOne: false
 { Args: { "p_from": string,"p_to": string }; Returns: {
               "company_id": string,"created_at": string,"credits": number,"errors": number,"estimated_cost_usd": number,"name": string,"plan_name": string,"price_currency": string,"price_per_seat": number,"renders": number,"requests": number,"seats_active": number,"status": string,"video_credits": number
             }[]
+                           },
+"plugin_requests_pending":
+{ Args: { "p_company": string }; Returns: number
+                           },
+"recent_artifact_messages":
+{ Args: { "p_conversations": (string)[],"p_limit"?: number }; Returns: Json
                            },
 "record_sign_in":
 { Args: Record<PropertyKey, never>; Returns: undefined
@@ -3536,6 +3593,9 @@ isOneToOne: false
                            },
 "workflow_add_memory_entry":
 { Args: { "p_company": string,"p_content": string,"p_run": string,"p_space": string,"p_title": string,"p_user": string,"p_workflow": string }; Returns: string
+                           },
+"workflow_approvals_pending":
+{ Args: { "p_company": string }; Returns: Json
                            },
 "workflow_match_memory":
 { Args: { "p_company": string,"p_embedding"?: string,"p_embedding_model"?: string,"p_keywords": string,"p_limit"?: number,"p_user": string }; Returns: {
