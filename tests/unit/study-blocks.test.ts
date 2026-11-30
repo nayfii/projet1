@@ -22,6 +22,7 @@ import { BlockResultsContext, latestResults, postedResults, type BlockResultsApi
 import FlashcardsView from "@/modules/conversations/ui/blocks/flashcards-view";
 import QuizView from "@/modules/conversations/ui/blocks/quiz-view";
 import { Markdown } from "@/modules/conversations/ui/markdown";
+import { renderAll } from "../helpers/render";
 import { markdownToBlocks } from "@/modules/exports/blocks";
 
 /**
@@ -150,10 +151,12 @@ describe("a posted result carries its state; the next model never reads it", () 
 });
 
 describe("in the page and in the exports", () => {
-  it("the page's first HTML holds the quiz's place (a shimmer at its height), never its JSON", () => {
-    const html = renderToStaticMarkup(createElement(NextIntlClientProvider, intl, createElement(Markdown, {} as ComponentProps<typeof Markdown>, `\`\`\`quiz\n${quizText}\n\`\`\``)));
-    expect(html).toContain('role="status"');
-    expect(html).not.toContain("Quel est le total");
+  it("the page's first HTML holds the quiz itself, drawn by our server (its code waited for: hydrated in place), never its JSON", async () => {
+    const html = await renderAll(createElement(NextIntlClientProvider, intl, createElement(Markdown, {} as ComponentProps<typeof Markdown>, `\`\`\`quiz\n${quizText}\n\`\`\``)));
+    expect(html).toContain('data-testid="quiz"');
+    expect(html).toContain("Quel est le total");
+    expect(html).not.toContain("&quot;question&quot;");
+    expect(html).not.toContain("<pre");
   });
 
   it("a quiz answered earlier shows the same answers again, checked, with its score announced", () => {

@@ -1,14 +1,18 @@
 import { defineConfig } from "vitest/config";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const require = createRequire(import.meta.url);
 
 export default defineConfig({
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "src"),
       "server-only": path.resolve(__dirname, "tests/helpers/server-only-stub.ts"),
+      // As Next.js resolves it for the app directory (the pages router's version draws nothing on the server).
+      "next/dynamic": require.resolve("next/dist/shared/lib/app-dynamic"),
     },
   },
   test: {
