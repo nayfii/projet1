@@ -1,13 +1,16 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { addMember, createClientRecord, createCompany, createUser, makePlatformAdmin, sql, type Client, type TestUser } from "../helpers/supabase";
+import { addMember, anonClient, createClientRecord, createCompany, createUser, makePlatformAdmin, passTwoStep, sql, type Client, type TestUser } from "../helpers/supabase";
+import { createClient } from "@supabase/supabase-js";
+import type { Database } from "@/lib/supabase/database.types";
 
 /**
- * Mission 28 pass 4 (docs/PERFORMANCE_BASELINE.md §7.21): the chat screen's own data in one request (migration
- * 20261130800001). Every function must give a person exactly what the requests it replaced gave them, under the same
- * rules: each result is compared with the old requests run as the same person (real users, real JWT, real RLS) — the
- * Owner, a member assigned to a restricted client, a member who is not, a participant added to a group conversation
- * part-way through, the Owner of another company naming this one, and our team (platform admin past two-step sign-in),
- * who reads nothing of a company's content.
+ * Mission 28 pass 4 (docs/PERFORMANCE_BASELINE.md §7.21): the chat screen's own data and the session's context, each in
+ * one request (migrations 20261130800001 and 20261130800002). Every function must give a person exactly what the
+ * requests it replaced gave them, under the same rules: each result is compared with the old requests run as the same
+ * person (real users, real JWT, real RLS) — the Owner, a member assigned to a restricted client, a member who is not,
+ * a participant added to a group conversation part-way through, the Owner of another company naming this one, and
+ * our team (platform admin past two-step sign-in), who reads nothing of a company's content. The session's context is
+ * also checked signed out, with two-step sign-in not passed, in a suspended company and as a deactivated member.
  */
 
 let owner: TestUser, olivier: TestUser, nathalie: TestUser, lucie: TestUser, ownerB: TestUser, platform: TestUser;
@@ -211,5 +214,83 @@ describe("the chat screen in one request: chat_page_data is the modules' functio
         features: null,
       });
     }
+  });
+});
+
+describe("the session's context in one request: my_session_context", () => {
+  /** The three requests getAppContext made before, as the person. */
+  async function before(user: TestUser | { id: string; client: Client }) {
+    const [profile, memberships, platformRow] = await Promise.all([
+      user.client.from("profiles").select("full_name, avatar_url, locale, active_company_id, password_set_at").eq("id", user.id).maybeSingle(),
+      user.client.rpc("my_memberships"),
+      user.client.from("platform_admins").select("user_id").eq("user_id", user.id).maybeSingle(),
+    ]);
+    return { profile, memberships, platformRow };
+  }
+
+  it("gives each person their profile, their memberships in order and whether they are in our team — exactly the three requests", async () => {
+    for (const user of everyone()) {
+      const old = await before(user);
+      const context = await rpc<{ profile: unknown; memberships: unknown[]; platform: boolean }>(user.client, "my_session_context");
+      expect(context.profile, named(user)).toEqual(old.profile.data);
+      expect(context.memberships, named(user)).toEqual(old.memberships.data);
+      expect(context.platform, named(user)).toBe(Boolean(old.platformRow.data));
+    }
+    const mine = await rpc<{ profile: { full_name: string }; memberships: { company_id: string; role: string }[]; platform: boolean }>(olivier.client, "my_session_context");
+    expect(mine.profile.full_name).toBe("Olivier Durand");
+    expect(mine.memberships).toEqual([expect.objectContaining({ company_id: company, role: "member", company_status: "active", member_status: "active" })]);
+    expect(mine.platform).toBe(false);
+    // Our team: in our team (the app gives its powers only past two-step sign-in), no company, nobody else's profile.
+    const ours = await rpc<{ profile: { full_name: string }; memberships: unknown[]; platform: boolean }>(platform.client, "my_session_context");
+    expect(ours.platform).toBe(true);
+    expect(ours.memberships).toEqual([]);
+    expect(ours.profile.full_name).toBe("Platform");
+  });
+
+  it("keeps the order of the memberships (the oldest is the app's fallback company)", async () => {
+    const both = await createUser("chatreads-both", "Deux Sociétés");
+    await addMember(ownerB, companyB, both);
+    await addMember(owner, company, both);
+    const context = await rpc<{ memberships: { company_id: string }[] }>(both.client, "my_session_context");
+    expect(context.memberships.map((m) => m.company_id)).toEqual([companyB, company]);
+    expect(context.memberships).toEqual((await before(both)).memberships.data);
+  });
+
+  it("a suspended company and a deactivated membership are still given (the app says why), as before", async () => {
+    const boss = await createUser("chatreads-suspended", "Patron Suspendu");
+    const suspended = await createCompany(boss, "Suspendue Co");
+    const gone = await createUser("chatreads-gone", "Ancien Salarié");
+    await addMember(owner, company, gone);
+    await sql("update public.companies set status = 'suspended' where id = $1", [suspended]);
+    await sql("update public.company_members set status = 'deactivated' where company_id = $1 and user_id = $2", [company, gone.id]);
+    for (const [user, status] of [
+      [boss, { company_status: "suspended", member_status: "active" }],
+      [gone, { company_status: "active", member_status: "deactivated" }],
+    ] as const) {
+      const context = await rpc<{ memberships: unknown[] }>(user.client, "my_session_context");
+      expect(context.memberships).toEqual([expect.objectContaining(status)]);
+      expect(context.memberships).toEqual((await before(user)).memberships.data);
+    }
+  });
+
+  it("is refused signed out, and with two-step sign-in set up but not passed in this session (the app asks for the code)", async () => {
+    const { error: anonymous } = await (anonClient().rpc as unknown as (f: string) => Promise<{ error: unknown }>)("my_session_context");
+    expect(anonymous).not.toBeNull();
+    // A member who set up two-step sign-in, signed in again with their password only (aal1).
+    const careful = await createUser("chatreads-mfa", "Prudente");
+    await addMember(owner, company, careful);
+    await passTwoStep(careful);
+    const fresh = createClient<Database>(process.env.TEST_SUPABASE_URL!, process.env.TEST_SUPABASE_PUBLISHABLE_KEY!, { auth: { persistSession: false, autoRefreshToken: false } });
+    const { error: signInError } = await fresh.auth.signInWithPassword({ email: careful.email, password: careful.password });
+    expect(signInError).toBeNull();
+    const { data, error } = await fresh.rpc("my_session_context");
+    expect(data).toBeNull();
+    expect(error?.message).toBe("mfa_required");
+    // As each of the three requests was.
+    const old = await before({ id: careful.id, client: fresh });
+    expect(old.profile.error?.message).toBe("mfa_required");
+    expect(old.memberships.error?.message).toBe("mfa_required");
+    // Past the code, the same session reads its context.
+    expect((await rpc<{ memberships: unknown[] }>(careful.client, "my_session_context")).memberships).toHaveLength(1);
   });
 });
