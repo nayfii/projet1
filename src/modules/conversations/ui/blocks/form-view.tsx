@@ -80,6 +80,13 @@ function FormView({ data }: { data: Form }) {
     requestAnimationFrame(() => controls.current[0]?.focus());
   }
 
+  // A conversation opened from our server shows this form before its code runs: what was typed in it meanwhile is
+  // kept as the form's own values (PERFORMANCE_BASELINE §7.18), not wiped by the first change drawn.
+  React.useLayoutEffect(() => {
+    const typed = controls.current.map((el) => (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value : ""));
+    if (typed.some(Boolean)) setValues((all) => all.map((v, i) => typed[i] || v));
+  }, []);
+
   // Once sent from here, the keyboard goes to "Remplir à nouveau" (the form it was in is gone).
   React.useEffect(() => {
     if (sending !== "sent" || !justSent.current) return;

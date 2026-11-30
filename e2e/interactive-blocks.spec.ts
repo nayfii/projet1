@@ -130,6 +130,48 @@ test("a form filled with the keyboard only: problems announced, posted as the pe
   await expect(again.getByLabel("Client *")).toBeFocused();
 });
 
+test("a form drawn by the server's page keeps what is typed right after the conversation opens: it is not mounted again", async () => {
+  await page.goto("/chat");
+  await send("Un autre brief [[form]]");
+  await page.waitForURL(/\/chat\/[0-9a-f-]{36}$/);
+  const url = page.url();
+  // Opened again in another tab, typed into the moment the server's page shows the form, before its code runs (the
+  // browser's own typing, as a key would: in this page, while it opens). Fields that came in the server's HTML (seen
+  // while the document is still read) are marked: a second mount would replace them (the server's elements removed,
+  // a placeholder, then a new form without the marks).
+  const early = await context.newPage();
+  await early.addInitScript(() => {
+    let typed = false;
+    const watch = new MutationObserver(() => {
+      const fields = document.querySelectorAll<HTMLInputElement>('[data-testid="answer-form"] input[aria-required="true"]');
+      if (document.readyState === "loading") fields.forEach((field) => (field.dataset.e2eServer = "1"));
+      const shown = document.querySelector<HTMLInputElement>('main [data-testid="answer-form"] input[aria-required="true"]');
+      if (typed || !shown) return;
+      typed = true;
+      watch.disconnect();
+      shown.focus();
+      document.execCommand("insertText", false, "Atelier Sud");
+      shown.dataset.e2eTyped = String(Math.round(performance.now()));
+    });
+    watch.observe(document, { childList: true, subtree: true });
+  });
+  await early.goto(url);
+  const form = early.getByRole("main").getByTestId("answer-form");
+  const client = form.getByLabel("Client *");
+  await early.waitForLoadState("networkidle");
+  await early.waitForTimeout(1500);
+  await expect(client).toHaveAttribute("data-e2e-server", "1");
+  await expect(client).toHaveAttribute("data-e2e-typed", /\d+/);
+  await expect(client).toHaveValue("Atelier Sud");
+  // And the text is the form's own value: sending finds only the budget missing.
+  await form.getByRole("button", { name: "Envoyer le brief" }).click();
+  await expect(form.getByRole("status")).toHaveText("Un champ à corriger");
+  await expect(form.getByLabel("Budget (€) *")).toBeFocused();
+  await expect(client).toHaveValue("Atelier Sud");
+  console.log(`form typed into ${await client.getAttribute("data-e2e-typed")} ms after the page opened; kept after it was ready`);
+  await early.close();
+});
+
 test("a calculator recomputes as one types, within the frame; division by zero and an input that is not a number are shown", async () => {
   const answer = await send("Calcule ma mensualité [[calculator]]");
   const calc = answer.getByTestId("calculator");
