@@ -240,22 +240,35 @@ function ConfrontButton({ onConfront, className }: { onConfront?: () => void; cl
 function SaveToMemory({ message, memoryTargets, conversationId, className }: { message: TimelineMessage } & MemoryProps & { className?: string }) {
   const t = useTranslations("chat");
   const [open, setOpen] = React.useState(false);
+  // The dialog is drawn the first time it is asked for, then kept (its closing motion): not one per message drawn.
+  const [asked, setAsked] = React.useState(false);
   if (!conversationId || memoryTargets.length === 0 || !message.content || message.id === "pending-user") return null;
   const firstLine = message.content.split("\n").find((l) => l.trim())?.replace(/^[#>*\-\s]+/, "").slice(0, 80) ?? "";
   return (
     <>
       <Tooltip content={t("saveToMemory")}>
-        <Button variant="ghost" size="icon-sm" aria-label={t("saveToMemory")} className={className} onClick={() => setOpen(true)}>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={t("saveToMemory")}
+          className={className}
+          onClick={() => {
+            setAsked(true);
+            setOpen(true);
+          }}
+        >
           <BookmarkPlusIcon />
         </Button>
       </Tooltip>
-      <EntryDialog
-        open={open}
-        onOpenChange={setOpen}
-        targets={memoryTargets}
-        initial={{ title: firstLine, content: message.content.replace(/\[S\d{1,2}\]/g, "") }}
-        source={{ conversationId, messageId: message.id }}
-      />
+      {asked ? (
+        <EntryDialog
+          open={open}
+          onOpenChange={setOpen}
+          targets={memoryTargets}
+          initial={{ title: firstLine, content: message.content.replace(/\[S\d{1,2}\]/g, "") }}
+          source={{ conversationId, messageId: message.id }}
+        />
+      ) : null}
     </>
   );
 }
@@ -574,8 +587,6 @@ function AssistantMessage({
   const [openSource, setOpenSource] = React.useState<number | null>(null);
   const [openApp, setOpenApp] = React.useState<number | null>(null);
   const onCiteApp = message.appSources?.length ? setOpenApp : undefined;
-  // Read once per answer (the full reading only runs when a table may be there).
-  const table = React.useMemo(() => message.status === "complete" && hasTable(message.content), [message.status, message.content]);
   // Also while a colleague's request is being answered (real time shows the answer once written).
   const waiting = (live || message.status === "streaming") && !message.content;
   const brand = message.model ? modelDisplay(message.model.provider, message.model.label).brand : "";
@@ -703,7 +714,8 @@ function AssistantMessage({
           {t("downloadPdf")}
         </Button>
       ) : null}
-      <SourceSheet source={message.sources.find((x) => x.position === openSource) ?? null} onClose={() => setOpenSource(null)} />
+      {/* Only an answer with sources can open one (its badges and list are the only ways in). */}
+      {message.sources.length ? <SourceSheet source={message.sources.find((x) => x.position === openSource) ?? null} onClose={() => setOpenSource(null)} /> : null}
       {message.omittedMessages > 0 ? (
         <p className="text-xs text-muted-foreground">{t("omitted", { count: message.omittedMessages })}</p>
       ) : null}
@@ -746,7 +758,7 @@ function AssistantMessage({
           ) : null}
           {message.status === "complete" ? <SaveToMemory message={message} memoryTargets={memoryTargets} conversationId={conversationId} /> : null}
           {!confrontation && !imageAnswer && message.status === "complete" ? <ConfrontButton onConfront={onConfront} /> : null}
-          {message.status === "complete" && message.content.trim() ? <ExportMenu messageId={message.id} table={table} /> : null}
+          {message.status === "complete" && message.content.trim() ? <ExportMenu messageId={message.id} content={message.content} /> : null}
           {message.status === "complete" && message.content.trim() && !imageAnswer ? <ReadAloud text={message.content} /> : null}
           {canRegenerate ? (
             <>
@@ -822,7 +834,6 @@ function ReadAloud({ text }: { text: string }) {
   );
 }
 
-/** Download an answer as Word or PDF, and its tables as CSV or Excel (built on our server). */
 /** The web pages an answer relies on (the provider's own search), opened in a new tab. */
 function WebSourceList({ sources }: { sources: TimelineMessage["webSources"] }) {
   const t = useTranslations("chat");
@@ -858,19 +869,9 @@ function WebSourceList({ sources }: { sources: TimelineMessage["webSources"] }) 
   );
 }
 
-function ExportMenu({ messageId, table }: { messageId: string; table: boolean }) {
+/** Download an answer as Word or PDF, and its tables as CSV or Excel (built on our server). */
+function ExportMenu({ messageId, content }: { messageId: string; content: string }) {
   const t = useTranslations("chat");
-  const download = useDownload();
-  const formats = [
-    ["docx", t("exportDocx")],
-    ["pdf", t("exportPdf")],
-    ...(table
-      ? [
-          ["xlsx", t("exportXlsx")],
-          ["csv", t("exportCsv")],
-        ]
-      : []),
-  ] as const;
   return (
     <DropdownMenu>
       <Tooltip content={t("export")}>
@@ -882,14 +883,37 @@ function ExportMenu({ messageId, table }: { messageId: string; table: boolean })
       </Tooltip>
       <DropdownMenuContent align="start" className="w-56">
         <DropdownMenuLabel>{t("export")}</DropdownMenuLabel>
-        {formats.map(([format, label]) => (
-          <DropdownMenuItem key={format} onSelect={() => void download(`/api/messages/${messageId}/export?format=${format}`)}>
-            {label}
-          </DropdownMenuItem>
-        ))}
+        <ExportFormats messageId={messageId} content={content} />
       </DropdownMenuContent>
     </DropdownMenu>
   );
+}
+
+/**
+ * The menu's formats, drawn only while it is open: the answer is read for a table (`hasTable`, exactly what the export
+ * route finds) when the person opens the menu, not for every answer each time a conversation is drawn — that second
+ * reading of each answer's Markdown was ≈ 1.5 ms per answer on our server and again in the browser
+ * (PERFORMANCE_BASELINE §7.21).
+ */
+function ExportFormats({ messageId, content }: { messageId: string; content: string }) {
+  const t = useTranslations("chat");
+  const download = useDownload();
+  const table = React.useMemo(() => hasTable(content), [content]);
+  const formats = [
+    ["docx", t("exportDocx")],
+    ["pdf", t("exportPdf")],
+    ...(table
+      ? [
+          ["xlsx", t("exportXlsx")],
+          ["csv", t("exportCsv")],
+        ]
+      : []),
+  ] as const;
+  return formats.map(([format, label]) => (
+    <DropdownMenuItem key={format} onSelect={() => void download(`/api/messages/${messageId}/export?format=${format}`)}>
+      {label}
+    </DropdownMenuItem>
+  ));
 }
 
 /**
