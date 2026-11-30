@@ -3,6 +3,46 @@
 Newest first. One entry per significant piece of work: what, why, files, tests, performance, problems, next.
 Details stay in the domain docs and docs/STATUS.md; this is the chronological trail.
 
+## 2026-11-30 — Mission 28 pass 4: the conversation page's rendering, the chat screen's data, the session's context
+- **Why**: MASTER_PLAN §28 "Pass 3 — left": a conversation's content was painted at 300–304 ms (600 messages) and
+  260–292 ms (30), its server time being its rendering (≈ 160 ms of CPU with the profiler); the chat screen's data took
+  9 requests and the session's context 3 on every page.
+- **Found first** (CPU profiles mapped to the sources, request counts, PERFORMANCE_BASELINE §7.21): the "has a table"
+  check parsed every answer drawn a second time (≈ 12 ms of the server's ≈ 123 ms per render of the 30-message
+  conversation, and again in the browser at hydration); the 22 database requests of a conversation render cost ≈ 28 ms
+  of our server's CPU (`@supabase/ssr`'s cookie and session code and `fetch`, ≈ 1.3 ms each).
+- **What**: (1) `message-item.tsx`: the export menu's formats are drawn inside the open menu and read the answer for a
+  table then (`hasTable`, the export route's own check); the source sheet only under an answer with sources; "save to
+  memory"'s dialog from its first use. (2) Migration `20261130800001_chat_page_reads.sql` (additive, security invoker):
+  `company_model_rules` (providers), `clients_list` (clients), `memory_owner_names` (memory), `hide_settings` (hide),
+  each used by its module's loader and mapper (`getCompanyModels`/`modelRulesFrom`, `listClients`/`clientsFrom`,
+  `ownerNamesOf`/`ownerNamesFrom`, `getHideSettings`/`hideSettingsFrom`; `memorySpacesFrom`, `quotaFrom` shared), and
+  `chat_page_data` putting them together with the screen's own two reads; `getChatPageData` is one request beside the
+  model catalogue. (3) Migration `20261130800002_session_context.sql`: `my_session_context` (profile, `my_memberships`,
+  our team's row) for `getAppContext`. The requests they replace are deleted. Requests per render: conversation
+  22 → 13, new chat 15 → 6, home 11 → 9.
+- **Results** (alternated builds, §7.21): server main-thread CPU per conversation render 85–86 → 71–72 ms; last byte
+  97.6 → 78.8 ms (30 messages) and 102.5 → 84.5 ms (600); in quiet cold loads the content is painted at **232 ms (30
+  messages) and 236–240 ms (600)** (start 272–280 and 232–284 ms in the same pairs); new chat and home unchanged within
+  the noise (the session's read takes the same database time as its three requests did; `home-perf`'s four rounds flip
+  order, the request-alternated probe gives 58.3 vs 59.9 ms). JavaScript and HTML unchanged; TBT 0; CLS 0.
+- **Rights**: no new definer function. `chat_page_data` catches only the credits' own refusal (an outsider gets no
+  credits, as the failed request gave). docs/SECURITY.md §1 "Page reads in SQL" (pass 4).
+- **Tests**: typecheck, lint, build; unit 1,138 before the merge of 27b, 1,262 after (new `message-render` 2: drawing an
+  answer never runs the table check); integration 597 passed / 6 skipped (48 files; new `chat-session-reads` 9: each
+  function against the requests it replaced for the Owner, a member assigned to a restricted client, a member who is
+  not, a group participant who joined part-way through, another company's Owner, our team; the session's context signed
+  out, two-step sign-in not passed, suspended company, deactivated member, memberships' order); e2e on :3800 with
+  e-mail links mapped to it, after merging 27b — chat 16, chat-ux 16, answer-blocks 6, interactive-blocks 5, long-pages
+  3 (its console count failed once while the integration suite created companies beside it, then 3/3 alone), collab 8,
+  home 5, hide 5, data-rights 7, visual 6, accessibility 8 (no snapshot changed); perf-baseline cold loads (8 alternated
+  pairs; the 4 taken at load 3–7 not used), home-perf (4 rounds per build).
+- **Left**: hotspot 8 (sidebar fold), hotspot 10 (workflow editor at CPU 4×) and the low-end first visits — not done
+  (the machine was shared with another agent's builds for most of the pass, too loaded to measure frames); on the
+  conversation's server, React's rendering (≈ 30 ms), the answers' own Markdown (≈ 14 ms for 10), Radix's per-action
+  tooltips (≈ 7–8 ms), the member app's client messages (≈ 160 KB of JSON in every member page's RSC payload) — UI and
+  i18n changes outside this pass.
+
 ## 2026-11-30 — Mission 27b: accessibility and automated visual checks
 - **Why**: MASTER_PLAN §27 "axe checks and visual snapshots on key pages"; FEATURE_MATRIX DES-02 (contrast never checked
   automatically), DES-10 (accessibility), DES-11 (visual regression). Audit and method: docs/ACCESSIBILITY.md.

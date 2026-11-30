@@ -1459,6 +1459,109 @@ transferred identical before and after (home 385.0 KB in `perf-baseline`, 391.2 
 conversations 619.3 KB — already over §5's 590 KB at the start, not changed here); TBT ≤ 15 ms. The New chat's LCP moved 140 → 184 ms in one pair and
 not in the other (188 / 188 ms): within the noise; its server reads one request fewer.
 
+### 7.21 Mission 28 pass 4: the conversation page's rendering, the chat screen's data, the session's context (2026-11-30)
+
+*Method*: production builds of the starting tree (`ef249bf`, `next start` on :3801) and of each step on :3800 (item 1;
+items 1 + 2; items 1 + 2 + 3), `AI_FAKE_PROVIDER=true`, on this 4-vCPU machine shared with another agent's builds and
+e2e runs (1-minute load average beside each row: it went from 0.7 to 6.8 during the pass). Probes kept outside the
+repository (deleted at the end): **server CPU per render** (the server process's user + system time from `/proc`, and
+its main thread's run time from `schedstat`, 10 rounds of 10 renders, the two servers alternated by round, the same
+Owner's cookies); **server time** (first and last byte, 20–40 requests per server, alternated request by request);
+**CPU profiles** taken through the inspector after a warm-up (30 renders of the 30-message conversation, mapped to the
+sources with the build's source maps); **database API requests per render** (a preloaded `fetch` wrapper logging the
+server's calls to the local API, 5 renders); the session's three reads against the new function straight on the API
+(300 alternated calls). Cold loads with `e2e/perf-baseline.spec.ts` (desktop, 5 runs, `PERF_REUSE_STATE`,
+`PERF_ONLY_PAGES`), the two builds alternated; the last two pairs started only once the load was under 1.5. Home with
+`e2e/home-perf.spec.ts`, four rounds per build, alternated.
+
+**What it cost, measured first** (the start, 30 warm renders of the 30-message conversation, profiler on, load ≈ 1.5):
+≈ 123 ms of server CPU per render — React's server rendering ≈ 32 ms (self time in Next's runtime), the Markdown parser
+≈ 23 ms, of which **≈ 12 ms was the "has a table" check** (`hasTable`: each of the 10 answers drawn parsed a second time
+for the export menu, and again in the browser at hydration), the database requests ≈ 28 ms (`@supabase/ssr`'s cookie
+and session code ≈ 15 ms, Node's `fetch` ≈ 13 ms, for 22 requests), Radix ≈ 9 ms, garbage collection ≈ 12 ms. Database
+API requests per render: **conversation 22** (session 3, layout 2, conversation and timeline 6, the chat screen's
+data 9, colleagues and tasks 2), **new chat 15**, **home 11**.
+
+**What changed** (docs/ARCHITECTURE.md §A1.12 "Pass 4"; rights in docs/SECURITY.md §1 "Page reads in SQL"):
+1. *The table check runs when the export menu is opened* (`message-item.tsx`: `ExportFormats`, drawn inside the open
+   menu, calls the same `hasTable` the export route uses — the answer cannot differ). Not one extra parse per answer
+   drawn, on our server or in the browser. Also: the source sheet is drawn only under an answer with sources, and
+   "save to memory"'s dialog the first time it is asked for (then kept, for its closing motion). Unit test
+   `message-render`: drawing an answer (table or not, finished or streaming) never runs the check.
+2. *The chat screen's own data is one request*, `chat_page_data`, made of the modules' functions (each now its read's
+   one source, migration `20261130800001`): conversation 22 → 15 requests, new chat 15 → 8.
+3. *The session's context is one request*, `my_session_context` (migration `20261130800002`): 2 requests fewer on every
+   signed-in page and action (conversation → **13**, new chat → **6**, home → **9**).
+
+| Server CPU per render (main thread; all threads in brackets), servers alternated by round | Start | After |
+|---|---:|---:|
+| Item 1 alone, 30 · 600-message conversation (load 3.1–3.7) | 91.5 · 89.1 ms (128.4 · 105.8) | 90.1 · 78.4 ms (115.6 · 95.4) |
+| Items 1 + 2, 30-message conversation · new chat (load 3.8–5.2) | 87.2 · 38.7 ms | 73.0 · 33.3 ms |
+| All three, 30 · 600-message conversation (load 1.4–2.6) | 85.7 · 85.2 ms (114.7 · 99.8) | **71.6 · 70.7 ms** (104.4 · 79.9) |
+| All three, new chat (load 3.2–3.8) | 33.9 ms (39.6) | 29.8 ms (35.5) |
+| All three, home (load 0.75) | 39.1 ms (51.1) | 39.0 ms (50.7) |
+
+| CPU profile, 30-message conversation, per render (two alternated pairs, load 1.9–2.5) | Start | After |
+|---|---:|---:|
+| Busy (profiler on) | 121 · 106 ms | **95 · 85 ms** |
+| The "has a table" check | 12.2 · 10.9 ms | 0 |
+| Markdown parser (all callers) | 21.6 · 20.8 ms | 11.6 · 11.4 ms |
+| Database requests: `@supabase/ssr` + `fetch` | 27.9 · 23.4 ms | 20.2 · 18.1 ms |
+| Garbage collection | 12.3 · 9.4 ms | 8.2 · 8.0 ms |
+| Unchanged: the answers' own drawing (`react-markdown`, its parse included) · Radix | 13 · 8.5 ms | 14 · 7.7 ms |
+
+| Server time, last byte (median, alternated request by request) | Start | After |
+|---|---:|---:|
+| 30-message conversation · 600 messages (20 each, load 2.7–3.4) | 97.6 · 102.5 ms | **78.8 · 84.5 ms** |
+| New chat (20 each, load 3.0) | 51.5 ms | 43.5 ms |
+| Home (20 each, load 3.0; then 40 each, load 0.7) | 50.1 · 58.3 ms | 47.2 · 59.9 ms |
+| The session's reads on the database API (300 alternated) | 3.87 ms (three at once) | 3.93 ms (one function) |
+
+The session's read is no faster on the wire (three requests at once took as long as one): what item 3 saves is our
+server's CPU per request, ≈ 1 ms each — on the conversation and the new chat it is inside the rows above; on the home
+it is within the noise.
+
+On the tree merged with Mission 27b (load 1.5–2.3, 20 alternated requests, the Owner's sidebar list grown by the spec's
+runs: HTML +30 KB): last byte 105.9 → **92.9 ms** (30 messages), 110.2 → **93.9 ms** (600), new chat 58.0 → 51.2 ms.
+
+| Cold loads, desktop (`perf-baseline`, median of 5): FCP = LCP · TTFB | Start | After |
+|---|---:|---:|
+| The table check alone, two pairs (load 2.5–4.3): 30 messages | 396 · 272 ms | 244 · 240 ms |
+| … 600 messages | 312 · 244 ms | 240 · 260 ms |
+| All three, two quiet pairs (load 0.7–1.5): **30 messages** | 280 · 272 ms (TTFB 141 · 123) | **232 · 232 ms** (TTFB 113 · 106) |
+| … **600 messages** | 284 (FCP 276) · 232 ms (TTFB 125 · 117) | **240 · 236 ms** (TTFB 116 · 96) |
+| … new chat · member home | 180 · 144 / 200 · 204 ms | 180 · 144 / 192 · 192 ms |
+| … TBT · CLS · JS transferred (conversations, new chat, home) · HTML | 0 · 0 · 619.4, 582.4, 385.1 KB · 75.8–78.4 KB | identical |
+
+Two pairs taken while the other agent built (load 3.1–6.8) gave 260–384 ms for both builds, with no consistent
+order: not used. Every run of the spec adds two conversations to the Owner's sidebar (HTML +3 KB per run): the pairs
+are alternated so this drift falls on both builds.
+
+| Home (`home-perf`, four alternated rounds, load 0.7–2.6): per round | Start | After |
+|---|---:|---:|
+| Server, last byte | 63.3 · 66.9 · 64.0 · 57.9 ms | 65.7 · 68.0 · 73.5 · 62.1 ms |
+| Cold FCP = LCP | 180 · 164 · 172 · 172 ms | 216 · 208 · 184 · 156 ms |
+| Warm FCP | 144 · 176 · 124 · 116 ms | 144 · 144 · 132 · 124 ms |
+
+*Reading it (home)*: the only change on the home is the session's read (two requests fewer, the same database time,
+the same HTML and JavaScript). The request-alternated probe gives the same server time (58.3 vs 59.9 ms, 40 each at
+load 0.7) and the same CPU (39.1 vs 39.0 ms per render); `home-perf`'s rounds run one build after the other with a
+fresh Owner each, and their order flips in the quietest round (156 vs 172 ms cold). Within the noise; not a
+regression of the page.
+
+*Reading it (conversations)*: the server spends ≈ 14–15 ms less of its main thread per conversation render (≈ −17 %),
+the document arrives ≈ 19 ms sooner (−18 %), and in quiet conditions **the content is painted at 232 ms (30 messages)
+and 236–240 ms (600 messages)** — the target (under 300 ms, with margin for 30 messages) is met for both. Budgets
+(§5): FCP ≤ 300 ms and LCP ≤ 1.0 s on every page measured, CLS 0, TBT 0, JavaScript unchanged (the conversations' 619.4 KB
+was already over §5's 590 KB before this pass).
+
+**What is left on the conversation page's server** (after, profiler on): React's server rendering ≈ 30 ms, the answers'
+own Markdown ≈ 14 ms for 10 answers, 13 database requests ≈ 18–20 ms, Radix ≈ 7–8 ms (≈ 90 tooltips and menus in the
+20 messages drawn), garbage collection ≈ 8 ms. Also seen, not changed (outside this pass's files): every member page's
+document carries the member app's client messages, ≈ 160 KB of JSON in its RSC payload (§7.7 measured 109 KB at pass 1;
+the catalogue has grown) — serialised on our server and parsed in the browser on every page; the per-action tooltips
+mount Radix's tooltip root, popper and slot for every message drawn (`components/ui/tooltip.tsx`).
+
 ### 7.22 Mission 27b: accessibility fixes (2026-11-30)
 
 *Method*: production builds of the starting tree (`ef249bf`) and of the finished work, first-load chunks of
