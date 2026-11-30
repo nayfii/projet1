@@ -62,17 +62,18 @@ mission. The numbers below are inferred from the master prompt's order and from 
 
 | Status | Rows |
 |---|---|
-| Functional and tested | 180 |
-| Functional but not tested | 14 |
+| Functional and tested | 183 |
+| Functional but not tested | 13 |
 | Partially functional | 45 |
 | UI only | 0 |
 | Broken | 0 |
-| Not implemented | 49 |
+| Not implemented | 47 |
 | Blocked by external dependency | 50 |
 | Requires optimization | 10 |
 | Requires architectural improvement | 4 |
 
-Counted by script from the tables (one status per row). "UI only" and "Broken" are 0 by code reading; the browser
+Counted by script from the tables (one status per row); Mission 27b (2026-11-30) then moved DES-02 (from "Functional but
+not tested"), DES-10 and DES-11 (from "Not implemented") to "Functional and tested". "UI only" and "Broken" are 0 by code reading; the browser
 audit (docs/FUNCTIONAL_AUDIT.md, Mission 03) is the place where a row can move to "Broken".
 
 "Functional and tested" is mostly V1/V1.1 scope (CLAUDE.md §4–§14). Almost everything the master prompt V2 adds is
@@ -115,8 +116,8 @@ audit (docs/FUNCTIONAL_AUDIT.md, Mission 03) is the place where a row can move t
     1.6 MB of JavaScript on the chat page, nothing measured online.
 14. **Observability** (OBS-03, OBS-04). No correlation ids across request → model → job → audit; no error
     tracking service.
-15. **Light-mode hierarchy contradicts V2** (DES-03) and no automated accessibility or visual regression checks
-    (DES-10, DES-11): in Clair the page, cards and popovers are all `#FFFFFF`.
+15. **Light-mode hierarchy contradicts V2** (DES-03): in Clair the page, cards and popovers are all `#FFFFFF`.
+    (Automated accessibility and visual regression checks exist since Mission 27b: DES-02, DES-10, DES-11.)
 
 ### Blocked by external dependencies (what is needed from the founder)
 
@@ -522,7 +523,7 @@ Missions 14–17: **docs/CHAT_PARITY.md** (2026-11-29). The statuses below stay 
 | ID | Requirement | Source | Status | Evidence | Gaps / problems | Dependencies | Proposed solution | Mission |
 |---|---|---|---|---|---|---|---|---|
 | DES-01 | Small design system (tokens, shared components) reused everywhere | §7; §14 | Functional but not tested | `src/app/appearance.css`, `src/components/ui` | No visual regression | — | — | 27 |
-| DES-02 | Sombre surfaces by level (#09090B … #38383D), tokens only, text WCAG AA | §14 | Functional but not tested | level tokens in `src/app/appearance.css` | Contrast never checked automatically | — | Contrast unit test computed from the tokens | 27 |
+| DES-02 | Sombre surfaces by level (#09090B … #38383D), tokens only, text WCAG AA | §14 | Functional and tested | level tokens in `src/app/appearance.css`; u:contrast (Mission 27b: 934 pairs computed from the tokens as the browser cascades them — every text token on every level in Clair, Sombre and Système, filled buttons, notices, code, focus ring and switch at 3:1, Atmosphère's glass over its palettes' colours; the §14 levels asserted; 38 below AA before, 0 after: Clair status colours, the destructive button's label, Pêche's accent); docs/ACCESSIBILITY.md §2 | Field outlines (`--line`) below 3:1, a founder's decision (docs/ACCESSIBILITY.md §2.3); Atmosphère's moving light under cards and the menu cannot be measured | — | — | 27 |
 | DES-03 | Light-mode hierarchy: light-grey page, whiter foreground surfaces, every nested level distinct | MP Design (to record in CLAUDE.md: it changes §14's Clair mirror) | Requires optimization | Clair: page `#FFFFFF`, cards `#FFFFFF`, popovers `#FFFFFF`, menu `#F7F7F8` | Levels 0, 2 and 3 identical: contradicts V2 | Founder approval of the §14 change | e.g. page #F4F4F5, menu #EDEDEF, cards #FFFFFF, popovers #FFFFFF with hairline + shadow; contrast test | 27 |
 | DES-04 | Default theme follows the computer; Clair / Sombre / Atmosphère per device | §13 | Functional and tested | `src/lib/theme.ts`; e: runs with `E2E_THEME=light` | — | — | — | — |
 | DES-05 | Atmosphère themes, Liquid Glass, Waylume backgrounds | §11; ST Liquid Glass | Functional but not tested | `src/components/ambient/*`, `src/components/ui/liquid-glass.tsx` | Not measured on real hardware; Waylume commercial licence unconfirmed | Founder (licence) | — | 27 |
@@ -530,8 +531,8 @@ Missions 14–17: **docs/CHAT_PARITY.md** (2026-11-29). The statuses below stay 
 | DES-07 | Motion definition of done applied to every new feature | §14 rule 4 | Partially functional | applied list in docs/MOTION.md §12; whole-app audit with the installed motion skills, 22 findings fixed (docs/MOTION_AUDIT.md, Mission 27c, 2026-11-30) | Needs review in every mission; no lint rule against hand-written durations in components | — | Checklist in each mission's acceptance criteria; a lint rule for `duration-[0-9]`/`ease-in` classes | 27 |
 | DES-08 | Providers' logos; nothing of ChatGPT's branding copied | §11; §13 | Functional and tested | `providers/ui/provider-logo.tsx`; e:step13 | — | — | — | — |
 | DES-09 | French and English, browser default, per-user switch, no hardcoded strings | §2 | Functional and tested | `messages/*.json`; u:i18n; lint rule | — | — | — | — |
-| DES-10 | Accessibility checked automatically (WCAG AA, keyboard, focus) | §14; MP Design | Not implemented | manual checks only | — | axe (dev dependency, MIT) | axe on key pages | 27 |
-| DES-11 | Visual regression in light and dark | docs/TEST_STRATEGY.md gaps | Not implemented | `e2e/zz-design-shots.spec.ts` captures on demand | No comparison | — | Screenshot diff with tolerance | 27 |
+| DES-10 | Accessibility checked automatically (WCAG AA, keyboard, focus) | §14; MP Design | Functional and tested | e:accessibility (Mission 27b: axe-core's WCAG 2.2 A/AA rules on 35 page states — sign-in, onboarding, home, chat with blocks, right panel, menus and search open, clients, Conscience, workflows, apps, profile, administration, our console, Studio — in Sombre and Clair, computer and phone; serious and critical fail: 44 critical and 47 serious found, 0 left; keyboard journeys: tab order, visible focus, "Aller au contenu", Escape gives the focus back, no trap); `@axe-core/playwright` dev dependency (MPL-2.0); docs/ACCESSIBILITY.md | Screen readers, zoom 200 %, real devices by hand; best-practice advice left (heading order in answer blocks, a hidden h1 on two pages, menus outside landmarks) | — | — | 27 |
+| DES-11 | Visual regression in light and dark | docs/TEST_STRATEGY.md gaps | Functional and tested | e:visual (Mission 27b: 15 `toHaveScreenshot` images — sign-in, home, chat, a conversation with blocks, the right panel, clients, a client space, profile, admin overview — Sombre/Clair, computer/phone; fresh company with fixed names, dates and the address masked, 1 % tolerance; Linux Chromium baselines); `e2e/zz-design-shots.spec.ts` captures on demand | Our console and Studio not photographed (data shared by every run); another OS or browser needs its own baselines | — | — | 27 |
 | DES-12 | Phone width without sideways scrolling | §7 | Functional and tested | e:long-pages (11 pages) | — | — | — | — |
 | DES-13 | Final branding (accent) | ST Known issues | Partially functional | monochrome accent (§11) | Branding not chosen | Founder | — | TBD |
 

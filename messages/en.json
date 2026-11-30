@@ -23,7 +23,9 @@
     "version": "Version {version}",
     "collapseSidebar": "Collapse sidebar",
     "expandSidebar": "Expand sidebar",
-    "resizeSidebar": "Menu width: drag, or double-click to restore the default width"
+    "resizeSidebar": "Menu width: drag, or double-click to restore the default width",
+    "skipToContent": "Skip to content",
+    "sidebar": "Sidebar"
   },
   "roles": {
     "owner": "Owner",
@@ -921,7 +923,7 @@
     "searchHint": "Type at least two letters.",
     "searchEmpty": "No conversation matches.",
     "copyCode": "Copy code",
-    "modelPicker": "Choose the model",
+    "modelPickerNamed": "{model}, choose the model",
     "auto": "Auto",
     "autoHint": "Picks the best-suited model for each question.",
     "notConfigured": "Not configured",
@@ -3534,6 +3536,8 @@
     "shell": {
       "name": "Cendr Studio",
       "navigation": "Studio navigation",
+      "skipToContent": "Skip to content",
+      "sidebar": "Studio sidebar",
       "openMenu": "Open the menu",
       "search": "Search…",
       "new": "New",

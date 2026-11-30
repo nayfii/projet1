@@ -59,6 +59,14 @@ anywhere). Transitive packages added with them: 102, all MIT, ISC, BSD-3-Clause 
 | `diff` (jsdiff) | 9.0.0 (2026-04-13) | BSD-3-Clause | comparing two versions of an artifact (16.3): by word, line and table row | no dependency; loaded with the comparison view only (4.6 KB gzip with it), computed in idle time with jsdiff's own time limit |
 | `pptxgenjs` | 4.0.1 (2025-06-26) | MIT | PowerPoint downloads of presentations (16.4) | **on our server only** (dynamic import in `exports/server/render.ts`, `serverExternalPackages`; in no browser bundle). Declares `image-size` ^1.2.1 (MIT), whose 1.x releases carry two high denial-of-service advisories; pptxgenjs never imports it (it reads images only through `require('sizeof')`, and Cendr passes it no images), and `pnpm-workspace.yaml` overrides it to the patched 2.0.4 (MIT, 2026-09-14) so the CI audit stays clean. Also brings `https` 1.0.0 (ISC): an empty placeholder package (its tarball holds only `package.json`; Node's own `https` module is what pptxgenjs loads). `jszip` 3.10.2 (MIT OR GPL-3.0, used under MIT) was already installed |
 
+## Development-only tools (never shipped to people's browsers)
+
+| Tool | Version (published) | Licence | Purpose | Notes |
+|---|---|---|---|---|
+| `@axe-core/playwright` | 4.14.0 (2026-10-15) | **MPL-2.0** | accessibility checks in the e2e (`e2e/accessibility.spec.ts`, Mission 27b, docs/ACCESSIBILITY.md) | dev dependency, pinned; runs only inside Playwright's browser during tests. Its engine `axe-core` 4.14.0 (2026-10-05) is **MPL-2.0** too and was already in the tree through ESLint's `eslint-plugin-jsx-a11y` (the lockfile reuses it). Earlier docs said "MIT": corrected. MPL-2.0 is file-level copyleft: it would matter only if we modified and distributed axe's own files, which we do not (we ship none of it) |
+
+Visual snapshots use Playwright's own `toHaveScreenshot` (Apache-2.0, already installed): no new package.
+
 Quizzes and flashcards (15.2) added no library. The chat editing the open artifact (16.2) added none. Cendr Meeting step B
 (Mission 25) added **no package** either (speaker separation through the AI SDK's OpenAI provider already installed).
 
@@ -74,4 +82,4 @@ Missions 18 and 20 (2026-11-29) added **no package**: tool calls use the AI SDK 
 
 ## Rules
 - Never simulate a missing service in production: the feature says "Bientôt" or explains what is missing.
-- Each new dependency: licence checked (MIT/Apache/BSD/ISC), version pinned and at least two weeks old, purpose written here.
+- Each new dependency: licence checked (MIT/Apache/BSD/ISC; MPL-2.0 accepted for development-only test tools that never ship, such as axe), version pinned and at least two weeks old, purpose written here.

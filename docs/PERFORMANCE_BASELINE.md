@@ -1458,3 +1458,21 @@ FCP ≤ 300 ms and LCP ≤ 1.0 s hold on every page measured (the 600-message co
 transferred identical before and after (home 385.0 KB in `perf-baseline`, 391.2 KB in `home-perf`; new chat 582.3 KB;
 conversations 619.3 KB — already over §5's 590 KB at the start, not changed here); TBT ≤ 15 ms. The New chat's LCP moved 140 → 184 ms in one pair and
 not in the other (188 / 188 ms): within the noise; its server reads one request fewer.
+
+### 7.22 Mission 27b: accessibility fixes (2026-11-30)
+
+*Method*: production builds of the starting tree (`ef249bf`) and of the finished work, first-load chunks of
+`.next/diagnostics/route-bundle-stats.json` gzipped at level 6 (the §7.14 method).
+
+| Route, first-load JavaScript (gzip) | Start | Mission 27b |
+|---|---:|---:|
+| `/chat`, `/chat/[id]` | 494,853 B | 495,309 B (**+456 B**) |
+| `/` (member home) | 301,018 B | 301,410 B (+392 B) |
+| `/clients` | 297,975 B | 298,367 B (+392 B) |
+| `/admin` | 291,478 B | 291,729 B (+251 B) |
+| `/login` | 259,631 B | 259,631 B (0) |
+
+What the bytes are: "Aller au contenu" (a link and its focus handler), the width handle's value written on the
+element (no state: dragging still redraws nothing), dialogs remembering where the focus was, the "+" menu's Escape
+flag, the model picker's name. No new library in any browser bundle (axe is a test tool). CSS: a few rules (status
+colours, the destructive label token, two focus rules). Nothing on the chat's hot path or its streaming; no motion added.

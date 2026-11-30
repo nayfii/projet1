@@ -286,7 +286,7 @@ export const ChatHeader = React.memo(function ChatHeader({
               )}
             >
               {feedMemory ? <BrainIcon className="size-3.5" /> : <BrainCircuitIcon className="size-3.5 opacity-60" />}
-              <span className="hidden sm:inline">{feedMemory ? tConscious("learningOn") : tConscious("learningOff")}</span>
+              <span className="sr-only sm:not-sr-only">{feedMemory ? tConscious("learningOn") : tConscious("learningOff")}</span>
             </button>
           </Tooltip>
         ) : null}

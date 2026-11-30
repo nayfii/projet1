@@ -61,7 +61,7 @@ export function ParticipantsBar({
       {canManage ? (
         <Button variant="ghost" size="sm" onClick={onAdd} className="gap-1.5 text-muted-foreground">
           <UserPlusIcon />
-          <span className="hidden sm:inline">{t("add")}</span>
+          <span className="sr-only sm:not-sr-only">{t("add")}</span>
         </Button>
       ) : null}
       <PeopleDialog

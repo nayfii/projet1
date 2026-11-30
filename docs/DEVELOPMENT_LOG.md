@@ -3,6 +3,36 @@
 Newest first. One entry per significant piece of work: what, why, files, tests, performance, problems, next.
 Details stay in the domain docs and docs/STATUS.md; this is the chronological trail.
 
+## 2026-11-30 — Mission 27b: accessibility and automated visual checks
+- **Why**: MASTER_PLAN §27 "axe checks and visual snapshots on key pages"; FEATURE_MATRIX DES-02 (contrast never checked
+  automatically), DES-10 (accessibility), DES-11 (visual regression). Audit and method: docs/ACCESSIBILITY.md.
+- **Contrast from the tokens** (`tests/unit/contrast.test.ts`, helper `tests/helpers/contrast.ts`): `appearance.css` read
+  as the browser cascades it on `<html>`, `var()` / `calc()` / `color-mix()` resolved, oklch → sRGB, translucent layers
+  painted; 934 pairs (Clair and Sombre 310, Atmosphère's glass over its palettes 624). 38 below AA before, 0 after, by
+  the tokens only: Clair's warning, destructive and success as text (warning 3.3–4.1:1), a new
+  `--destructive-foreground` (the delete button's white label on Sombre's light red was 2.8:1), Pêche's accent. The
+  founder's surfaces (§14) unchanged and asserted. Field outlines below 3:1 left to the founder (ACCESSIBILITY §2.3).
+- **axe on the key pages** (`e2e/accessibility.spec.ts`, `@axe-core/playwright` 4.14.0, dev only, **MPL-2.0** — not MIT as
+  FEATURE_MATRIX and TEST_STRATEGY said; axe-core 4.14.0 already came with ESLint's jsx-a11y): 35 page states × Sombre /
+  Clair, computer / phone (67 audits), menus, the right panel and the search open. First survey: 44 critical and 47
+  serious (page × rule) from 7 causes, all fixed: the menu's width handle without a value, "Ajouter" nameless on a phone,
+  Clair warning and faded secondary text, the model picker's name not containing "Auto", code blocks not reachable by
+  keyboard, Hide's 20 px arrow, (and the search field without a name). Left: best-practice advice only (ACCESSIBILITY §3.3).
+- **Keyboard**: "Aller au contenu" on every shell (`components/shell/skip-link.tsx`); dialogs give the focus back where it
+  was (`components/ui/dialog.tsx`: search opened with Ctrl K left it on the page); the "+" menu closed with Escape
+  returns to "+"; the width handle and the workflow canvas show the focus ring at full strength. Spec: sign-in by
+  keyboard, the chat's order and visible focus, Escape, a message sent, no trap (workflow editor, client space, employees).
+- **Visual snapshots** (`e2e/visual.spec.ts`): 15 images, fresh company with fixed names, simulated model, dates and the
+  account's address masked, 1 % tolerance, Linux Chromium baselines (1.1 MB). Stable over three fresh runs.
+- **Tests**: unit 1,256 (60 files; +123 contrast), integration 588 passed / 6 skipped, typecheck, lint, build clean; e2e
+  accessibility 8/8, visual 6/6, chat, chat-ux, home, consoles, studio, workflows, motion, hide 74/74 (production build,
+  port 3700).
+- **Performance**: first-load JavaScript (gzip) `/chat` 494,853 → 495,309 B (+456 B), home 301,018 → 301,410 B (+392 B),
+  sign-in unchanged (PERFORMANCE_BASELINE §7.22).
+- **Left**: the files another mission was editing were not touched and needed no fix (optional: an `h1` for the workflow
+  editor, in `workflows/ui/editor.tsx`); field outlines (founder); heading levels of answer blocks; screen readers, zoom
+  and Atmosphère on real screens by hand.
+
 ## 2026-11-30 — Mission 28 pass 3: the home and conversation pages' server time (page reads in SQL)
 - **Why**: MASTER_PLAN §28 pass 2 left the home page's round trips (31 requests, first paint +53–61 % over the old page,
   PERFORMANCE_BASELINE §7.13 / §7.18 item 4) and the conversations' first paint (328–368 ms, over 300).

@@ -218,7 +218,7 @@ function SpeakerChip({
           type="button"
           className={cn(
             "-mx-1 inline-flex items-center gap-1 rounded-md px-1 text-xs transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            segment.speaker ? "font-medium text-muted-foreground hover:text-foreground" : "text-muted-foreground/80 hover:text-foreground",
+            segment.speaker ? "font-medium text-muted-foreground hover:text-foreground" : "text-muted-foreground hover:text-foreground",
           )}
           aria-label={segment.speaker ? t("speakers.change", { name: segment.speaker }) : t("speakers.assign")}
           data-testid="speaker-chip"

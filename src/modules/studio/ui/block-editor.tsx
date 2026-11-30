@@ -507,7 +507,7 @@ export function BlockEditor({ documentId, blocks, onChange }: { documentId: stri
           </div>
         );
       })}
-      <button type="button" onClick={() => onChange([...blocks, block("p")])} className="mt-2 flex w-full items-center gap-2 rounded-md px-1 py-2 text-left text-sm text-muted-foreground/70 hover:text-muted-foreground">
+      <button type="button" onClick={() => onChange([...blocks, block("p")])} className="mt-2 flex w-full items-center gap-2 rounded-md px-1 py-2 text-left text-sm text-muted-foreground hover:text-foreground">
         <PlusIcon className="size-4" />
         {t("addBlock")}
       </button>
