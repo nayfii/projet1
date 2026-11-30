@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getFormatter, getTranslations } from "next-intl/server";
-import { GaugeIcon } from "lucide-react";
+import { GaugeIcon, SearchIcon } from "lucide-react";
 import { requirePlatformAdmin } from "@/lib/auth/guards";
 import { PageContainer, PageHeader } from "@/components/ui/page-header";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
-import { getPlatformSettings, getUsageOverview } from "@/modules/platform/server/queries";
+import { CONSOLE_PAGE, getPlatformSettings, getUsageOverview, queryOf, shownOf } from "@/modules/platform/server/queries";
+import { ListMore, ListSearch } from "@/components/ui/list-controls";
 import { companyMargin, convert, totalInEur, type Currency } from "@/modules/platform/margin";
 import { ExchangeRateForm } from "@/modules/platform/ui/exchange-rate-form";
 import { PeriodSelect } from "@/modules/usage/ui/period-select";
@@ -21,13 +22,21 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: t("usage") };
 }
 
-/** Usage and margins per company (CLAUDE.md §4.9). Totals only: no person, no content. */
+/**
+ * Usage and margins per company (CLAUDE.md §4.9). Totals only: no person, no content. The totals count every
+ * company; the table shows 50 rows at a time, the costliest first, with a search by name (`?q=`, `?shown=`):
+ * thousands of rows sent at once took seconds to draw again after saving the exchange rate (Mission 28 pass 2).
+ */
 export default async function PlatformUsagePage({ searchParams }: PageProps<"/platform/usage">) {
   await requirePlatformAdmin();
   const t = await getTranslations("platformUsage");
+  const tList = await getTranslations("platform");
   const format = await getFormatter();
   const months = recentMonths(12);
-  const { key: selected, from, to, current } = monthRange((await searchParams).period, months);
+  const params = await searchParams;
+  const query = queryOf(params.q);
+  const shown = shownOf(params.shown);
+  const { key: selected, from, to, current } = monthRange(params.period, months);
   const [rows, settings] = await Promise.all([getUsageOverview(from, to), getPlatformSettings()]);
   const rate = settings.usdToEur;
 
@@ -55,6 +64,9 @@ export default async function PlatformUsagePage({ searchParams }: PageProps<"/pl
   const unpriced = companies.filter((c) => c.pricePerSeat === null && c.status === "active").length;
   const marginRate = totals.margin !== null && totals.revenue ? totals.margin / totals.revenue : null;
   const costEur = convert(costUsd, "USD", "EUR", rate);
+  const needle = query.toLocaleLowerCase();
+  const matching = needle ? companies.filter((c) => c.name.toLocaleLowerCase().includes(needle)) : companies;
+  const rowsShown = matching.slice(0, shown);
 
   return (
     <PageContainer className="max-w-6xl">
@@ -80,9 +92,25 @@ export default async function PlatformUsagePage({ searchParams }: PageProps<"/pl
             <Stat label={t("video")} value={<AnimatedNumber value={videoCredits} format={{ maximumFractionDigits: 0 }} />} hint={t("videoHint", { renders })} />
           </div>
 
+          <div className="space-y-3">
+          {companies.length > 8 ? <ListSearch value={query} label={t("search")} /> : null}
+          {rowsShown.length === 0 ? (
+            <EmptyState icon={<SearchIcon />} title={tList("noCompanyMatch")} />
+          ) : (
           <UsageTable
             headers={[t("colCompany"), t("colSeats"), t("colRequests"), t("colCredits"), t("colVideo"), t("colCost"), t("colRevenue"), t("colMargin")]}
-            rows={companies.map((c) => ({
+            fadeFrom={shown > CONSOLE_PAGE ? shown - CONSOLE_PAGE : undefined}
+            footer={
+              matching.length > rowsShown.length ? (
+                <ListMore
+                  shown={shown}
+                  step={CONSOLE_PAGE}
+                  summary={tList("companiesShown", { shown: rowsShown.length, total: matching.length })}
+                  label={tList("showMoreCompanies")}
+                />
+              ) : null
+            }
+            rows={rowsShown.map((c) => ({
               key: c.companyId,
               cells: [
                 <span key="name" className="flex min-w-0 flex-col">
@@ -111,6 +139,8 @@ export default async function PlatformUsagePage({ searchParams }: PageProps<"/pl
               ],
             }))}
           />
+          )}
+          </div>
 
           <div className="grid gap-6 lg:grid-cols-[1fr_1fr]">
             <Card className="p-5">

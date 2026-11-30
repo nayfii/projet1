@@ -2389,6 +2389,7 @@
   },
   "platformUsage": {
     "title": "Consommation",
+    "search": "Rechercher une entreprise",
     "description": "Consommation et coût IA par entreprise (totaux uniquement).",
     "period": "Période",
     "emptyTitle": "Aucune entreprise pour l'instant",
@@ -3096,6 +3097,10 @@
     "added": "{email} a maintenant accès à la console.",
     "invited": "Invitation enregistrée : {email} aura accès à sa première connexion.",
     "members": "{count, plural, one {# personne} other {# personnes}}",
+    "search": "Rechercher une personne ou une adresse",
+    "noMatch": "Personne ne correspond à cette recherche.",
+    "shown": "{shown} sur {total} personnes",
+    "showMore": "Afficher plus",
     "you": "vous",
     "since": "depuis le {date}",
     "inCompany": "aussi dans une entreprise",

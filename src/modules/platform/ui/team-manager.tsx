@@ -11,13 +11,27 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/form";
+import { ListMore, ListSearch } from "@/components/ui/list-controls";
 import { addPlatformAdminAction, removePlatformAdminAction } from "../server/app-actions";
 import { useActionTransition } from "@/lib/action-client";
 
 export type TeamMember = { userId: string; email: string; name: string | null; addedAt: string; inCompany: boolean; me: boolean };
 
-/** Plateforme → Équipe: who has our console, invitations waiting for a first sign-in, and adding someone. */
-export function TeamManager({ members, invites, appUrl }: { members: TeamMember[]; invites: { email: string; createdAt: string }[]; appUrl: string }) {
+/**
+ * Plateforme → Équipe: who has our console, invitations waiting for a first sign-in, and adding someone. `members` are
+ * the ones shown (the newest first, a page at a time); `list` says how many match the search and how many there are.
+ */
+export function TeamManager({
+  list,
+  members,
+  invites,
+  appUrl,
+}: {
+  list: { query: string; shown: number; step: number; matching: number; total: number };
+  members: TeamMember[];
+  invites: { email: string; createdAt: string }[];
+  appUrl: string;
+}) {
   const t = useTranslations("platformTeam");
   const tErrors = useTranslations("errors");
   const format = useFormatter();
@@ -63,11 +77,14 @@ export function TeamManager({ members, invites, appUrl }: { members: TeamMember[
 
       <section aria-labelledby="members" className="space-y-3">
         <h2 id="members" className="text-[13px] font-medium text-muted-foreground">
-          {t("members", { count: members.length })}
+          {t("members", { count: list.total })}
         </h2>
+        {list.query || list.total > 8 ? <ListSearch value={list.query} label={t("search")} /> : null}
         <Card className="divide-y p-0">
-          {members.map((m) => (
-            <div key={m.userId} className="flex items-center gap-3 px-4 py-3" data-testid="team-member">
+          {members.length === 0 ? <p className="px-4 py-6 text-center text-sm text-muted-foreground">{t("noMatch")}</p> : null}
+          {members.map((m, i) => (
+            // The rows "Afficher plus" adds fade in; the others stay as they are.
+            <div key={m.userId} className={`flex items-center gap-3 px-4 py-3${i >= list.step && i >= list.shown - list.step ? " motion-fade" : ""}`} data-testid="team-member">
               <Avatar name={m.name ?? m.email} className="size-8" />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">
@@ -79,13 +96,16 @@ export function TeamManager({ members, invites, appUrl }: { members: TeamMember[
                 </p>
               </div>
               {m.inCompany ? <Badge variant="warning" title={t("inCompanyHint")}>{t("inCompany")}</Badge> : null}
-              {m.me || members.length <= 1 ? null : (
+              {m.me || list.total <= 1 ? null : (
                 <Button variant="ghost" size="icon-sm" aria-label={t("remove", { name: m.name ?? m.email })} disabled={pending} onClick={() => remove({ userId: m.userId })}>
                   <Trash2Icon />
                 </Button>
               )}
             </div>
           ))}
+          {list.matching > members.length ? (
+            <ListMore shown={list.shown} step={list.step} summary={t("shown", { shown: members.length, total: list.matching })} label={t("showMore")} />
+          ) : null}
         </Card>
       </section>
 

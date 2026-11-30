@@ -1,15 +1,41 @@
 import "server-only";
-import { readPages } from "@/lib/supabase/pages";
+import { readPagesAtOnce } from "@/lib/supabase/pages";
 import { createClient } from "@/lib/supabase/server";
 import type { ModelTraffic, OperationsHealth, ProviderTest, ProviderTraffic, RenderQueue } from "../health";
 
-/** Company metadata only (name, plan, seats, owner email). Never content. */
-export async function listCompaniesForPlatform() {
+/** Rows our console's long lists show at first, and how many more each "Afficher plus" adds (Mission 28 pass 2). */
+export const CONSOLE_PAGE = 50;
+/** The most rows a console list shows (the search finds the others). */
+export const CONSOLE_MAX_SHOWN = 1000;
+
+/** `?shown=` of a console list: a multiple of CONSOLE_PAGE between one page and CONSOLE_MAX_SHOWN. */
+export function shownOf(value: string | string[] | undefined): number {
+  const n = Number(Array.isArray(value) ? value[0] : value);
+  return Number.isFinite(n) ? Math.min(CONSOLE_MAX_SHOWN, Math.max(CONSOLE_PAGE, Math.ceil(n / CONSOLE_PAGE) * CONSOLE_PAGE)) : CONSOLE_PAGE;
+}
+
+/** `?q=` of a console list: the search, trimmed and bounded. */
+export function queryOf(value: string | string[] | undefined): string {
+  return (Array.isArray(value) ? value[0] : (value ?? "")).trim().slice(0, 100);
+}
+
+/**
+ * Company metadata only (name, plan, seats, owner email), never content: the newest first, `limit` of them, those
+ * whose name or Owner e-mail holds `query`; `total` = how many match. One request: the database filters and pages
+ * the list (`platform_companies_page`, over `platform_list_companies`), instead of every company sent to the page.
+ */
+export async function listCompaniesForPlatform({ query = "", limit = CONSOLE_PAGE }: { query?: string; limit?: number } = {}) {
   const supabase = await createClient();
-  // Read page by page past the API's 1,000-row limit (newest first, as the function orders them; the id breaks ties).
-  return readPages((start, end) =>
-    supabase.rpc("platform_list_companies").order("created_at", { ascending: false }).order("id").range(start, end),
-  );
+  const { data } = await supabase.rpc("platform_companies_page", { p_query: query || undefined, p_limit: limit, p_offset: 0 });
+  const rows = data ?? [];
+  return { rows, total: Number(rows[0]?.total ?? 0) };
+}
+
+/** One company's metadata (the same function, filtered by the database's API: one row sent). */
+export async function getCompanyForPlatform(companyId: string) {
+  const supabase = await createClient();
+  const { data } = await supabase.rpc("platform_list_companies").eq("id", companyId).maybeSingle();
+  return data ?? null;
 }
 
 export async function listPlans() {
@@ -25,13 +51,17 @@ export type PlanRow = Awaited<ReturnType<typeof listPlans>>[number];
 
 const num = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
 
-/** Usage, estimated AI cost and plan price per company over a period (our margin view). Never content. */
-export async function getUsageOverview(from: Date, to: Date) {
+/**
+ * Usage, estimated AI cost and plan price per company over a period (our margin view). Never content. `companyId`:
+ * that company's row only (one company's page).
+ */
+export async function getUsageOverview(from: Date, to: Date, companyId?: string) {
   const supabase = await createClient();
-  // One row per company: read page by page past the API's 1,000-row limit (ordered on the company id).
-  const data = await readPages((start, end) =>
-    supabase.rpc("platform_usage_overview", { p_from: from.toISOString(), p_to: to.toISOString() }).order("company_id").range(start, end),
-  );
+  const args = { p_from: from.toISOString(), p_to: to.toISOString() };
+  // One row per company: past the API's 1,000-row limit, the pages are read side by side (ordered on the company id).
+  const data = companyId
+    ? ((await supabase.rpc("platform_usage_overview", args).eq("company_id", companyId)).data ?? [])
+    : await readPagesAtOnce((start, end) => supabase.rpc("platform_usage_overview", args, { count: "exact" }).order("company_id").range(start, end));
   return data.map((r) => ({
     companyId: r.company_id,
     name: r.name,

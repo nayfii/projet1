@@ -2389,6 +2389,7 @@
   },
   "platformUsage": {
     "title": "Usage",
+    "search": "Search a company",
     "description": "Usage and AI cost per company (totals only).",
     "period": "Period",
     "emptyTitle": "No companies yet",
@@ -3096,6 +3097,10 @@
     "added": "{email} now has the console.",
     "invited": "Invitation saved: {email} gets access at their first sign-in.",
     "members": "{count, plural, one {# person} other {# people}}",
+    "search": "Search a person or an address",
+    "noMatch": "Nobody matches this search.",
+    "shown": "{shown} of {total} people",
+    "showMore": "Show more",
     "you": "you",
     "since": "since {date}",
     "inCompany": "also in a company",
