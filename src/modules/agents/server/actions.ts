@@ -30,6 +30,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { agentText, type DynamicT } from "../labels";
 import { getAgent, listFavoriteApps, listLibrary, popularApps } from "./queries";
 import { TOOL_DRAFT_SYSTEM } from "../prompts";
+import { AUTONOMY_LEVELS, autonomyRank, type AutonomyLevel } from "../autonomy";
 import { recentMessages } from "@/modules/conversations/server/transcript";
 
 const TRANSCRIPT_CHARS = 24_000;
@@ -185,14 +186,19 @@ export async function setToolRolesAction(input: { id: string; roles: string[] })
  * Runs a tool or agent: checks the form, starts a conversation linked to it (and to the client chosen
  * in the form) and returns the first message, which the conversation screen then sends.
  */
-export async function startRunAction(input: { agentId: string; values: Record<string, string> }): Promise<ActionResult<{ conversationId: string; message: string }>> {
+export async function startRunAction(input: { agentId: string; values: Record<string, string>; autonomy?: AutonomyLevel | null }): Promise<ActionResult<{ conversationId: string; message: string }>> {
   const ctx = await memberOrNull();
   if (!ctx) return { ok: false, error: "forbidden" };
-  const parsed = z.object({ agentId: z.uuid(), values: z.record(z.string().max(60), z.string().max(20_000)) }).safeParse(input);
+  const parsed = z
+    .object({ agentId: z.uuid(), values: z.record(z.string().max(60), z.string().max(20_000)), autonomy: z.enum(AUTONOMY_LEVELS).nullable().optional() })
+    .safeParse(input);
   if (!parsed.success) return { ok: false, error: "validation" };
   const agent = await getAgent(ctx, parsed.data.agentId);
   if (!agent || !agent.usable) return { ok: false, error: "not_found" };
   if (invalidRunFields(agent.inputFields, parsed.data.values).length > 0) return { ok: false, error: "validation" };
+  // Mission 23: the person may lower the level for this run, never raise it (the database checks it again).
+  const chosen = parsed.data.autonomy ?? null;
+  if (chosen && autonomyRank(chosen) > autonomyRank(agent.autonomy.max)) return { ok: false, error: "autonomy_too_high" };
 
   // A "client" field takes only clients this person can work on; the conversation is linked to it.
   const clients = await listClients(ctx.active.companyId);
@@ -213,7 +219,15 @@ export async function startRunAction(input: { agentId: string; values: Record<st
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("conversations")
-    .insert({ company_id: ctx.active.companyId, client_id: clientId, title: text.name, model_choice: choice, agent_id: agent.id })
+    .insert({
+      company_id: ctx.active.companyId,
+      client_id: clientId,
+      title: text.name,
+      model_choice: choice,
+      agent_id: agent.id,
+      // Kept only when lowered: otherwise the run follows the company's maximum, even if it changes later.
+      ...(chosen && chosen !== agent.autonomy.max ? { agent_autonomy: chosen } : {}),
+    })
     .select("id")
     .single();
   if (error || !data) return { ok: false, error: toErrorCode(error) };
@@ -221,6 +235,9 @@ export async function startRunAction(input: { agentId: string; values: Record<st
   revalidatePath("/chat", "layout");
   return { ok: true, data: { conversationId: data.id, message: message || text.name } };
 }
+
+/** A role → level map; the database checks each level against the app's ceiling ("autonomy_above_cap"). */
+const autonomySchema = z.partialRecord(z.enum(["owner", "admin", "manager", "member"]), z.enum(AUTONOMY_LEVELS));
 
 const settingsSchema = z.object({
   agentId: z.uuid(),
@@ -238,6 +255,8 @@ const settingsSchema = z.object({
       .record(z.string().regex(/^[a-z][a-z_]{1,30}$/), z.string().max(2000))
       .refine((v) => Object.keys(v).length <= 12)
       .optional(),
+    // The highest autonomy level per role (Mission 23); absent: unchanged.
+    autonomy: autonomySchema.optional(),
   }),
 });
 
@@ -268,6 +287,31 @@ export async function saveAgentSettingsAction(input: z.input<typeof settingsSche
     },
   });
   if (error) return { ok: false, error: toErrorCode(error) };
+  if (s.autonomy) {
+    const saved = await saveAutonomy(ctx.active.companyId, parsed.data.agentId, s.autonomy);
+    if (!saved.ok) return saved;
+  }
+  revalidatePath("/admin/agents");
+  revalidatePath("/apps", "layout");
+  return { ok: true };
+}
+
+async function saveAutonomy(companyId: string, agentId: string, levels: z.infer<typeof autonomySchema>): Promise<ActionResult> {
+  const { error } = await (await createClient()).rpc("admin_set_agent_autonomy", { p_company: companyId, p_agent: agentId, p_levels: levels });
+  return error ? { ok: false, error: toErrorCode(error) } : { ok: true };
+}
+
+/**
+ * Administration → Agents et outils (Mission 23): the highest autonomy level per role for an app — a built-in agent
+ * (also saved with its other adaptations) or a team tool shared beyond its creator. "agents" scope, in SQL.
+ */
+export async function saveAgentAutonomyAction(input: { agentId: string; levels: Partial<Record<string, AutonomyLevel>> }): Promise<ActionResult> {
+  const ctx = await memberOrNull();
+  if (!ctx) return { ok: false, error: "forbidden" };
+  const parsed = z.object({ agentId: z.uuid(), levels: autonomySchema }).safeParse(input);
+  if (!parsed.success) return { ok: false, error: "validation" };
+  const saved = await saveAutonomy(ctx.active.companyId, parsed.data.agentId, parsed.data.levels);
+  if (!saved.ok) return saved;
   revalidatePath("/admin/agents");
   revalidatePath("/apps", "layout");
   return { ok: true };

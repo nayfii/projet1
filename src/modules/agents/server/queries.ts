@@ -16,6 +16,7 @@ import {
   type Visibility,
 } from "../definitions";
 import { builtinAgent, type AgentNotice } from "../builtins";
+import { autonomyCap, companyLevelsOf, effectiveLevel, isAppTool, isAutonomyLevel, maxLevelFor, type AgentRole, type AppTool, type AutonomyLevel } from "../autonomy";
 import { ensureBuiltinAgents } from "./builtin-sync";
 
 type AgentRow = Omit<Database["public"]["Tables"]["agents"]["Row"], "decided_at" | "decided_by" | "updated_at" | "source_conversation_id">;
@@ -58,6 +59,18 @@ export type AgentSettings = {
   variants: Record<string, string>;
 };
 
+/**
+ * The app's autonomy (Mission 23, `autonomy.ts`): its default, its ceiling at launch, the company's maximum per
+ * role, and the highest level the viewer may run it at (their role's maximum).
+ */
+export type AgentAutonomy = {
+  defaultLevel: AutonomyLevel;
+  cap: AutonomyLevel;
+  byRole: Partial<Record<AgentRole, AutonomyLevel>>;
+  /** The viewer's maximum: what a run uses unless they lower it. */
+  max: AutonomyLevel;
+};
+
 export type AgentDetail = AgentSummary & {
   instructions: string;
   inputFields: AgentField[];
@@ -71,10 +84,13 @@ export type AgentDetail = AgentSummary & {
   settings: AgentSettings | null;
   /** A built-in app's variants the company may adapt one by one (Meeting Minutes: the kinds of meeting). */
   variantKeys: string[];
+  /** The connected apps it may use (from the registry, by kind of data), and its autonomy. */
+  appTools: AppTool[];
+  autonomy: AgentAutonomy;
 };
 
 const SELECT =
-  "id, company_id, builtin_key, kind, department, name, description, instructions, input_fields, allowed_models, default_model, tools, memory_scope, output_format, visibility, team_id, publication, enabled_roles, created_by, created_at, creator:profiles!agents_created_by_fkey(full_name, email)";
+  "id, company_id, builtin_key, kind, department, name, description, instructions, input_fields, allowed_models, default_model, tools, autonomy, memory_scope, output_format, visibility, team_id, publication, enabled_roles, created_by, created_at, creator:profiles!agents_created_by_fkey(full_name, email)";
 
 /** Launch switches set by our team: video apps, and the Application Review Assistant (hidden until reviewed). */
 type Availability = { video: boolean; app_review: boolean };
@@ -110,6 +126,14 @@ function usable(a: AgentRow, settings: SettingsRow | undefined, ctx: MemberConte
   if (a.company_id === null) return (settings?.enabled ?? true) && (settings?.enabled_roles ?? a.enabled_roles).includes(ctx.active.role);
   if (a.visibility === "company" && a.publication !== "approved" && a.created_by !== ctx.user.id) return false;
   return a.enabled_roles.includes(ctx.active.role);
+}
+
+/** The same rule as `private.agent_autonomy_max` (the database re-checks the person's choice). */
+function autonomyOf(a: Pick<AgentRow, "department" | "tools" | "autonomy">, settings: SettingsRow | undefined, role: string): AgentAutonomy {
+  const cap = autonomyCap(a);
+  const defaultLevel = isAutonomyLevel(a.autonomy) ? a.autonomy : "draft";
+  const byRole = companyLevelsOf(settings?.autonomy);
+  return { defaultLevel, cap, byRole, max: maxLevelFor({ cap, defaultLevel, companyLevels: byRole, role }) };
 }
 
 function toDetail(
@@ -157,6 +181,8 @@ function toDetail(
     enabledRoles: a.enabled_roles,
     createdAt: a.created_at,
     variantKeys: Object.keys(builtinAgent(a.builtin_key)?.variants ?? {}),
+    appTools: a.tools.filter(isAppTool),
+    autonomy: autonomyOf(a, settings, ctx.active.role),
   };
 }
 
@@ -184,12 +210,16 @@ export async function getAgent(ctx: MemberContext, id: string): Promise<AgentDet
   const [{ data }, availability] = await Promise.all([supabase.from("agents").select(SELECT).eq("id", id).maybeSingle(), appAvailability(supabase)]);
   if (!data || (data.company_id !== null && data.company_id !== ctx.active.companyId)) return null;
   if (hiddenAtLaunch(data.builtin_key, availability)) return null;
-  const settings = data.company_id === null ? (await settingsFor(supabase, ctx.active.companyId)).get(data.id) : undefined;
+  // Built-ins: the company's adaptation; team tools: only the company's autonomy per role (Mission 23).
+  const settings = (await settingsFor(supabase, ctx.active.companyId)).get(data.id);
   return toDetail(data, settings, ctx, availability);
 }
 
 /** What the AI gets when a conversation runs a tool or agent; null when the viewer may not run it. */
 export type RunAgent = {
+  /** Mission 23: the level this run uses (the person's choice, never above their maximum), the connected apps it may use. */
+  autonomy: AutonomyLevel;
+  appTools: AppTool[];
   id: string;
   name: string;
   instructions: string;
@@ -202,15 +232,27 @@ export type RunAgent = {
   creditBudget: number | null;
 };
 
-export async function resolveRunAgent(supabase: UserClient, ctx: MemberContext, agentId: string): Promise<RunAgent | null> {
-  const [{ data }, availability] = await Promise.all([supabase.from("agents").select(SELECT).eq("id", agentId).maybeSingle(), appAvailability(supabase)]);
+/**
+ * `chosen`: the level the person picked for this conversation (`conversations.agent_autonomy`); the run uses it
+ * only when it is not above their maximum — a higher value (however it was written) runs at the maximum.
+ */
+export async function resolveRunAgent(supabase: UserClient, ctx: MemberContext, agentId: string, options: { chosen?: string | null } = {}): Promise<RunAgent | null> {
+  const [{ data }, availability, settingsRead] = await Promise.all([
+    supabase.from("agents").select(SELECT).eq("id", agentId).maybeSingle(),
+    appAvailability(supabase),
+    supabase.from("company_agent_settings").select("*").eq("company_id", ctx.active.companyId).eq("agent_id", agentId).maybeSingle(),
+  ]);
   if (!data || (data.company_id !== null && data.company_id !== ctx.active.companyId)) return null;
   if (hiddenAtLaunch(data.builtin_key, availability)) return null;
-  const settings = data.company_id === null ? (await settingsFor(supabase, ctx.active.companyId)).get(data.id) : undefined;
-  const agent = toDetail(data, settings, ctx, availability);
+  const row = settingsRead.data ?? undefined;
+  // A team tool's settings row holds only the company's autonomy per role: its other columns are not an adaptation.
+  const settings = data.company_id === null ? row : undefined;
+  const agent = toDetail(data, row, ctx, availability);
   if (!agent.usable) return null;
   // A company's adaptations of a built-in agent come after its own instructions.
   return {
+    autonomy: effectiveLevel(agent.autonomy.max, options.chosen),
+    appTools: agent.appTools,
     id: agent.id,
     name: agent.name,
     instructions: adaptedInstructions(agent.instructions, settings),

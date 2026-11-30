@@ -1,3 +1,4 @@
+import type { AgentRunReport } from "@/modules/agents/run-report";
 import type { AppActivity, PluginActionView, PluginSource } from "@/modules/integrations/chat";
 import type { RoutingInfo, StreamModel, SuggestedColleague, WebSource } from "./stream-events";
 import type { SourceProof } from "@/modules/memory/types";
@@ -44,6 +45,8 @@ export type TimelineMessage = {
   appSources?: PluginSource[];
   /** Writes the answer proposed, waiting for (or past) the viewer's confirmation: their own only. */
   appActions?: PluginActionView[];
+  /** An app's run (Mission 23): what it did, in words, under its answer. */
+  agentRun?: AgentRunReport | null;
   /** While streaming here: the connected app being read. */
   appActivity?: AppActivity | null;
   /** While streaming here: the model is searching the web. */

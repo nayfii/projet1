@@ -12,11 +12,32 @@ import { asData, dataLabel } from "@/modules/providers/untrusted";
 import { takeRateLimit } from "@/modules/usage/server/rate-limit";
 import en from "../../../../messages/en.json";
 import { capabilityDescriptor, chatCapabilities, type CapabilityDescriptor } from "../capabilities";
-import { citedApps, selectCapabilities, type AppActivity, type PluginActionView, type PluginSource } from "../chat";
-import { isProviderId, type CapabilityOutput, type ProviderId } from "../providers";
+import { citedApps, MAX_OFFERED, selectCapabilities, type AppActivity, type PluginActionView, type PluginSource } from "../chat";
+import { isProviderId, type CapabilityOutput, type DataKind, type ProviderId } from "../providers";
 import { providerAvailability, runCapability, type RunError } from "./access";
 import { checkInput, inputFields, toolSignature } from "./inputs";
-import { insertPluginAction, logIntegration, type PluginActionRow } from "./store";
+import { finishPluginAction, insertPluginAction, logIntegration, type PluginActionRow } from "./store";
+
+/** What a write becomes in an app's run (Mission 23, `agents/autonomy.ts` `writeMode`). */
+export type ChatWriteMode = "refuse" | "confirm" | "direct";
+
+/** What an app's run may do with connected apps (Mission 23); absent: the plain chat, as before. */
+export type ChatAppPolicy = {
+  /** The kinds of data the app's tools reach: nothing else is offered or usable. */
+  kinds: readonly DataKind[];
+  writeMode: (capability: CapabilityDescriptor) => ChatWriteMode;
+  /** Calls to apps for one answer at most. */
+  calls: number;
+};
+
+/** One call as the run's report tells it (codes only; `agents/run-report.ts`). */
+export type ChatAppCall = {
+  capability: string;
+  app: string | null;
+  kind: "read" | "write" | null;
+  outcome: "read" | "proposed" | "done" | "refused_level" | "unavailable" | "invalid" | "failed" | "limit";
+  items?: number;
+};
 
 /**
  * Connected apps in the chat (Mission 18, docs/INTEGRATIONS.md "In the chat"). One tool, `use_app`, always
@@ -32,8 +53,14 @@ import { insertPluginAction, logIntegration, type PluginActionRow } from "./stor
  *
  * Rights: a person's own connection serves them only, never in a group conversation (like personal memory);
  * a company connection serves any member, in a group too, but only its shared capabilities (files, pages,
- * channels, designs — a company mailbox or calendar stays inside the workflows it serves). Apps (agents) get
- * no connected apps yet (Mission 23). Rate limit: `plugin` (per person). Logs: codes and numbers only.
+ * channels, designs — a company mailbox or calendar stays inside the workflows it serves). Rate limit: `plugin`
+ * (per person). Logs: codes and numbers only.
+ *
+ * Apps (agents, Mission 23) use this same tool with a `policy`: only the kinds of data their tools name, every one
+ * of those capabilities described (an app declared what it needs), the run's call limit, and what a write becomes
+ * at the run's autonomy level — refused (below "execute_with_approval": nothing stored, nothing run), a card (as
+ * in the chat), or run at once through the same door (level "execute", never a message to people outside). Each
+ * call is noted for the run's report under the answer (`log`), in codes only.
  */
 
 export const APP_TOOL = "use_app";
@@ -97,6 +124,12 @@ export async function readChatConnections(supabase: UserClient, ctx: MemberConte
     .map((r) => ({ id: r.id, provider: r.provider as ProviderId, scope: r.scope as ChatConnection["scope"], mine: r.owner_id === ctx.user.id, account: r.account_label, apps: r.apps }));
 }
 
+/** The kinds of data this person's usable connections hold, alone with the AI (an app's run form says what is not connected yet). */
+export async function connectedKinds(supabase: UserClient, ctx: MemberContext): Promise<DataKind[]> {
+  const connections = await readChatConnections(supabase, ctx);
+  return [...new Set(offersFor(connections, false).map((o) => o.capability.data))];
+}
+
 /** One capability through one connection, as offered for this conversation. */
 export type ChatOffer = { key: string; connection: ChatConnection; capability: CapabilityDescriptor };
 
@@ -123,10 +156,11 @@ const appLabel = (app: string) => (en.integrations.app as Record<string, string>
 const capabilityLabel = (id: string) => (en.integrations.capability as Record<string, string>)[id.replace(".", "_")] ?? id;
 const WRITE_LABEL: Record<string, string> = { external_message: "sends to people outside", publish: "publishes", modify: "creates or changes data" };
 
-function offerLine(o: ChatOffer): string {
+function offerLine(o: ChatOffer, mode: ChatWriteMode = "confirm"): string {
   const owner = o.connection.scope === "personal" ? "the person's own" : "the company's, shared";
   const account = `account ${o.key} (${dataLabel(o.connection.account ?? "connected")}, ${owner})`;
-  const kind = o.capability.kind === "read" ? "read" : `write, ${o.capability.sensitivity ? WRITE_LABEL[o.capability.sensitivity] : "prepares, sends nothing"}`;
+  const how = mode === "direct" ? ", runs at once" : mode === "refuse" ? ", not allowed at this app's level" : "";
+  const kind = o.capability.kind === "read" ? "read" : `write, ${o.capability.sensitivity ? WRITE_LABEL[o.capability.sensitivity] : "prepares, sends nothing"}${how}`;
   return `- ${o.capability.id} · ${appLabel(o.capability.app)} · ${account} · ${kind}: ${capabilityLabel(o.capability.id)} · input ${toolSignature(o.capability.id)}`;
 }
 
@@ -139,10 +173,15 @@ export const APP_RULES = [
   "- Placeholders such as [CLIENT_1] stand for protected values: you may use them in a call's input, the workspace puts the real values back for the app itself.",
 ].join("\n");
 
+/** In an app's run that may write at once (level "execute"): the writes marked so happen when called. */
+const DIRECT_RULE =
+  "- A write marked \"runs at once\" happens when you call it, through the person's connection and within the company's rules: say plainly what you did. Every other write shows the person a card and waits for their confirmation.";
+
 /** The per-turn section: rules and the capabilities offered for this message (null: none relevant). */
-export function appSection(offers: ChatOffer[]): string | null {
+export function appSection(offers: ChatOffer[], mode: (o: ChatOffer) => ChatWriteMode = () => "confirm"): string | null {
   if (offers.length === 0) return null;
-  return `## Connected apps\n${APP_RULES}\n\nFor this message:\n${offers.map(offerLine).join("\n")}`;
+  const direct = offers.some((o) => o.capability.kind === "write" && mode(o) === "direct");
+  return `## Connected apps\n${APP_RULES}${direct ? `\n${DIRECT_RULE}` : ""}\n\nFor this message:\n${offers.map((o) => offerLine(o, mode(o))).join("\n")}`;
 }
 
 /** Adds a section to the per-turn context (`buildTurnContext`'s block), starting the block when it is empty. */
@@ -245,6 +284,10 @@ export type ChatPluginTurn = {
   /** A person's own connection was read (the answer is then not learned into shared memory). */
   usedPersonal(): boolean;
   calls(): number;
+  /** Each call and what came of it, in order (an app's run report, Mission 23). */
+  log(): ChatAppCall[];
+  /** The model asked for more calls than allowed (the run stopped at its limit). */
+  limitReached(): boolean;
 };
 
 /**
@@ -261,14 +304,30 @@ export function planChatPlugins(p: {
   masker: Masker | null;
   hideModes: HideMode[];
   autoCategories: ReadonlySet<AutoCategory>;
+  /** An app's run (Mission 23): its kinds of data, its level's write mode, its call limit. */
+  policy?: ChatAppPolicy | null;
 }): ChatPluginTurn | null {
-  const all = offersFor(p.connections, p.group);
+  const policy = p.policy ?? null;
+  const all = offersFor(p.connections, p.group).filter((o) => !policy || policy.kinds.includes(o.capability.data));
   if (all.length === 0) return null;
-  const selectedIds = selectCapabilities(p.text, all.map((o) => o.capability));
-  const selected = all.filter((o) => selectedIds.includes(o.capability.id));
+  const modeOf = (o: ChatOffer): ChatWriteMode => (o.capability.kind !== "write" ? "direct" : (policy?.writeMode(o.capability) ?? "confirm"));
+  // An app declared what it needs: all of it is described (reads first, writes its level allows), within the cap.
+  // The plain chat: what this message points at (`selectCapabilities`).
+  const selected = policy
+    ? [...all.filter((o) => o.capability.kind === "read"), ...all.filter((o) => o.capability.kind === "write" && modeOf(o) !== "refuse")].slice(0, MAX_OFFERED)
+    : (() => {
+        const ids = selectCapabilities(p.text, all.map((o) => o.capability));
+        return all.filter((o) => ids.includes(o.capability.id));
+      })();
+  const callLimit = policy?.calls ?? CHAT_APP_LIMITS.callsPerAnswer;
   let answer: { messageId: string; restorer: StreamRestorer | null; shown?: Set<string> } | null = null;
   let calls = 0;
   let personal = false;
+  let limited = false;
+  const log: ChatAppCall[] = [];
+  const note = (o: ChatOffer | null, capability: string, outcome: ChatAppCall["outcome"], items?: number) => {
+    if (log.length < 20) log.push({ capability: o?.capability.id ?? capability.slice(0, 80), app: o?.capability.app ?? null, kind: o?.capability.kind ?? null, outcome, ...(items !== undefined ? { items } : {}) });
+  };
   const sources: PluginSource[] = [];
   const actions: PluginActionView[] = [];
   const proposed = new Map<string, number>();
@@ -341,44 +400,103 @@ export function planChatPlugins(p: {
     return `Proposed, NOT sent: the person now sees card ${actions.length} with exactly what will be sent through ${appLabel(o.capability.app)}; nothing happens unless they confirm it. Tell them in one short sentence to check it and confirm. Never say it was sent or done.`;
   };
 
+  /**
+   * Level "execute" (an app's run): the write runs now, through the single door, exactly as a confirmed card would
+   * (the person's own rights and connection, the company's switch, logged with ids only); its card shows it done.
+   */
+  const execute = async (o: ChatOffer, input: unknown): Promise<{ text: string; outcome: ChatAppCall["outcome"] }> => {
+    const checked = checkInput(o.capability.id, input);
+    if (!checked.ok) return { text: `Not done: ${checked.fields.length ? `these fields are missing or invalid: ${checked.fields.join(", ")}` : "the input is not valid"}. Ask the person for what is missing in one short question.`, outcome: "invalid" };
+    if (!answer) return { text: "Not available right now.", outcome: "failed" };
+    const row = await insertPluginAction({
+      companyId: p.ctx.active.companyId,
+      place: { conversationId: p.conversationId, messageId: answer.messageId },
+      requesterId: p.ctx.user.id,
+      connectionId: o.connection.id,
+      provider: o.connection.provider,
+      capability: o.capability.id,
+      input: checked.value,
+      spans: {},
+      running: true,
+    });
+    const result = await runCapability(p.ctx, o.connection.id, o.capability.id, checked.value);
+    if (!result.ok) {
+      await finishPluginAction(row.id, { status: "failed", error: result.error });
+      actions.push(toActionView({ ...row, status: "failed", error: result.error }, o.connection.account));
+      return { text: FAILURE[result.error] ?? FAILURE.provider_error, outcome: "failed" };
+    }
+    const data = (result.data ?? {}) as Record<string, unknown>;
+    const id = typeof data.id === "string" ? data.id.slice(0, 300) : typeof data.ts === "string" ? data.ts.slice(0, 300) : null;
+    const link = typeof data.link === "string" && /^https:\/\//i.test(data.link) ? data.link.slice(0, 2000) : null;
+    await finishPluginAction(row.id, { status: "done", result: { id, link } });
+    actions.push(toActionView({ ...row, status: "done", result: { id, link } }, o.connection.account));
+    return { text: `Done through ${appLabel(o.capability.app)} (card ${actions.length} shows it). Say plainly in one sentence what was done.`, outcome: "done" };
+  };
+
   const tools: ChatTools = {
     definitions: [APP_TOOL_DEFINITION],
-    maxSteps: CHAT_APP_LIMITS.callsPerAnswer + 1,
+    // An app's run: one step more after its last allowed call, so the model can still answer once refused.
+    maxSteps: policy ? callLimit + 2 : CHAT_APP_LIMITS.callsPerAnswer + 1,
     async run(call) {
       const parsed = callSchema.safeParse(call.input);
       if (!parsed.success) return 'Invalid call: give "capability" (an id listed for this message), and "input" as listed.';
       const { capability, input, account } = parsed.data;
-      if (capability === "list") return all.length ? `Capabilities available to this person here:\n${all.map(offerLine).join("\n")}` : "No connected app is available here.";
+      if (capability === "list") return all.length ? `Capabilities available to this person here:\n${all.map((o) => offerLine(o, modeOf(o))).join("\n")}` : "No connected app is available here.";
       calls += 1;
-      if (calls > CHAT_APP_LIMITS.callsPerAnswer) return "Limit of app calls for this answer reached: answer with what you have.";
+      if (calls > callLimit) {
+        limited = true;
+        note(null, capability, "limit");
+        return "Limit of app calls for this answer reached: answer with what you have.";
+      }
       const o = pick(capability, account);
-      if (!o) return `"${dataLabel(capability)}" is not available to this person here (not connected, not allowed, or not shared in this conversation).`;
+      if (!o) {
+        note(null, capability, "unavailable");
+        return `"${dataLabel(capability)}" is not available to this person here (not connected, not allowed, or not shared in this conversation).`;
+      }
       const started = performance.now();
       const done = (outcome: string) => logEvent("info", "chat.app_call", { provider: o.connection.provider, capability: o.capability.id, kind: o.capability.kind, outcome, ms: Math.round(performance.now() - started) });
       const rate = await takeRateLimit("plugin", { companyId: p.ctx.active.companyId, userId: p.ctx.user.id }, p.supabase);
       if (!rate.ok) {
         done("rate_limited");
+        note(o, capability, "failed");
         return FAILURE.rate_limited_here;
       }
       try {
         const restored = restoreDeep(input ?? {});
         if (o.capability.kind === "write") {
-          const note = await propose(o, restored);
+          const mode = modeOf(o);
+          if (mode === "refuse") {
+            // Below "execute_with_approval": nothing is stored, nothing runs, the model is told why.
+            done("refused_level");
+            note(o, capability, "refused_level");
+            return "Not allowed: this app runs at a level that never writes in other apps (nothing was proposed or sent). Write the draft in your answer instead, for the person to use.";
+          }
+          if (mode === "direct") {
+            const executed = await execute(o, restored);
+            done(executed.outcome === "done" ? "executed" : executed.outcome);
+            note(o, capability, executed.outcome);
+            return executed.text;
+          }
+          const proposal = await propose(o, restored);
           done("proposed");
-          return note;
+          note(o, capability, proposal.startsWith("Proposed") || proposal.startsWith("Already proposed") ? "proposed" : "invalid");
+          return proposal;
         }
         const result = await runCapability(p.ctx, o.connection.id, o.capability.id, restored);
         if (!result.ok) {
           done(result.error);
+          note(o, capability, result.error === "validation" ? "invalid" : "failed");
           return FAILURE[result.error] ?? FAILURE.provider_error;
         }
         if (o.connection.scope === "personal") personal = true;
         const formatted = formatResult(o.capability.output, result.data, sources.length + 1, { provider: o.connection.provider, app: o.capability.app, capability: o.capability.id, account: o.connection.account });
         sources.push(...formatted.items.slice(0, Math.max(0, CHAT_APP_LIMITS.sourcesKept - sources.length)));
         done("ok");
+        note(o, capability, "read", formatted.items.length);
         return await forModel(formatted.text, o);
       } catch {
         done("error");
+        note(o, capability, "failed");
         return FAILURE.provider_error;
       }
     },
@@ -386,7 +504,7 @@ export function planChatPlugins(p: {
 
   return {
     tools,
-    section: appSection(selected),
+    section: appSection(selected, modeOf),
     offered: selected.map((o) => o.capability.id),
     attach(a) {
       answer = { messageId: a.messageId, restorer: a.restorer, shown: a.shown as Set<string> | undefined };
@@ -404,5 +522,7 @@ export function planChatPlugins(p: {
     actions: () => [...actions],
     usedPersonal: () => personal,
     calls: () => calls,
+    log: () => [...log],
+    limitReached: () => limited,
   };
 }

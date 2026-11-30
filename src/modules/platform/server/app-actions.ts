@@ -114,6 +114,17 @@ export async function setResearchRateAction(input: { credits: number }): Promise
   return { ok: true };
 }
 
+/** Plateforme → Modèles: the budget of one app run that may loop through connected apps, when its company set none (Mission 23). */
+export async function setAgentRunRateAction(input: { credits: number }): Promise<ActionResult> {
+  if (!(await platformAdminOrNull())) return { ok: false, error: "forbidden" };
+  const parsed = z.object({ credits: z.number().positive().max(100_000) }).safeParse(input);
+  if (!parsed.success) return { ok: false, error: "validation" };
+  const { error } = await (await createClient()).rpc("platform_set_agent_run_rate", { p_credits: parsed.data.credits });
+  if (error) return { ok: false, error: toErrorCode(error) };
+  revalidatePath("/platform/models");
+  return { ok: true };
+}
+
 /** Plateforme → Équipe: gives the console to an address (at once if it has an account, else at its first sign-in). */
 export async function addPlatformAdminAction(input: { email: string }): Promise<ActionResult<{ outcome: "added" | "invited" }>> {
   if (!(await platformAdminOrNull())) return { ok: false, error: "forbidden" };

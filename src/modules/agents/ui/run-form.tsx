@@ -24,6 +24,8 @@ import { DictationField } from "@/modules/dictation/ui/dictation-field";
 import { useActionTransition, runAction } from "@/lib/action-client";
 import { Swap } from "@/components/motion/swap";
 import { RUN_STORAGE_PREFIX, type PendingRun } from "./run-storage";
+import { RunAutonomy } from "./run-autonomy";
+import type { AutonomyLevel } from "../autonomy";
 
 export { RUN_STORAGE_PREFIX, type PendingRun };
 
@@ -37,6 +39,7 @@ export function RunForm({
   canDelete,
   initialClient,
   dictation = false,
+  connectedKinds = [],
 }: {
   agent: AgentDetail;
   clients: { id: string; name: string }[];
@@ -46,6 +49,8 @@ export function RunForm({
   initialClient?: string;
   /** Voice dictation is on for the company: long fields get a microphone. */
   dictation?: boolean;
+  /** The kinds of data the person's usable connections hold (Mission 23: shown when the app uses connected apps). */
+  connectedKinds?: string[];
 }) {
   const t = useTranslations("tools");
   const tErrors = useTranslations("errors");
@@ -60,6 +65,8 @@ export function RunForm({
   const [files, setFiles] = React.useState<Record<string, File[]>>({});
   const [running, startRunning] = useActionTransition();
   const [sending, setSending] = React.useState<{ done: number; total: number } | null>(null);
+  // Mission 23: the run's level, the highest the person may use unless they lower it.
+  const [autonomy, setAutonomy] = React.useState<AutonomyLevel>(agent.autonomy.max);
   const text = agentText(agent, t as unknown as DynamicT);
   const allFiles = Object.values(files).flat();
   const [editing, setEditing] = React.useState(false);
@@ -70,7 +77,7 @@ export function RunForm({
 
   const run = () =>
     startRunning(async () => {
-      const result = await startRunAction({ agentId: agent.id, values });
+      const result = await startRunAction({ agentId: agent.id, values, autonomy });
       if (!result.ok || !result.data) {
         toast.error(tErrors(result.ok ? "unknown" : result.error));
         return;
@@ -183,6 +190,7 @@ export function RunForm({
             <div className="mt-3 space-y-4">{optional.map(renderField)}</div>
           </details>
         ) : null}
+        {agent.appTools.length ? <RunAutonomy tools={agent.appTools} max={agent.autonomy.max} connectedKinds={connectedKinds} value={autonomy} onChange={setAutonomy} /> : null}
         <div className="flex items-center justify-between gap-3 pt-1">
           <p className="text-xs text-muted-foreground" aria-live="polite" data-testid="run-hint">
             {sending ? (

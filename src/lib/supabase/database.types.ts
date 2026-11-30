@@ -7,14 +7,14 @@ export type Database = {
           Tables: {
             "agents": {
                   Row: {
-                    "allowed_models": (string)[],"builtin_key": string | null,"company_id": string | null,"created_at": string,"created_by": string | null,"decided_at": string | null,"decided_by": string | null,"default_model": string | null,"department": string,"description": string,"enabled_roles": (Database["public"]['Enums']["company_role"])[],"id": string,"input_fields": NonNullable<Json>,"instructions": string,"kind": string,"memory_scope": string,"name": string,"output_format": string,"publication": string,"source_conversation_id": string | null,"team_id": string | null,"tools": (string)[],"updated_at": string,"visibility": string
+                    "allowed_models": (string)[],"autonomy": string,"builtin_key": string | null,"company_id": string | null,"created_at": string,"created_by": string | null,"decided_at": string | null,"decided_by": string | null,"default_model": string | null,"department": string,"description": string,"enabled_roles": (Database["public"]['Enums']["company_role"])[],"id": string,"input_fields": NonNullable<Json>,"instructions": string,"kind": string,"memory_scope": string,"name": string,"output_format": string,"publication": string,"source_conversation_id": string | null,"team_id": string | null,"tools": (string)[],"updated_at": string,"visibility": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "allowed_models"?: (string)[],"builtin_key"?: string | null,"company_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"decided_at"?: string | null,"decided_by"?: string | null,"default_model"?: string | null,"department"?: string,"description"?: string,"enabled_roles"?: (Database["public"]['Enums']["company_role"])[],"id"?: string,"input_fields"?: NonNullable<Json>,"instructions": string,"kind": string,"memory_scope"?: string,"name": string,"output_format"?: string,"publication"?: string,"source_conversation_id"?: string | null,"team_id"?: string | null,"tools"?: (string)[],"updated_at"?: string,"visibility"?: string
+                    "allowed_models"?: (string)[],"autonomy"?: string,"builtin_key"?: string | null,"company_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"decided_at"?: string | null,"decided_by"?: string | null,"default_model"?: string | null,"department"?: string,"description"?: string,"enabled_roles"?: (Database["public"]['Enums']["company_role"])[],"id"?: string,"input_fields"?: NonNullable<Json>,"instructions": string,"kind": string,"memory_scope"?: string,"name": string,"output_format"?: string,"publication"?: string,"source_conversation_id"?: string | null,"team_id"?: string | null,"tools"?: (string)[],"updated_at"?: string,"visibility"?: string
                   }
                   Update: {
-                    "allowed_models"?: (string)[],"builtin_key"?: string | null,"company_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"decided_at"?: string | null,"decided_by"?: string | null,"default_model"?: string | null,"department"?: string,"description"?: string,"enabled_roles"?: (Database["public"]['Enums']["company_role"])[],"id"?: string,"input_fields"?: NonNullable<Json>,"instructions"?: string,"kind"?: string,"memory_scope"?: string,"name"?: string,"output_format"?: string,"publication"?: string,"source_conversation_id"?: string | null,"team_id"?: string | null,"tools"?: (string)[],"updated_at"?: string,"visibility"?: string
+                    "allowed_models"?: (string)[],"autonomy"?: string,"builtin_key"?: string | null,"company_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"decided_at"?: string | null,"decided_by"?: string | null,"default_model"?: string | null,"department"?: string,"description"?: string,"enabled_roles"?: (Database["public"]['Enums']["company_role"])[],"id"?: string,"input_fields"?: NonNullable<Json>,"instructions"?: string,"kind"?: string,"memory_scope"?: string,"name"?: string,"output_format"?: string,"publication"?: string,"source_conversation_id"?: string | null,"team_id"?: string | null,"tools"?: (string)[],"updated_at"?: string,"visibility"?: string
                   }
                   Relationships: [
                     {
@@ -327,14 +327,14 @@ isOneToOne: false
                   ]
                 },"company_agent_settings": {
                   Row: {
-                    "agent_id": string,"company_id": string,"credit_budget": number | null,"default_model": string | null,"enabled": boolean,"enabled_roles": (Database["public"]['Enums']["company_role"])[],"instructions_addition": string,"memory_scope": string | null,"tone": string,"updated_at": string,"updated_by": string | null,"variants": NonNullable<Json>
+                    "agent_id": string,"autonomy": NonNullable<Json>,"company_id": string,"credit_budget": number | null,"default_model": string | null,"enabled": boolean,"enabled_roles": (Database["public"]['Enums']["company_role"])[],"instructions_addition": string,"memory_scope": string | null,"tone": string,"updated_at": string,"updated_by": string | null,"variants": NonNullable<Json>
                   }
                   ComputedFields: never
                   Insert: {
-                    "agent_id": string,"company_id": string,"credit_budget"?: number | null,"default_model"?: string | null,"enabled"?: boolean,"enabled_roles"?: (Database["public"]['Enums']["company_role"])[],"instructions_addition"?: string,"memory_scope"?: string | null,"tone"?: string,"updated_at"?: string,"updated_by"?: string | null,"variants"?: NonNullable<Json>
+                    "agent_id": string,"autonomy"?: NonNullable<Json>,"company_id": string,"credit_budget"?: number | null,"default_model"?: string | null,"enabled"?: boolean,"enabled_roles"?: (Database["public"]['Enums']["company_role"])[],"instructions_addition"?: string,"memory_scope"?: string | null,"tone"?: string,"updated_at"?: string,"updated_by"?: string | null,"variants"?: NonNullable<Json>
                   }
                   Update: {
-                    "agent_id"?: string,"company_id"?: string,"credit_budget"?: number | null,"default_model"?: string | null,"enabled"?: boolean,"enabled_roles"?: (Database["public"]['Enums']["company_role"])[],"instructions_addition"?: string,"memory_scope"?: string | null,"tone"?: string,"updated_at"?: string,"updated_by"?: string | null,"variants"?: NonNullable<Json>
+                    "agent_id"?: string,"autonomy"?: NonNullable<Json>,"company_id"?: string,"credit_budget"?: number | null,"default_model"?: string | null,"enabled"?: boolean,"enabled_roles"?: (Database["public"]['Enums']["company_role"])[],"instructions_addition"?: string,"memory_scope"?: string | null,"tone"?: string,"updated_at"?: string,"updated_by"?: string | null,"variants"?: NonNullable<Json>
                   }
                   Relationships: [
                     {
@@ -591,14 +591,14 @@ isOneToOne: true
                   ]
                 },"conversations": {
                   Row: {
-                    "agent_id": string | null,"client_id": string | null,"company_id": string,"created_at": string,"feed_memory": boolean,"forked_from": string | null,"id": string,"is_group": boolean,"last_message_at": string | null,"last_seq": number,"meeting_id": string | null,"model_choice": string,"owner_id": string,"received_from": string | null,"title": string | null,"title_auto": boolean,"transferred_at": string | null,"transferred_to": string | null,"updated_at": string
+                    "agent_autonomy": string | null,"agent_id": string | null,"client_id": string | null,"company_id": string,"created_at": string,"feed_memory": boolean,"forked_from": string | null,"id": string,"is_group": boolean,"last_message_at": string | null,"last_seq": number,"meeting_id": string | null,"model_choice": string,"owner_id": string,"received_from": string | null,"title": string | null,"title_auto": boolean,"transferred_at": string | null,"transferred_to": string | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "agent_id"?: string | null,"client_id"?: string | null,"company_id": string,"created_at"?: string,"feed_memory"?: boolean,"forked_from"?: string | null,"id"?: string,"is_group"?: boolean,"last_message_at"?: string | null,"last_seq"?: number,"meeting_id"?: string | null,"model_choice"?: string,"owner_id"?: string,"received_from"?: string | null,"title"?: string | null,"title_auto"?: boolean,"transferred_at"?: string | null,"transferred_to"?: string | null,"updated_at"?: string
+                    "agent_autonomy"?: string | null,"agent_id"?: string | null,"client_id"?: string | null,"company_id": string,"created_at"?: string,"feed_memory"?: boolean,"forked_from"?: string | null,"id"?: string,"is_group"?: boolean,"last_message_at"?: string | null,"last_seq"?: number,"meeting_id"?: string | null,"model_choice"?: string,"owner_id"?: string,"received_from"?: string | null,"title"?: string | null,"title_auto"?: boolean,"transferred_at"?: string | null,"transferred_to"?: string | null,"updated_at"?: string
                   }
                   Update: {
-                    "agent_id"?: string | null,"client_id"?: string | null,"company_id"?: string,"created_at"?: string,"feed_memory"?: boolean,"forked_from"?: string | null,"id"?: string,"is_group"?: boolean,"last_message_at"?: string | null,"last_seq"?: number,"meeting_id"?: string | null,"model_choice"?: string,"owner_id"?: string,"received_from"?: string | null,"title"?: string | null,"title_auto"?: boolean,"transferred_at"?: string | null,"transferred_to"?: string | null,"updated_at"?: string
+                    "agent_autonomy"?: string | null,"agent_id"?: string | null,"client_id"?: string | null,"company_id"?: string,"created_at"?: string,"feed_memory"?: boolean,"forked_from"?: string | null,"id"?: string,"is_group"?: boolean,"last_message_at"?: string | null,"last_seq"?: number,"meeting_id"?: string | null,"model_choice"?: string,"owner_id"?: string,"received_from"?: string | null,"title"?: string | null,"title_auto"?: boolean,"transferred_at"?: string | null,"transferred_to"?: string | null,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -1809,14 +1809,14 @@ isOneToOne: false
                   ]
                 },"platform_settings": {
                   Row: {
-                    "app_review_enabled": boolean,"avatar_cost_usd": number,"avatar_credits": number,"company_deletion_grace_days": number,"dictation_cost_usd_per_minute": number,"dictation_credits_per_minute": number,"id": boolean,"image_cost_usd": number,"image_credits": number,"open_signup": boolean,"research_credits": number,"updated_at": string,"updated_by": string | null,"usd_to_eur": number | null,"video_apps_enabled": boolean,"web_search_cost_usd": number,"web_search_credits": number
+                    "agent_run_credits": number,"app_review_enabled": boolean,"avatar_cost_usd": number,"avatar_credits": number,"company_deletion_grace_days": number,"dictation_cost_usd_per_minute": number,"dictation_credits_per_minute": number,"id": boolean,"image_cost_usd": number,"image_credits": number,"open_signup": boolean,"research_credits": number,"updated_at": string,"updated_by": string | null,"usd_to_eur": number | null,"video_apps_enabled": boolean,"web_search_cost_usd": number,"web_search_credits": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "app_review_enabled"?: boolean,"avatar_cost_usd"?: number,"avatar_credits"?: number,"company_deletion_grace_days"?: number,"dictation_cost_usd_per_minute"?: number,"dictation_credits_per_minute"?: number,"id"?: boolean,"image_cost_usd"?: number,"image_credits"?: number,"open_signup"?: boolean,"research_credits"?: number,"updated_at"?: string,"updated_by"?: string | null,"usd_to_eur"?: number | null,"video_apps_enabled"?: boolean,"web_search_cost_usd"?: number,"web_search_credits"?: number
+                    "agent_run_credits"?: number,"app_review_enabled"?: boolean,"avatar_cost_usd"?: number,"avatar_credits"?: number,"company_deletion_grace_days"?: number,"dictation_cost_usd_per_minute"?: number,"dictation_credits_per_minute"?: number,"id"?: boolean,"image_cost_usd"?: number,"image_credits"?: number,"open_signup"?: boolean,"research_credits"?: number,"updated_at"?: string,"updated_by"?: string | null,"usd_to_eur"?: number | null,"video_apps_enabled"?: boolean,"web_search_cost_usd"?: number,"web_search_credits"?: number
                   }
                   Update: {
-                    "app_review_enabled"?: boolean,"avatar_cost_usd"?: number,"avatar_credits"?: number,"company_deletion_grace_days"?: number,"dictation_cost_usd_per_minute"?: number,"dictation_credits_per_minute"?: number,"id"?: boolean,"image_cost_usd"?: number,"image_credits"?: number,"open_signup"?: boolean,"research_credits"?: number,"updated_at"?: string,"updated_by"?: string | null,"usd_to_eur"?: number | null,"video_apps_enabled"?: boolean,"web_search_cost_usd"?: number,"web_search_credits"?: number
+                    "agent_run_credits"?: number,"app_review_enabled"?: boolean,"avatar_cost_usd"?: number,"avatar_credits"?: number,"company_deletion_grace_days"?: number,"dictation_cost_usd_per_minute"?: number,"dictation_credits_per_minute"?: number,"id"?: boolean,"image_cost_usd"?: number,"image_credits"?: number,"open_signup"?: boolean,"research_credits"?: number,"updated_at"?: string,"updated_by"?: string | null,"usd_to_eur"?: number | null,"video_apps_enabled"?: boolean,"web_search_cost_usd"?: number,"web_search_credits"?: number
                   }
                   Relationships: [
                     {
@@ -2950,6 +2950,9 @@ isOneToOne: false
 "admin_save_category":
 { Args: { "p_category": string,"p_company": string,"p_description": string,"p_members": (string)[],"p_name": string }; Returns: string
                            },
+"admin_set_agent_autonomy":
+{ Args: { "p_agent": string,"p_company": string,"p_levels": Json }; Returns: undefined
+                           },
 "admin_set_agent_settings":
 { Args: { "p_agent": string,"p_company": string,"p_settings": Json }; Returns: undefined
                            },
@@ -3343,6 +3346,9 @@ isOneToOne: false
                            },
 "platform_seed_demo_company":
 { Args: { "p_member": string,"p_owner": string }; Returns: string
+                           },
+"platform_set_agent_run_rate":
+{ Args: { "p_credits": number }; Returns: undefined
                            },
 "platform_set_app_switches":
 { Args: { "p_app_review"?: boolean,"p_video"?: boolean }; Returns: undefined

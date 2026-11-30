@@ -104,7 +104,9 @@
     "deletion_scheduled": "The company's deletion is already scheduled.",
     "grace_over": "The grace period is over: the deletion is under way and can no longer be cancelled.",
     "company_deleting": "The company's deletion is scheduled: AI and connected apps are stopped.",
-    "limit_reached": "Limit reached: finish or delete some before adding more."
+    "limit_reached": "Limit reached: finish or delete some before adding more.",
+    "autonomy_too_high": "This autonomy level is above what your company allows for this app.",
+    "autonomy_above_cap": "This autonomy level is not possible for this app at launch."
   },
   "auth": {
     "signInTitle": "Sign in",
@@ -607,6 +609,7 @@
       "agent_roles_updated": "changed the roles allowed for a tool",
       "agent_deleted": "deleted a tool",
       "agent_settings_updated": "adapted a library agent",
+      "agent_autonomy_updated": "changed an app's highest autonomy level",
       "member_team_changed": "changed {person}'s team",
       "render_requested": "asked for a video ({kind, select, motion {Motion Design} video_edit {edit} other {video}}, {credits} video credits reserved)",
       "render_completed": "finished a video ({kind, select, motion {Motion Design} video_edit {edit} other {video}}, {credits} video credits used)",
@@ -637,6 +640,7 @@
       "settings_avatar_rate": "set the price of 3D avatars",
       "settings_image_rate": "set the price of images",
       "settings_research_rate": "set the deep research budget",
+      "settings_agent_run_rate": "set the apps' budget per run",
       "workflow_activated": "turned a workflow on",
       "workflow_paused": "paused a workflow",
       "workflow_deleted": "deleted a workflow",
@@ -952,7 +956,7 @@
       "content_filtered": "{model} declined to answer this request (provider content filter).",
       "invalid_request": "{model} could not process this request. Try rephrasing it or another model.",
       "unknown": "Something unexpected went wrong. Please try again.",
-      "budget_exceeded": "This answer exceeds the credit budget your company set for this app. Shorten the request or ask an administrator to raise the budget."
+      "budget_exceeded": "This answer stops at this app's credit budget (set by your company or, when none, by Cendr): what is done is kept and nothing more is sent. Shorten the request or ask an administrator to raise the budget."
     },
     "stopped": "Answer stopped.",
     "inProgressElsewhere": "Answer in progress…",
@@ -1455,7 +1459,12 @@
     "researchRateHint": "The most credits one deep research may use in all (its budget). Each AI call and each web search is still charged at its rate; the research stops before going over this budget. Default value (300) to be confirmed.",
     "researchRateCredits": "Credits at most per research",
     "researchRateSave": "Save",
-    "researchRateSaved": "Deep research budget saved"
+    "researchRateSaved": "Deep research budget saved",
+    "agentRunRateTitle": "Budget per app run",
+    "agentRunRateHint": "The most credits an app that uses connected apps may spend on one answer, when its company set none. Each AI call keeps its own rate; the run stops before the step that would go past this budget. Default value (300) to be confirmed.",
+    "agentRunRateCredits": "Credits per run",
+    "agentRunRateSave": "Save",
+    "agentRunRateSaved": "Budget per run saved"
   },
   "memory": {
     "title": "Consciousness",
@@ -2308,6 +2317,67 @@
     "adaptBudget": "Budget per answer (credits)",
     "adaptBudgetHint": "Beyond it, the request is not sent or the answer stops, with an explanation. Empty: the quotas only.",
     "adaptBudgetInvalid": "A number between 0 and 100,000.",
+    "appTools": {
+      "title": "Connected apps",
+      "hint": "What the app may read (and, depending on its autonomy, prepare or do) in the connected apps of the person who runs it.",
+      "email": "E-mails",
+      "calendar": "Calendar",
+      "files": "Files",
+      "messages": "Team messages",
+      "pages": "Pages",
+      "designs": "Designs"
+    },
+    "autonomy": {
+      "title": "Autonomy",
+      "levels": {
+        "observe": "Observe",
+        "recommend": "Recommend",
+        "draft": "Draft",
+        "execute_with_approval": "Execute with approval",
+        "execute": "Execute"
+      },
+      "hints": {
+        "observe": "Reads and reports, nothing more.",
+        "recommend": "Reads, reports and proposes what to do.",
+        "draft": "Prepares drafts, sends nothing.",
+        "execute_with_approval": "Every send or creation waits for your confirmation on a card.",
+        "execute": "Acts in your apps within the company's rules; e-mails and invitations always wait for your confirmation."
+      },
+      "runLabel": "Autonomy level",
+      "runHint": "You may lower it for this run, never raise it above what your company allows.",
+      "uses": "Uses: {apps}.",
+      "notConnected": "Not connected yet: nothing is read or sent until these apps are connected in Plugins.",
+      "openPlugins": "Open Plugins",
+      "adminTitle": "Highest autonomy per role",
+      "adminHint": "The highest level each role may use. Anyone may lower it for a run, never raise it.",
+      "defaultLevel": "Default ({level})",
+      "capNote": "At launch, this app never goes beyond \"Execute with approval\" (e-mails, legal, accounting or finance).",
+      "roleLevel": "Highest level: {role}",
+      "saved": "Autonomy saved.",
+      "adapt": "Autonomy",
+      "adaptNamed": "Autonomy of {name}",
+      "dialogTitle": "Autonomy of \"{name}\"",
+      "dialogBody": "Choose how far this app may go for each role. Nothing ever goes outside without the company's rules.",
+      "summary": "Autonomy: {level}"
+    },
+    "agentRun": {
+      "title": "What the app did",
+      "level": "Level: {level}",
+      "read": "Read {app} ({capability}): {items, plural, =0 {no result} one {# item} other {# items}}",
+      "proposed": "Prepared \"{capability}\" ({app}): nothing goes out without your confirmation on its card",
+      "done": "Did \"{capability}\" ({app})",
+      "refused_level": "Did not \"{capability}\": at this level, the app never writes in your apps",
+      "unavailable": "Could not use \"{capability}\": not connected, not allowed or not shared here",
+      "invalid": "Did not \"{capability}\": information was missing",
+      "failed": "Could not use {app} ({capability})",
+      "limit": "One more action was refused: this run's limit was reached",
+      "calls": "{count, plural, =0 {no action} one {# action} other {# actions}} out of {max} at most",
+      "credits": "{credits} credits used",
+      "creditsOf": "{credits} credits used out of {budget}",
+      "stoppedBudget": "Stopped before the next step: it would have gone past the budget of {budget} credits. What is done is kept.",
+      "stoppedSteps": "Stopped at {max} actions, a run's limit.",
+      "unknownApp": "an app"
+    },
     "adaptBudgetNone": "None",
     "adaptVariants": "Per kind of meeting",
     "adaptVariantsHint": "Added to the minutes of meetings of that kind (Meetings → “Kind of meeting”), after the instructions above."

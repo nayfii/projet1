@@ -1,3 +1,4 @@
+import type { AutonomyLevel } from "./autonomy";
 import type { Department, FieldType, MemoryScope, OutputFormat, ToolCapability } from "./definitions";
 
 /**
@@ -33,6 +34,11 @@ export type BuiltinAgent = {
   memoryScope: MemoryScope;
   tools: ToolCapability[];
   notice: AgentNotice | null;
+  /**
+   * The app's default autonomy level (Mission 23, `autonomy.ts`); "draft" when absent. A company may lower or raise
+   * it per role up to the app's ceiling (`autonomyCap`); a person may only lower it for a run.
+   */
+  autonomy?: AutonomyLevel;
   /**
    * Instructions added for one variant of the app's task (the Meeting Minutes app: one per kind of meeting,
    * `meetings/rules.ts` MEETING_TYPES). The company adapts each in the app's own settings (`variants`).
@@ -149,7 +155,7 @@ export const BUILTIN_AGENTS: BuiltinAgent[] = [
     ].join("\n"),
     outputFormat: "document",
     memoryScope: "company_and_client",
-    tools: [],
+    tools: ["apps.files"],
     notice: null,
   },
   {
@@ -171,7 +177,7 @@ export const BUILTIN_AGENTS: BuiltinAgent[] = [
     ].join("\n"),
     outputFormat: "document",
     memoryScope: "company_and_client",
-    tools: [],
+    tools: ["apps.calendar", "apps.email", "apps.files"],
     notice: null,
   },
   {
@@ -372,7 +378,9 @@ export const BUILTIN_AGENTS: BuiltinAgent[] = [
     ].join("\n"),
     outputFormat: "email",
     memoryScope: "company_and_client",
-    tools: [],
+    tools: ["apps.email"],
+    // Its job is a reply: each one a card the person confirms (never above "execute_with_approval": it sends e-mails).
+    autonomy: "execute_with_approval",
     notice: "draft",
   },
   {
@@ -474,7 +482,7 @@ export const BUILTIN_AGENTS: BuiltinAgent[] = [
     ].join("\n"),
     outputFormat: "document",
     memoryScope: "company",
-    tools: ["attachments"],
+    tools: ["attachments", "apps.files"],
     notice: null,
   },
 ];

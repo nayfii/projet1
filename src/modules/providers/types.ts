@@ -37,6 +37,12 @@ export type ChatTools = {
   run: (call: ChatToolCall, signal: AbortSignal) => Promise<string>;
   /** Model steps at most for one answer (each round of tool calls is one more step). */
   maxSteps: number;
+  /**
+   * Checked after each step that called a tool, with the tokens counted so far for this answer (every step) and
+   * the last step's: true ends the answer there, before another step is sent. The engine sets it from the call's
+   * credit budget (Mission 23: a loop of tool calls never goes past its run's budget).
+   */
+  stopAfter?: (usage: { total: ChatUsage; last: ChatUsage; steps: number }) => boolean;
 };
 
 export type ChatRequest = {
