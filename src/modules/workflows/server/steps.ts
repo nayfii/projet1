@@ -4,7 +4,7 @@ import { runCapability, usableConnection, type RunError } from "@/modules/integr
 import { asData, DATA_RULE } from "@/modules/providers/untrusted";
 import { compare, fill, fillForModel, fillText, type RunScope, type WfNode } from "../graph";
 import { nodeDef, WORKFLOW_LIMITS } from "../nodes";
-import { addMemoryEntry, runAI, searchMemory, type Actor, type RunBudget } from "./runtime";
+import { addMemoryEntry, postToConversation, runAI, searchMemory, type Actor, type RunBudget } from "./runtime";
 
 /**
  * What each step does (docs/WORKFLOWS.md). A step reaches data only through its run's actor: the data
@@ -23,7 +23,12 @@ export class StepError extends Error {
 /** What a step may use of its run: no database client. */
 export type StepContext = {
   /** `chain`: the workflows above this run, oldest first (written by our server when a run starts another). */
-  run: { id: string; company_id: string; input: Record<string, unknown>; chain: string[] };
+  run: { id: string; company_id: string; input: Record<string, unknown>; chain: string[]; mode: "live" | "test" };
+  /**
+   * The run may carry its actor's own data (it reads the Conscience or a connected app, or started from their
+   * e-mail, a meeting or another workflow): its result is posted only where the actor is the only participant.
+   */
+  readsPrivate: boolean;
   actor: Actor;
   workflowId: string;
   /** The loop iteration this step runs in (0 outside a loop). */
@@ -74,13 +79,15 @@ export async function executeStep(ctx: StepContext, node: WfNode, scope: RunScop
   const forModel = (key: string) => fillForModel(c[key], scope);
   const model = typeof c.model === "string" && c.model ? c.model : null;
   // Every AI step: the chosen model, unless memories read by this run are kept away from its provider.
-  const ai = (system: string, user: string) => runAI(ctx.actor, { system, user, model, blockedProviders: [...ctx.blockedProviders] }, ctx.budget);
+  const answer = (system: string, user: string) => runAI(ctx.actor, { system, user, model, blockedProviders: [...ctx.blockedProviders] }, ctx.budget);
+  const ai = async (system: string, user: string) => (await answer(system, user)).text;
   switch (node.type) {
+    // A text an answer may be posted from keeps the model that wrote it (its label is shown with it).
     case "ai.generate":
-      return { text: await ai(AI_SYSTEM("generate", "Write only what is asked, ready to use, in the language of the request."), forModel("prompt")) };
+      return await answer(AI_SYSTEM("generate", "Write only what is asked, ready to use, in the language of the request."), forModel("prompt"));
     case "ai.summarize": {
       const length = c.length === "long" ? "about 15 lines" : c.length === "medium" ? "about 6 lines" : "3 short bullet points";
-      return { text: await ai(AI_SYSTEM("summarize", `Summarise the text in ${length}, in its language. Facts only.`), asData(text("input"), { source: "workflow_step" })) };
+      return await answer(AI_SYSTEM("summarize", `Summarise the text in ${length}, in its language. Facts only.`), asData(text("input"), { source: "workflow_step" }));
     }
     case "ai.classify": {
       const labels = listOf(c.labels);
@@ -170,6 +177,23 @@ export async function executeStep(ctx: StepContext, node: WfNode, scope: RunScop
       return await callApp(ctx, node, { title: text("title"), type: String(c.kind ?? "presentation") });
     case "action.memory_entry":
       return await addMemoryEntry(ctx.actor, String(c.space ?? ""), { title: text("title"), content: text("content"), workflowId: ctx.workflowId, runId: ctx.run.id }, ctx.budget);
+    case "action.post_conversation": {
+      // The label of the model that wrote the text posted ({{steps.<id>.text}} of an AI step), when there is one.
+      const source = /\{\{\s*steps\.([\w-]+)\./.exec(String(c.content ?? ""))?.[1];
+      const wrote = source ? (scope.steps[source] as { model?: unknown } | undefined)?.model : undefined;
+      const conversationId = String(c.conversation ?? "");
+      const posted = await postToConversation(ctx.actor, {
+        conversationId,
+        content: text("content"),
+        model: typeof wrote === "string" ? wrote : null,
+        workflowId: ctx.workflowId,
+        runId: ctx.run.id,
+        test: ctx.run.mode === "test",
+        readsPrivate: ctx.readsPrivate,
+      });
+      if (!posted.ok) throw new StepError(posted.error);
+      return { message: posted.id, conversation: conversationId, ...(ctx.run.mode === "test" ? { test: true } : {}) };
+    }
     case "action.run_workflow": {
       // Loop protection: the chain of workflows above this run is the server's (`workflow_runs.chain`),
       // never the run's input (a webhook caller writes that). A workflow already in the chain — this one

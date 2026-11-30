@@ -17,9 +17,11 @@ import {
   MoreHorizontalIcon,
   PencilIcon,
   PlusIcon,
+  RefreshCwIcon,
   Trash2Icon,
   UnlinkIcon,
   WandSparklesIcon,
+  WorkflowIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -41,6 +43,7 @@ import { ParticipantsBar } from "@/modules/collaboration/ui/people";
 import { TransferDialog } from "@/modules/collaboration/ui/transfer-dialog";
 import type { ToolEditorContext } from "@/modules/agents/ui/turn-into-tool-dialog";
 import { useComposerText, type ComposerText } from "./composer-text";
+import { workflowFromConversationAction } from "@/modules/workflows/server/chat-actions";
 
 // Loaded the first time it opens: the tool editor and its checks are not part of the chat's first load.
 const TurnIntoToolDialog = dynamic(() => import("@/modules/agents/ui/turn-into-tool-dialog").then((m) => m.TurnIntoToolDialog), { ssr: false });
@@ -85,6 +88,7 @@ export const ChatHeader = React.memo(function ChatHeader({
   toolEditor,
   colleagues,
   onTransferred,
+  tasks,
 }: {
   conversationId: string | null;
   title: string | null;
@@ -122,6 +126,8 @@ export const ChatHeader = React.memo(function ChatHeader({
   toolEditor: ToolEditorContext;
   colleagues: Colleague[];
   onTransferred: (copyId: string | null) => void;
+  /** This person's scheduled tasks posting into this conversation (CHAT_PARITY 17.2). */
+  tasks: { id: string; name: string }[];
 }) {
   const t = useTranslations("chat");
   const tCommon = useTranslations("common");
@@ -284,6 +290,17 @@ export const ChatHeader = React.memo(function ChatHeader({
             </button>
           </Tooltip>
         ) : null}
+        {tasks.length > 0 ? (
+          // Scheduled tasks posting here (CHAT_PARITY 17.2): one opens its workflow, several the list.
+          <Link
+            href={tasks.length === 1 ? `/workflows/${tasks[0].id}` : "/workflows"}
+            data-testid="scheduled-tasks"
+            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-2 text-xs text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground"
+          >
+            <RefreshCwIcon className="size-3.5 text-brand" />
+            <span className="max-sm:sr-only">{t("scheduledTasks", { count: tasks.length })}</span>
+          </Link>
+        ) : null}
         {conversationId ? (
           // "⋯": what can be done with the conversation (its dialogs follow the header).
           <DropdownMenu>
@@ -306,6 +323,20 @@ export const ChatHeader = React.memo(function ChatHeader({
               <DropdownMenuItem onSelect={() => setTurning(true)} disabled={busy || !hasAnswer}>
                 <WandSparklesIcon />
                 {tCollab("turnIntoTool")}
+              </DropdownMenuItem>
+              {/* CHAT_PARITY 17.3: a new workflow, its copilot given this conversation (in the editor). */}
+              <DropdownMenuItem
+                onSelect={async () => {
+                  if (!conversationId) return;
+                  const result = await runAction(() => workflowFromConversationAction({ conversationId }));
+                  if (!result) return;
+                  if (!result.ok) toast.error(tErrors(result.error));
+                  else router.push(`/workflows/${result.data!.id}?from=${conversationId}`);
+                }}
+                disabled={busy || !hasMessages}
+              >
+                <WorkflowIcon />
+                {t("workflowFromConversation")}
               </DropdownMenuItem>
               {isOwner ? (
                 <>

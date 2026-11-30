@@ -38,14 +38,37 @@ export async function listWorkflows(ctx: MemberContext): Promise<{ ready: boolea
   };
 }
 
-/** What the editor and the copilot may offer: the person's usable connections, writable memories, other workflows, models. */
-export async function editorContext(ctx: MemberContext, workflowId: string) {
+/**
+ * The conversations a workflow of this person may post into ("Publier dans une conversation"): their latest ones
+ * where they may write, and those the workflow already names. Read with their session (RLS: theirs only).
+ */
+async function postableConversations(ctx: MemberContext, named: string[]): Promise<{ id: string; title: string | null }[]> {
   const supabase = await createClient();
-  const [integrations, spaces, { data: others }, models] = await Promise.all([
+  const query = () =>
+    supabase
+      .from("conversations")
+      .select("id, title, last_message_at, conversation_participants!inner(user_id, role)")
+      .eq("company_id", ctx.active.companyId)
+      .eq("conversation_participants.user_id", ctx.user.id)
+      .neq("conversation_participants.role", "reader");
+  const [{ data: recent }, { data: chosen }] = await Promise.all([
+    query().order("last_message_at", { ascending: false, nullsFirst: false }).limit(30),
+    named.length ? query().in("id", named.slice(0, 20)) : Promise.resolve({ data: [] as { id: string; title: string | null }[] }),
+  ]);
+  const seen = new Set<string>();
+  return [...(chosen ?? []), ...(recent ?? [])].flatMap((c) => (seen.has(c.id) ? [] : (seen.add(c.id), [{ id: c.id, title: c.title }])));
+}
+
+/** What the editor and the copilot may offer: the person's usable connections, writable memories, other workflows, models. */
+export async function editorContext(ctx: MemberContext, workflowId: string, options: { conversations?: string[] } = {}) {
+  const supabase = await createClient();
+  const [integrations, spaces, { data: others }, models, conversations] = await Promise.all([
     integrationsPageData(ctx),
     listMemorySpaces(ctx),
     supabase.from("workflows").select("id, name").eq("company_id", ctx.active.companyId).neq("id", workflowId).eq("status", "active").limit(50),
     getCompanyModels(ctx.active.companyId),
+    // The copilot is never given conversations (their titles would go to its model): the editor only.
+    options.conversations ? postableConversations(ctx, options.conversations) : Promise.resolve([]),
   ]);
   const ready = new Set(integrations.availability.filter((a) => a.ready).map((a) => a.id as string));
   return {
@@ -55,7 +78,26 @@ export async function editorContext(ctx: MemberContext, workflowId: string) {
     spaces: spaces.filter((s) => s.canWrite && !s.clientArchived).map((s) => ({ id: s.spaceId, kind: s.kind, name: s.clientName })),
     workflows: (others ?? []).map((w) => ({ id: w.id, name: w.name })),
     models: models.allowed.map((m) => ({ id: m.id, label: m.label, available: models.configured.has(m.provider) })),
+    conversations,
   };
+}
+
+/**
+ * The scheduled tasks (active workflows of this person) that post into this conversation: what its header says
+ * ("1 tâche planifiée"). Read with the person's session; only their own workflows, even for the Owner (who sees
+ * that colleagues' workflows exist, never where they post).
+ */
+export async function scheduledTasksFor(ctx: MemberContext, conversationId: string): Promise<{ id: string; name: string }[]> {
+  const { data } = await (await createClient())
+    .from("workflows")
+    .select("id, name")
+    .eq("company_id", ctx.active.companyId)
+    .eq("conversation_id", conversationId)
+    .eq("owner_id", ctx.user.id)
+    .eq("status", "active")
+    .order("created_at")
+    .limit(20);
+  return (data ?? []).map((w) => ({ id: w.id, name: w.name }));
 }
 
 export async function workflowForEditor(ctx: MemberContext, id: string) {

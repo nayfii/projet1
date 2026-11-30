@@ -9,6 +9,7 @@ import { getConversationPeople, getEligibleColleagues, getMyHandover } from "@/m
 import { getAgent } from "@/modules/agents/server/queries";
 import { agentText, type DynamicT } from "@/modules/agents/labels";
 import { meetingOfConversation } from "@/modules/meetings/server/queries";
+import { scheduledTasksFor } from "@/modules/workflows/server/queries";
 
 export async function generateMetadata({ params }: PageProps<"/chat/[id]">): Promise<Metadata> {
   const { id } = await params;
@@ -31,13 +32,15 @@ export default async function ChatPage({ params }: PageProps<"/chat/[id]">) {
     await Promise.allSettled([pageData, people]);
     notFound();
   }
-  const [data, participants, colleagues, handover, agent, meeting] = await Promise.all([
+  const [data, participants, colleagues, handover, agent, meeting, tasks] = await Promise.all([
     pageData,
     people,
     getEligibleColleagues(ctx, conversation.client_id),
     getMyHandover({ conversationId: conversation.id }),
     conversation.agent_id ? getAgent(ctx, conversation.agent_id) : Promise.resolve(null),
     meetingOfConversation(conversation.id).catch(() => null),
+    // "1 tâche planifiée" in the header (CHAT_PARITY 17.2): this person's workflows posting here.
+    scheduledTasksFor(ctx, conversation.id).catch(() => []),
   ]);
   const group = participants.length > 1;
   return (
@@ -58,6 +61,7 @@ export default async function ChatPage({ params }: PageProps<"/chat/[id]">) {
           ? { toName: conversation.to?.full_name ?? conversation.to?.email ?? null, at: conversation.transferred_at ?? conversation.created_at }
           : null,
         meeting,
+        tasks,
       }}
       initialClientId={null}
       participants={participants}

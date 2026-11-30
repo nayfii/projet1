@@ -2891,14 +2891,14 @@ isOneToOne: false
                   ]
                 },"workflows": {
                   Row: {
-                    "active_version_id": string | null,"company_id": string,"created_at": string,"description": string,"draft": NonNullable<Json>,"draft_revision": number,"id": string,"last_run_at": string | null,"name": string,"next_run_at": string | null,"owner_id": string,"scope": string,"status": string,"template_key": string | null,"trigger_state": NonNullable<Json>,"updated_at": string,"webhook_secret_hash": string | null
+                    "active_version_id": string | null,"company_id": string,"conversation_id": string | null,"created_at": string,"description": string,"draft": NonNullable<Json>,"draft_revision": number,"id": string,"last_run_at": string | null,"name": string,"next_run_at": string | null,"owner_id": string,"scope": string,"status": string,"template_key": string | null,"trigger_state": NonNullable<Json>,"updated_at": string,"webhook_secret_hash": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "active_version_id"?: string | null,"company_id": string,"created_at"?: string,"description"?: string,"draft"?: NonNullable<Json>,"draft_revision"?: number,"id"?: string,"last_run_at"?: string | null,"name": string,"next_run_at"?: string | null,"owner_id"?: string,"scope"?: string,"status"?: string,"template_key"?: string | null,"trigger_state"?: NonNullable<Json>,"updated_at"?: string,"webhook_secret_hash"?: string | null
+                    "active_version_id"?: string | null,"company_id": string,"conversation_id"?: string | null,"created_at"?: string,"description"?: string,"draft"?: NonNullable<Json>,"draft_revision"?: number,"id"?: string,"last_run_at"?: string | null,"name": string,"next_run_at"?: string | null,"owner_id"?: string,"scope"?: string,"status"?: string,"template_key"?: string | null,"trigger_state"?: NonNullable<Json>,"updated_at"?: string,"webhook_secret_hash"?: string | null
                   }
                   Update: {
-                    "active_version_id"?: string | null,"company_id"?: string,"created_at"?: string,"description"?: string,"draft"?: NonNullable<Json>,"draft_revision"?: number,"id"?: string,"last_run_at"?: string | null,"name"?: string,"next_run_at"?: string | null,"owner_id"?: string,"scope"?: string,"status"?: string,"template_key"?: string | null,"trigger_state"?: NonNullable<Json>,"updated_at"?: string,"webhook_secret_hash"?: string | null
+                    "active_version_id"?: string | null,"company_id"?: string,"conversation_id"?: string | null,"created_at"?: string,"description"?: string,"draft"?: NonNullable<Json>,"draft_revision"?: number,"id"?: string,"last_run_at"?: string | null,"name"?: string,"next_run_at"?: string | null,"owner_id"?: string,"scope"?: string,"status"?: string,"template_key"?: string | null,"trigger_state"?: NonNullable<Json>,"updated_at"?: string,"webhook_secret_hash"?: string | null
                   }
                   Relationships: [
                     {
@@ -2913,6 +2913,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "companies"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "workflows_conversation_fk"
+      columns: ["conversation_id","company_id"]
+isOneToOne: false
+      referencedRelation: "conversations"
+      referencedColumns: ["id","company_id"]
     },{
       foreignKeyName: "workflows_owner_id_fkey"
       columns: ["owner_id"]
@@ -3519,6 +3525,14 @@ isOneToOne: false
                            },
 "workflow_member_spaces":
 { Args: { "p_company": string,"p_user": string,"p_write": boolean }; Returns: string[]
+                           },
+"workflow_post_message":
+{ Args: { "p_company": string,"p_content": string,"p_conversation": string,"p_masked": string,"p_model": string,"p_private": boolean,"p_run": string,"p_test": boolean,"p_user": string,"p_workflow": string }; Returns: string
+                           },
+"workflow_post_target":
+{ Args: { "p_company": string,"p_conversation": string,"p_user": string }; Returns: {
+              "allowed": boolean,"others": number
+            }[]
                            },
 "workflow_quota_status":
 { Args: { "p_company": string,"p_user": string }; Returns: {

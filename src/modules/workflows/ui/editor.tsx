@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -43,7 +44,9 @@ import { historyReducer, initialHistory } from "../history";
 import { nodeDef, type Sensitivity } from "../nodes";
 import { applyOps, linkAllowed, type GraphOp } from "../ops";
 import { deleteWorkflowAction, getRunAction, pauseWorkflowAction, playWorkflowAction, rotateWebhookAction, runWorkflowAction, saveDraftAction, type RunView } from "../server/actions";
-import { CopilotPanel, DRAG_TYPE, Library, RunsPanel, type RunSummary } from "./panels";
+import { CopilotPanel, DRAG_TYPE, Library, RunsPanel, type EditorStart, type RunSummary } from "./panels";
+import { useRunEstimate } from "./estimate";
+import { taskName } from "../chat-task";
 import { RunSettingsPanel, SettingsPanel, type EditorContext } from "./settings-panel";
 import { CanvasActions, nodeKey, StepEdge, StepNode, type LinkData, type StepData } from "./step-node";
 import { useActionTransition, runAction } from "@/lib/action-client";
@@ -82,7 +85,7 @@ function subscribeScheme(callback: () => void) {
 const schemeNow = (): "light" | "dark" => (document.documentElement.dataset.scheme === "dark" ? "dark" : "light");
 const schemeOnServer = (): "light" | "dark" => "light";
 
-export function WorkflowEditor(props: { workflow: EditorWorkflow; context: EditorContext; canEdit: boolean }) {
+export function WorkflowEditor(props: { workflow: EditorWorkflow; context: EditorContext; canEdit: boolean; start?: EditorStart | null }) {
   return (
     <ReactFlowProvider>
       <EditorInner {...props} />
@@ -90,12 +93,16 @@ export function WorkflowEditor(props: { workflow: EditorWorkflow; context: Edito
   );
 }
 
+// Guided mode's checklist (Mission 22) loads with guided mode only.
+const GuidedChecklist = dynamic(() => import("./guided").then((m) => m.GuidedChecklist), { ssr: false });
+
 /**
  * The workflow editor (CLAUDE.md §12): a top bar (name, save state, Test, Play / Pause), the canvas,
  * and ONE side panel showing the selected step's settings, Cendr AI or the tests and runs. The step
  * library opens as a drawer over the canvas; on a phone, the library and the panel are full sheets.
+ * `start`: opened in guided mode, or from a conversation (Cendr AI begins there).
  */
-function EditorInner({ workflow, context, canEdit }: { workflow: EditorWorkflow; context: EditorContext; canEdit: boolean }) {
+function EditorInner({ workflow, context, canEdit, start: opening = null }: { workflow: EditorWorkflow; context: EditorContext; canEdit: boolean; start?: EditorStart | null }) {
   const t = useTranslations("workflows");
   const tErrors = useTranslations("errors");
   const router = useRouter();
@@ -186,11 +193,12 @@ function EditorInner({ workflow, context, canEdit }: { workflow: EditorWorkflow;
   );
   const [serverIssues, setServerIssues] = React.useState<GraphIssue[]>([]);
   const [issuesOpen, setIssuesOpen] = React.useState(false);
+  const conversationOk = React.useCallback((id: string) => context.conversations.some((c) => c.id === id), [context.conversations]);
   const issues = React.useMemo(() => {
-    const local = validateGraph(graph, connectionOk);
+    const local = validateGraph(graph, connectionOk, conversationOk);
     const extra = serverIssues.filter((i) => !local.some((l) => l.node === i.node && l.code === i.code && l.field === i.field) && (!i.node || graph.nodes.some((n) => n.id === i.node)));
     return [...local, ...extra];
-  }, [graph, connectionOk, serverIssues]);
+  }, [graph, connectionOk, conversationOk, serverIssues]);
   const stepName = (id: string) => {
     const node = graph.nodes.find((n) => n.id === id);
     return node ? t(`node.${nodeKey(node.type)}` as "node.trigger_manual") : id;
@@ -254,7 +262,7 @@ function EditorInner({ workflow, context, canEdit }: { workflow: EditorWorkflow;
     return map;
   }, [run]);
 
-  const startRun = async (mode: "test" | "live") => {
+  const startRun = async (mode: "test" | "live", data = testInput) => {
     if (readOnly || starting) return;
     setStarting(true);
     try {
@@ -263,7 +271,7 @@ function EditorInner({ workflow, context, canEdit }: { workflow: EditorWorkflow;
         toast.error(t("saveFirst"));
         return;
       }
-      const result = await runAction(() => runWorkflowAction({ id: workflow.id, mode, data: testInput }));
+      const result = await runAction(() => runWorkflowAction({ id: workflow.id, mode, data }));
       if (!result) return;
       if (!result.ok) {
         toast.error(result.error === "rate_limited" ? tErrors("rate_limited_wait", { seconds: Number(result.fields?.retryAfter) || 1 }) : tErrors(result.error));
@@ -288,6 +296,14 @@ function EditorInner({ workflow, context, canEdit }: { workflow: EditorWorkflow;
       return;
     }
     void startRun("test");
+  };
+  // Guided mode's "Tester": the test starts where the person is (its steps stay one click away, in Exécutions);
+  // a manual start gets a sample text when no test data was typed.
+  const guidedTest = () => {
+    const trigger = latest.current.nodes.find(isTrigger);
+    const needsData = (trigger?.type === "trigger.manual" || trigger?.type === "trigger.webhook") && !testInput.trim();
+    if (needsData) setTestInput(t("guided.sample"));
+    void startRun("test", needsData ? t("guided.sample") : testInput);
   };
   const openRun = async (id: string) => {
     const result = await runAction(() => getRunAction({ runId: id }));
@@ -542,6 +558,9 @@ function EditorInner({ workflow, context, canEdit }: { workflow: EditorWorkflow;
   // The Play dialog's own choice (each sensitive action waits for a yes), from the workflow's setting.
 
   const tabLabel: Record<Tab, string> = { settings: t("tab.settings"), copilot: t("tab.copilot"), runs: t("tab.runs") };
+  // Mission 22: guided mode, and the cost of one run — asked of our server only while it is shown.
+  const guided = opening?.kind === "guided";
+  const estimate = useRunEstimate(graph, !readOnly && (guided || (shownTab === "runs" && (panel.wide || panel.narrow))));
 
   return (
     <CanvasActions.Provider value={canvasActions}>
@@ -866,7 +885,37 @@ function EditorInner({ workflow, context, canEdit }: { workflow: EditorWorkflow;
                 ) : null}
               </div>
               <div role="tabpanel" id="wf-tabpanel-copilot" aria-labelledby="wf-tab-copilot" hidden={shownTab !== "copilot"} className="h-full">
-                <CopilotPanel workflowId={workflow.id} graph={graph} selected={primary?.id ?? null} readOnly={readOnly} onApply={applyCopilot} />
+                <CopilotPanel
+                  workflowId={workflow.id}
+                  graph={graph}
+                  selected={primary?.id ?? null}
+                  readOnly={readOnly}
+                  onApply={applyCopilot}
+                  start={opening}
+                  // Made from a conversation: a reload does not ask again (the address forgets where it came from).
+                  onStarted={() => window.history.replaceState(null, "", `/workflows/${workflow.id}`)}
+                  onFirstSentence={(text) => {
+                    if (name === workflow.name) setName(taskName(text));
+                  }}
+                  checklist={
+                    guided ? (
+                      <GuidedChecklist
+                        graph={graph}
+                        context={context}
+                        issues={issues}
+                        run={run}
+                        starting={starting}
+                        active={active}
+                        pending={pending}
+                        estimate={estimate}
+                        onTest={guidedTest}
+                        onActivate={() => play(false)}
+                        onShowRun={() => openPanel("runs")}
+                        onFocusStep={(id) => focusStep(id, true)}
+                      />
+                    ) : null
+                  }
+                />
               </div>
               <div role="tabpanel" id="wf-tabpanel-runs" aria-labelledby="wf-tab-runs" hidden={shownTab !== "runs"} className="h-full">
                 <RunsPanel
@@ -883,6 +932,7 @@ function EditorInner({ workflow, context, canEdit }: { workflow: EditorWorkflow;
                   onOpenRun={(id) => void openRun(id)}
                   onFocusStep={(id) => focusStep(id, false)}
                   onDecided={() => void reloadRun()}
+                  estimate={estimate}
                 />
               </div>
             </div>

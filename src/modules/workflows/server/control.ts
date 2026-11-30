@@ -20,9 +20,25 @@ export async function createVersion(workflowId: string, companyId: string, userI
   return data.id;
 }
 
-/** On: the new version runs automatically, with the rights of the person who turned it on (`ownerId`). */
-export async function setActive(workflowId: string, versionId: string, nextRunAt: string | null, ownerId: string) {
-  await createAdminClient().from("workflows").update({ status: "active", active_version_id: versionId, next_run_at: nextRunAt, trigger_state: {}, owner_id: ownerId }).eq("id", workflowId);
+/**
+ * On: the new version runs automatically, with the rights of the person who turned it on (`ownerId`).
+ * `conversationId`: the conversation it posts its results into, if any (the conversation's header names it).
+ */
+export async function setActive(workflowId: string, versionId: string, nextRunAt: string | null, ownerId: string, conversationId: string | null = null) {
+  await createAdminClient()
+    .from("workflows")
+    .update({ status: "active", active_version_id: versionId, next_run_at: nextRunAt, trigger_state: {}, owner_id: ownerId, conversation_id: conversationId })
+    .eq("id", workflowId);
+}
+
+/**
+ * How late the workflows' clock is (its heartbeat, docs/WORKFLOWS.md "The clock"): when it last ran and how late
+ * its due items were then. Numbers only (no company's data): what the "Planifier" card says about the time.
+ */
+export async function clockStatus(): Promise<{ lastAt: string | null; lagMs: number | null }> {
+  const { data } = await createAdminClient().from("platform_heartbeats").select("at, detail").eq("name", "workflows.tick").maybeSingle();
+  const lag = Number((data?.detail as { lag_ms?: unknown } | null)?.lag_ms);
+  return { lastAt: data?.at ?? null, lagMs: Number.isFinite(lag) ? lag : null };
 }
 
 /** Pause: no new automatic run; queued and waiting runs are cancelled (an action already done stays done), and their approvals with them. */

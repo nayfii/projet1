@@ -3,7 +3,7 @@ import { logEvent } from "@/lib/log";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { runCapability, usableConnection } from "@/modules/integrations/server/access";
 import { approvalHours, gateId, nextActions, previewAction, type ActionPreview } from "../approval";
-import { fill, fillText, graphSchema, maxStepsOf, nextRun, type RunScope, type WfGraph, type WfNode } from "../graph";
+import { fill, fillText, graphSchema, maxStepsOf, nextRun, readsPrivateData, type RunScope, type WfGraph, type WfNode } from "../graph";
 import { errorPolicy, handlesOf, nodeDef, WORKFLOW_LIMITS } from "../nodes";
 import { anyDecided, approvalFor, cancelApprovals, expireApproval, requestApproval, type ApprovalState } from "./control";
 import { enqueueRun } from "./run-data";
@@ -176,6 +176,7 @@ export async function executeRun(runId: string, options: { deadline?: number } =
     maxSteps: maxStepsOf(graph),
     steps: 0,
     slots: semaphore(WORKFLOW_LIMITS.parallelSteps),
+    readsPrivate: readsPrivateData(graph) || ["email", "meeting", "workflow"].includes(run.trigger),
   };
 
   let again = false;
@@ -246,6 +247,8 @@ type Ctx = {
   steps: number;
   /** At most `parallelSteps` steps of the run act at the same time, however many branches are open. */
   slots: Semaphore;
+  /** The run may carry its actor's own data (`readsPrivateData`, or started by an e-mail, a meeting, another workflow). */
+  readsPrivate: boolean;
 };
 
 /** A recorded list of provider ids (step output or chained run input); anything else reads as none. */
@@ -509,8 +512,9 @@ async function runNode(ctx: Ctx, node: WfNode, iteration: number, scope: RunScop
     return approval(ctx, node, iteration, scope, { previews, message: fillText(node.config.message, scope), hours: approvalHours(node.config), failOn: node.id });
   }
 
-  // A test never acts: it shows what the action would have done.
-  if (ctx.run.mode === "test" && (def.category === "action" || node.type === "action.run_workflow")) {
+  // A test never acts: it shows what the action would have done. Except a post into a Cendr conversation the
+  // tester takes part in (`testRuns`): nothing leaves Cendr, and they see what will arrive, marked as a test.
+  if (ctx.run.mode === "test" && (def.category === "action" || node.type === "action.run_workflow") && !def.testRuns) {
     const preview = Object.fromEntries(def.fields.filter((f) => f.kind !== "connection").map((f) => [f.key, fill(node.config[f.key], scope)]));
     await record(ctx, node, iteration, "simulated", { not_sent: true, would: preview }, 0);
     ctx.scope.steps[node.id] = { not_sent: true, would: preview };
@@ -634,7 +638,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 
 /** What a step receives of the run: never the database client. */
 function stepContext(ctx: Ctx, iteration: number): StepContext {
-  return { run: ctx.run, actor: ctx.actor, workflowId: ctx.workflowId, iteration, budget: ctx.budget, blockedProviders: ctx.blockedProviders, follow: ctx.follow };
+  return { run: ctx.run, actor: ctx.actor, workflowId: ctx.workflowId, iteration, budget: ctx.budget, blockedProviders: ctx.blockedProviders, follow: ctx.follow, readsPrivate: ctx.readsPrivate };
 }
 
 // ─── Automatic triggers (the clock calls this every few minutes) ─────────────

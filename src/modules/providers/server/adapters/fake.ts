@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 import type { ChatEvent, ChatMessage, ChatProvider, ChatRequest, ProviderErrorCode, ProviderId } from "../../types";
 import { estimateTokens } from "../../tokens";
 import { artifactKey, artifactsIn, serializeArtifact } from "@/modules/artifacts/parse";
+import { scheduleConfig } from "@/modules/workflows/chat-task";
+import { scheduleIntent } from "@/modules/workflows/schedule-intent";
 
 /** First line of the workspace's per-turn context (`conversations/system-prompt.ts` TURN_CONTEXT_TITLE). */
 const TURN_CONTEXT = "[Context for this message, added by the workspace";
@@ -481,9 +483,20 @@ function simulatedWorkflowStep(system: string, delimited: string): string {
  * "explique", "supprime l'étape n3"), on the workflow it is shown.
  */
 function simulatedCopilot(context: string) {
-  let data: { workflow?: { nodes?: { id: string; type: string }[] }; connections?: { id: string; apps: string[] }[]; models?: string[]; request?: string } = {};
+  let data: {
+    workflow?: { nodes?: { id: string; type: string }[] };
+    connections?: { id: string; apps: string[] }[];
+    memories?: { id: string }[];
+    models?: string[];
+    request?: string;
+    mode?: string;
+    source_conversation?: string;
+  } = {};
+  // The JSON, then (from a conversation, CHAT_PARITY 17.3) the conversation delimited as data.
+  const [head, ...rest] = context.split("\n\n<data");
+  const brief = rest.length ? `<data${rest.join("\n\n<data")}`.replace(/<data\b[^>]*>\n?|\n?<\/data>/g, "") : "";
   try {
-    data = JSON.parse(context);
+    data = JSON.parse(head);
   } catch {
     return { reply: "[TEST] Je n'ai pas compris.", ops: [] };
   }
@@ -491,6 +504,26 @@ function simulatedCopilot(context: string) {
   const last = nodes.at(-1)?.id;
   const request = (data.request ?? "").toLowerCase();
   const connection = (app: string) => data.connections?.find((c) => c.apps.includes(app))?.id ?? "";
+  // Guided mode and briefs (Mission 22, 17.3): the trigger from the words of repetition, as the chat's detector reads them.
+  const said = (brief || data.request || "").replace(/^(?:Person|Assistant): /gm, "");
+  const repeat = scheduleIntent(said.split("\n").find((l) => scheduleIntent(l)) ?? said);
+  const trigger = (fallback: Record<string, unknown> | null) => {
+    const config = repeat ? scheduleConfig(repeat) : fallback;
+    return config ? [{ op: "update_node", id: nodes[0]?.id ?? "n1", type: "trigger.schedule", config }] : [];
+  };
+  if (brief) {
+    // The person's first request in the conversation is what the workflow does again.
+    const ask = (brief.split("\n").find((l) => l.startsWith("Person: ")) ?? "").replace(/^Person:\s*/, "");
+    const what = repeat?.request ?? (ask || "[TEST] Le point demandé dans la conversation");
+    return {
+      reply: `[TEST] Voici un workflow qui refait ce que demande la conversation : ${what.slice(0, 120)}`,
+      ops: [
+        ...trigger(null),
+        { op: "add_node", id: "gen", type: "ai.generate", after: nodes[0]?.id, config: { prompt: what } },
+        ...(data.source_conversation ? [{ op: "add_node", id: "post", type: "action.post_conversation", after: "gen", config: { conversation: data.source_conversation, content: "{{steps.gen.text}}" } }] : []),
+      ],
+    };
+  }
   if (/explique|explain/.test(request)) return { reply: `[TEST] Ce workflow a ${nodes.length} étapes, de ${nodes[0]?.type ?? "?"} à ${nodes.at(-1)?.type ?? "?"}.`, ops: [] };
   const remove = /(?:supprime|remove|retire)[^\d]*(n\d+)/.exec(request);
   if (remove) return { reply: `[TEST] J'ai retiré l'étape ${remove[1]}.`, ops: [{ op: "remove_node", id: remove[1] }] };
@@ -504,9 +537,22 @@ function simulatedCopilot(context: string) {
     return {
       reply: "[TEST] Chaque matin, Cendr cherche vos e-mails importants, les résume et prépare un brouillon.",
       ops: [
-        { op: "update_node", id: nodes[0]?.id ?? "n1", type: "trigger.schedule", config: { frequency: "weekdays", time: "08:00" } },
+        ...trigger({ frequency: "weekdays", time: "08:00" }),
         { op: "add_node", id: "mail", type: "app.search_email", after: nodes[0]?.id, config: { connection: connection("gmail") || connection("outlook"), query: "is:important newer_than:1d" } },
         { op: "add_node", id: "digest", type: "ai.summarize", after: "mail", config: { input: "{{steps.mail.text}}", length: "medium" } },
+      ],
+    };
+  }
+  if (data.mode === "guided") {
+    // One sentence, a whole workflow: "…et garde-le dans la Conscience" ends in a memory entry.
+    const what = repeat?.request ?? data.request ?? "";
+    const keep = /conscience|m[ée]moire|memory/.test(request) && data.memories?.[0]?.id;
+    return {
+      reply: keep ? "[TEST] Cendr rédige ce point et l'ajoute à la Conscience." : "[TEST] Cendr rédige ce que vous demandez.",
+      ops: [
+        ...trigger(null),
+        { op: "add_node", id: "gen", type: "ai.generate", after: nodes[0]?.id, config: { prompt: what } },
+        ...(keep ? [{ op: "add_node", id: "keep", type: "action.memory_entry", after: "gen", config: { space: data.memories![0].id, title: "[TEST] Point", content: "{{steps.gen.text}}" } }] : []),
       ],
     };
   }

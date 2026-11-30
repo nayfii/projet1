@@ -44,6 +44,7 @@ import { isNetworkError, runAction } from "@/lib/action-client";
 import { useStableCallback } from "@/lib/use-stable-callback";
 import { cn } from "@/lib/utils";
 import { MeetingBanner } from "@/modules/meetings/ui/meeting-banner";
+import { ScheduleOffer } from "@/modules/workflows/ui/schedule-offer";
 import { ChatWorkspace } from "./chat-workspace";
 import { createComposerText } from "./composer-text";
 import { DRAFT_KEY, writeLocal } from "./chat-storage";
@@ -66,6 +67,8 @@ type Props = {
     copyOf?: { toName: string | null; at: string } | null;
     /** Questions about a meeting (Cendr Meeting): its transcript is a source of the answers. */
     meeting?: { id: string; title: string } | null;
+    /** This person's scheduled tasks posting here (CHAT_PARITY 17.2): "1 tâche planifiée" in the header. */
+    tasks?: { id: string; name: string }[];
   } | null;
   models: PickerModel[];
   autoEnabled: boolean;
@@ -278,9 +281,9 @@ export function ChatView(props: Props) {
   const { online, typing, notifyTyping, stopTyping } = useConversationRealtime({
     conversationId,
     meId: props.me.id,
-    onMessage: (id) => {
-      // Alone in the conversation, this browser already shows everything.
-      if (!group || !conversationId) return;
+    onMessage: (id, fromWorkflow) => {
+      // Alone in the conversation, this browser already shows everything — but a scheduled task's result.
+      if ((!group && !fromWorkflow) || !conversationId) return;
       incoming.current.add(id);
       if (flushing.current) return;
       flushing.current = true;
@@ -816,8 +819,17 @@ export function ChatView(props: Props) {
     () => [...props.memoryTargets].sort((a, b) => Number(b.clientId === clientId) - Number(a.clientId === clientId)),
     [props.memoryTargets, clientId],
   );
-  // Read by the header's "link to a client" suggestion, with what is being typed.
-  const lastUserText = [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
+  // Read by the header's "link to a client" suggestion, with what is being typed (and the "Planifier" offer).
+  const lastUser = [...messages].reverse().find((m) => m.role === "user");
+  const lastUserText = lastUser?.content ?? "";
+  // Scheduled tasks posting here (CHAT_PARITY 17.2): the header's "1 tâche planifiée"; a result arrives as a message.
+  const [tasks, setTasks] = React.useState(props.conversation?.tasks ?? []);
+  const onScheduled = useStableCallback((task: { id: string; name: string }) => setTasks((list) => [...list.filter((x) => x.id !== task.id), task]));
+  const onPosted = useStableCallback(async (id: string) => {
+    if (!conversationId) return;
+    const fresh = await runAction(() => loadTimelineMessagesAction({ conversationId, ids: [id] }));
+    if (fresh && mounted.current) setMessages((list) => mergeMessages(list, [id], fresh, liveRef.current, props.me.id));
+  });
 
   // Artifacts (documents, spreadsheets, slides, code) and the workspace on the right.
   const artifactVersions = React.useMemo(
@@ -947,6 +959,7 @@ export function ChatView(props: Props) {
         toolEditor={props.toolEditor}
         colleagues={props.colleagues}
         onTransferred={onTransferred}
+        tasks={tasks}
       />
 
       <div
@@ -1005,6 +1018,9 @@ export function ChatView(props: Props) {
           ) : null}
           {group ? <TypingLine names={typingNames} /> : null}
           {scroll.awayFromBottom && messages.length > 0 ? <JumpToLatest onJump={scroll.jumpToLatest} /> : null}
+          {conversationId && lastUser && !busy && !readOnly && (!lastUser.author || lastUser.author.id === props.me.id) ? (
+            <ScheduleOffer key={lastUser.id} conversationId={conversationId} text={lastUser.content} modelChoice={modelChoice} models={pickerModels} onScheduled={onScheduled} onPosted={onPosted} />
+          ) : null}
           <ChatComposer
             ref={composer}
             conversationId={conversationId}

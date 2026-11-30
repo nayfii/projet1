@@ -10,7 +10,7 @@ import type { Sensitivity } from "@/modules/integrations/providers";
 
 export type NodeCategory = "trigger" | "ai" | "apps" | "logic" | "action";
 
-export type FieldKind = "text" | "textarea" | "select" | "number" | "connection" | "time" | "model" | "space" | "workflow" | "list";
+export type FieldKind = "text" | "textarea" | "select" | "number" | "connection" | "time" | "model" | "space" | "workflow" | "list" | "conversation";
 
 export type FieldDef = {
   key: string;
@@ -49,6 +49,11 @@ export type NodeDef = {
    * Reads and AI steps are also retried twice on provider errors; actions never are.
    */
   canContinue?: boolean;
+  /**
+   * An action that writes only inside Cendr, where the person testing sees it (a conversation they take part
+   * in): a test does it for real, marked as a test, instead of only showing it.
+   */
+  testRuns?: boolean;
 };
 
 /** What happens when a step that can fail does fail (`config.on_error`). */
@@ -133,6 +138,17 @@ export const NODES: NodeDef[] = [
   { type: "action.canva_design", category: "action", status: "available", handles: OUT, canContinue: true, fields: [{ key: "connection", kind: "connection", required: true, apps: ["canva"] }, { key: "title", kind: "text", required: true, template: true }, { key: "kind", kind: "select", options: ["presentation", "doc", "whiteboard"] }], capabilities: { canva: "canva.create" } },
   { type: "action.memory_entry", category: "action", status: "available", handles: OUT, canContinue: true, capability: "cendr.memory_write", fields: [{ key: "space", kind: "space", required: true }, { key: "title", kind: "text", required: true, template: true }, { key: "content", kind: "textarea", required: true, template: true }] },
   { type: "action.run_workflow", category: "action", status: "available", handles: OUT, capability: "cendr.run_workflow", fields: [{ key: "workflow", kind: "workflow", required: true }, { key: "input", kind: "textarea", template: true }] },
+  // Scheduled tasks from the chat (CHAT_PARITY 17.2): the result posted into a conversation, as an answer of the assistant.
+  {
+    type: "action.post_conversation",
+    category: "action",
+    status: "available",
+    handles: OUT,
+    canContinue: true,
+    testRuns: true,
+    capability: "cendr.conversation_post",
+    fields: [{ key: "conversation", kind: "conversation", required: true }, { key: "content", kind: "textarea", required: true, template: true }],
+  },
   { type: "action.crm_update", category: "action", status: "soon", handles: OUT, fields: [] },
 ];
 

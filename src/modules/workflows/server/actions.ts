@@ -8,16 +8,17 @@ import { memberOrNull, type MemberContext } from "@/lib/auth/guards";
 import { hasScope } from "@/lib/auth/context";
 import { createClient } from "@/lib/supabase/server";
 import { toErrorCode, type ActionResult } from "@/lib/errors";
-import { usableConnection } from "@/modules/integrations/server/access";
 import { readPreview, type ApprovalView } from "../approval";
-import { graphSchema, nextRun, sensitivities, validateGraph, type GraphIssue, type WfGraph } from "../graph";
+import type { RunEstimate } from "../cost";
+import { graphSchema, type GraphIssue } from "../graph";
 import { nodeDef } from "../nodes";
 import type { Sensitivity } from "../nodes";
 import { templateGraph, TEMPLATES } from "../templates";
-import { createVersion, logWorkflow, rotateWebhookSecret, setActive, setPaused } from "./control";
+import { activate } from "./activation";
+import { logWorkflow, rotateWebhookSecret, setPaused } from "./control";
 import { enqueueRun, executeRun } from "./engine";
+import { estimateFor } from "./pricing";
 import { rateLimitedResult, takeRateLimit } from "@/modules/usage/server/rate-limit";
-import { actorFor } from "./runtime";
 
 /**
  * Workflows, as the person sees them. Every change checks their right to edit with their own session
@@ -73,24 +74,6 @@ async function editable(ctx: MemberContext, id: string) {
   return data.owner_id === ctx.user.id || (data.scope === "company" && governs) ? data : null;
 }
 
-/** Checks a graph for the workflow's author: settings and connections they may use. */
-async function checkGraph(companyId: string, ownerId: string, graph: WfGraph): Promise<GraphIssue[]> {
-  const actor = await actorFor(companyId, ownerId).catch(() => null);
-  if (!actor) return [{ node: null, code: "bad_connection" }];
-  const usable = new Map<string, string[]>();
-  for (const n of graph.nodes) {
-    const id = n.config.connection;
-    if (typeof id === "string" && id && !usable.has(id)) {
-      const found = await usableConnection(actor.ctx, id);
-      usable.set(id, found && found.row.status === "active" ? found.row.apps : []);
-    }
-  }
-  return validateGraph(graph, (type, connectionId) => {
-    const apps = usable.get(connectionId) ?? [];
-    return Object.keys(nodeDef(type)?.capabilities ?? {}).some((a) => apps.includes(a));
-  });
-}
-
 export type PlayResult = { status: "active" } | { status: "confirm"; sensitivities: Sensitivity[] } | { status: "invalid"; issues: GraphIssue[] };
 
 /**
@@ -106,25 +89,24 @@ export async function playWorkflowAction(input: { id: string; confirmed?: boolea
   if (!wf) return { ok: false, error: "not_found" };
   const graph = graphSchema.safeParse(wf.draft);
   if (!graph.success) return { ok: true, data: { status: "invalid", issues: [{ node: null, code: "no_trigger" }] } };
-  // A workflow runs with the rights of the person who turns it on: their connections and memories.
-  const issues = await checkGraph(wf.company_id, ctx.user.id, graph.data);
-  if (issues.length) return { ok: true, data: { status: "invalid", issues } };
-  const sensitive = sensitivities(graph.data);
-  if (sensitive.length && !input.confirmed) return { ok: true, data: { status: "confirm", sensitivities: sensitive } };
-
-  const versionId = await createVersion(wf.id, wf.company_id, ctx.user.id, graph.data);
-  const trigger = graph.data.nodes.find((n) => nodeDef(n.type)?.category === "trigger")!;
-  const next = trigger.type === "trigger.schedule" ? nextRun(trigger.config, new Date()).toISOString() : trigger.type === "trigger.email" ? new Date().toISOString() : null;
-  await setActive(wf.id, versionId, next, ctx.user.id);
-  let webhookSecret: string | undefined;
-  if (trigger.type === "trigger.webhook") {
-    const { data } = await (await createClient()).from("workflows").select("webhook_secret_hash").eq("id", wf.id).maybeSingle();
-    if (!data?.webhook_secret_hash) webhookSecret = await rotateWebhookSecret(wf.id);
-  }
-  await logWorkflow(wf.company_id, ctx.user.id, "workflow.activated", wf.id, { sensitivities: sensitive, confirmed: Boolean(input.confirmed), approval: Boolean(graph.data.settings?.approveSensitive) });
+  // A workflow runs with the rights of the person who turns it on: their connections, memories and conversations.
+  const result = await activate(wf, ctx.user.id, graph.data, Boolean(input.confirmed));
+  if (result.status !== "active") return { ok: true, data: result };
   revalidatePath(`/workflows/${wf.id}`);
   revalidatePath("/workflows");
-  return { ok: true, data: { status: "active", webhookSecret } };
+  return { ok: true, data: { status: "active", webhookSecret: result.webhookSecret } };
+}
+
+/**
+ * What one run of this graph should cost, in credits (Mission 22): the catalogue's prices for the models its AI
+ * steps would use under the company's rules, and token counts assumed per step (`cost.ts`). An estimate, said so.
+ */
+export async function estimateRunAction(input: { graph: unknown }): Promise<ActionResult<RunEstimate>> {
+  const ctx = await memberOrNull();
+  if (!ctx) return { ok: false, error: "forbidden" };
+  const graph = graphSchema.safeParse(input.graph);
+  if (!graph.success) return { ok: false, error: "validation" };
+  return { ok: true, data: await estimateFor(ctx.active.companyId, graph.data) };
 }
 
 /** PAUSE: no new automatic run; runs waiting in the queue are cancelled. What was already done stays done. */

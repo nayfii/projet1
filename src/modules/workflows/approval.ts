@@ -44,7 +44,7 @@ export function nextActions(graph: WfGraph, from: string, handle = "out"): WfNod
 export function previewAction(node: WfNode, scope: RunScope): ActionPreview {
   const def = nodeDef(node.type);
   const fields = (def?.fields ?? [])
-    .filter((f) => f.kind !== "connection" && f.kind !== "space" && f.kind !== "workflow")
+    .filter((f) => f.kind !== "connection" && f.kind !== "space" && f.kind !== "workflow" && f.kind !== "conversation")
     .map((f) => ({ key: f.key, value: fillKnown(node.config[f.key], scope).slice(0, VALUE_CHARS) }))
     .filter((f) => f.value.trim() !== "");
   return { node: node.id, type: node.type, fields };

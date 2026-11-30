@@ -12,7 +12,8 @@ import type { WfGraph } from "../graph";
  * starts, to ONE company and ONE person (the actor); a step never chooses either:
  * - content is read and written through SECURITY DEFINER functions that take the company and the actor
  *   and check the actor's rights in SQL (`workflow_match_memory`, `workflow_add_memory_entry`,
- *   `workflow_member_spaces`, `workflow_quota_status`) — a step cannot pass a memory id to a search;
+ *   `workflow_member_spaces`, `workflow_quota_status`, and a conversation's: `workflow_post_target`,
+ *   `workflow_post_message`) — a step cannot pass a memory id to a search;
  * - every other row is filtered here by the bound company, never by the caller.
  * Steps (`steps.ts`) receive this object and no database client: the lint rule on `@/lib/supabase/admin`
  * keeps the service-role client out of every other runtime file, so a filter forgotten in a new step
@@ -20,6 +21,7 @@ import type { WfGraph } from "../graph";
  */
 
 const db = () => createAdminClient();
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type RunData = NonNullable<Awaited<ReturnType<typeof openRunData>>>["data"];
 
@@ -100,6 +102,38 @@ export async function openRunData(companyId: string, userId: string) {
         .eq("author_id", userId)
         .eq("source_type", "workflow");
       return !error;
+    },
+
+    /** May the actor post into this conversation of this company now (checked in SQL), and how many others read it. */
+    async postTarget(conversationId: string): Promise<{ allowed: boolean; others: number } | null> {
+      if (!UUID.test(conversationId)) return null;
+      const { data, error } = await admin.rpc("workflow_post_target", { p_company: companyId, p_user: userId, p_conversation: conversationId });
+      const row = data?.[0];
+      return error || !row ? null : { allowed: row.allowed, others: row.others };
+    },
+
+    /**
+     * "Publier dans une conversation": the result as an answer of the assistant, written for the actor in a
+     * conversation of this company they may write in — the rights checked again in SQL at the insert
+     * (`workflow_post_message`). `masked`: the same text as Hide masked it, what later models will read.
+     */
+    async postMessage(post: { conversationId: string; workflowId: string; runId: string; content: string; masked: string | null; model: string | null; test: boolean; readsPrivate: boolean }): Promise<{ id: string } | { error: "forbidden" | "shared_private" }> {
+      if (!UUID.test(post.conversationId)) return { error: "forbidden" };
+      const { data, error } = await admin.rpc("workflow_post_message", {
+        p_company: companyId,
+        p_user: userId,
+        p_conversation: post.conversationId,
+        p_workflow: post.workflowId,
+        p_run: post.runId,
+        p_content: post.content,
+        p_masked: post.masked ?? "",
+        // Null when no model wrote the text (the generated types do not mark this argument as nullable).
+        p_model: post.model as string,
+        p_test: post.test,
+        p_private: post.readsPrivate,
+      });
+      if (error || !data) return { error: error?.message === "shared_private" ? "shared_private" : "forbidden" };
+      return { id: data };
     },
 
     /**

@@ -577,7 +577,7 @@ function AssistantMessage({
   const confrontation = message.confrontation;
   // An image answer is made again by asking again (the "Image" button), not by a chat model.
   const imageAnswer = message.model?.id === "chatgpt-image";
-  const canRegenerate = !confrontation && !imageAnswer && isLastAnswer && !live && !busy && message.status !== "streaming";
+  const canRegenerate = !confrontation && !imageAnswer && !message.scheduled && isLastAnswer && !live && !busy && message.status !== "streaming";
   const mood = useAssistantMood(Boolean(live), waiting, message.status);
   const streaming = Boolean(live) || message.status === "streaming";
   const artifactScope = React.useMemo(() => ({ messageId: message.id, live: streaming }), [message.id, streaming]);
@@ -594,6 +594,13 @@ function AssistantMessage({
           <span className="inline-flex items-center gap-1 text-muted-foreground">
             <SparklesIcon className="size-3 text-brand" />
             {t("routingLine", { task: t(`task.${message.routing.task}`), basis: t(`basis.${message.routing.basis}`) })}
+          </span>
+        ) : null}
+        {message.scheduled ? (
+          // Posted by a scheduled task (CHAT_PARITY 17.2), not asked here: said with the answer.
+          <span className="inline-flex min-w-0 items-center gap-1" data-testid="scheduled-answer">
+            <RefreshCwIcon className="size-3 shrink-0 text-brand" />
+            <span className="truncate">{t(message.scheduled.test ? "scheduledTest" : "scheduledBy", { name: message.scheduled.name })}</span>
           </span>
         ) : null}
       </header>
