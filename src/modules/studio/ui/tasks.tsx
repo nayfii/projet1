@@ -434,7 +434,7 @@ function QuickAdd({ priority }: { priority: Priority }) {
   const [title, setTitle] = React.useState("");
   if (!open) {
     return (
-      <button type="button" onClick={() => setOpen(true)} className="flex h-9 w-full items-center gap-3 rounded-lg px-2 text-left text-[13px] text-muted-foreground/80 outline-none transition-colors hover:bg-accent/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+      <button type="button" onClick={() => setOpen(true)} className="flex h-9 w-full items-center gap-3 rounded-lg px-2 text-left text-[13px] text-muted-foreground outline-none transition-colors hover:bg-accent/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
         <PlusIcon className="size-4" />
         {t("addTo", { group: tp(`${priority}Group`) })}
       </button>

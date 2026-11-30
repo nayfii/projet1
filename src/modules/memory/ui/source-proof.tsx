@@ -68,7 +68,7 @@ export function SourceList({ sources, onOpen }: { sources: SourceProof[]; onOpen
                 <span className="truncate">{s.removed ? t("removedTitle") : s.title}</span>
               </span>
               {s.removed ? null : <span className="mt-0.5 line-clamp-2 block text-xs text-muted-foreground">{s.excerpt}</span>}
-              <span className="mt-1 block truncate text-[11px] text-muted-foreground/80">
+              <span className="mt-1 block truncate text-[11px] text-muted-foreground">
                 {origin(s)}
                 {s.page ? ` · ${t("page", { page: s.page })}` : ""}
                 {s.sourceDate ? ` · ${format.dateTime(new Date(s.sourceDate), { dateStyle: "medium" })}` : ""}

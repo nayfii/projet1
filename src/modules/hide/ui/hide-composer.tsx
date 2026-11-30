@@ -311,7 +311,7 @@ export function AutoSwitch({ state, disabled }: { state: HideComposerState; disa
             type="button"
             disabled={disabled}
             aria-label={t("modesMenu")}
-            className="-ml-1.5 flex h-8 w-5 items-center justify-center rounded-md text-muted-foreground hover:text-foreground disabled:opacity-50"
+            className="-ml-1.5 flex h-8 w-6 items-center justify-center rounded-md text-muted-foreground hover:text-foreground disabled:opacity-50"
           >
             <ChevronDownIcon className="size-3.5" />
           </button>

@@ -50,6 +50,9 @@ export function ModelPicker({
   const header = placement === "header";
   // In a narrow composer (workspace open, small window) the logo alone names the model.
   const nameClass = header ? "truncate" : "hidden truncate @sm:inline";
+  const shown = isAuto || !current ? null : modelDisplay(current.provider, current.label);
+  // The button's name starts with what it shows (WCAG 2.5.3 "label in name"): "Auto, choisir le modèle".
+  const name = t("modelPickerNamed", { model: shown ? `${shown.brand} ${shown.name}` : t("auto") });
 
   return (
     // Not modal: a modal menu sets `pointer-events: none` on <body>, which restyles the whole conversation
@@ -58,7 +61,7 @@ export function ModelPicker({
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger
         disabled={disabled}
-        aria-label={t("modelPicker")}
+        aria-label={name}
         className={cn(
           "flex items-center gap-1.5 transition-colors disabled:opacity-50",
           // In the header the name gives way (truncated) before the header's other controls: on a phone a long
@@ -79,8 +82,8 @@ export function ModelPicker({
             <>
               <AssistantAvatar provider={current.provider} size={header ? 20 : 22} />
               <span className={nameClass}>
-                <span className="font-medium text-foreground">{modelDisplay(current.provider, current.label).brand}</span>{" "}
-                <span className={header ? "text-muted-foreground" : undefined}>{modelDisplay(current.provider, current.label).name}</span>
+                <span className="font-medium text-foreground">{shown?.brand}</span>{" "}
+                <span className={header ? "text-muted-foreground" : undefined}>{shown?.name}</span>
               </span>
             </>
           )}

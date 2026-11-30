@@ -20,6 +20,10 @@
 .wf-canvas .react-flow__edge:focus-visible .react-flow__edge-path {
   stroke-width: 2;
 }
+/* Reached with the keyboard: the link takes the text's colour (WCAG 2.4.7; a wider line alone was hard to see). */
+.wf-canvas .react-flow__edge:focus-visible .react-flow__edge-path {
+  stroke: var(--foreground);
+}
 .wf-canvas .react-flow__connection-path {
   stroke-width: 1.5;
   stroke-dasharray: 4 4;
@@ -27,8 +31,9 @@
 .wf-canvas .react-flow__node:focus-visible {
   outline: none;
 }
+/* The focus ring's own colour, 3:1 or more on the canvas (it was 35 % of it: about 1.5:1 in Clair). */
 .wf-canvas .react-flow__node:focus-visible > div {
-  box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 35%, transparent);
+  box-shadow: 0 0 0 2px var(--ring);
 }
 .wf-canvas .react-flow__selection,
 .wf-canvas .react-flow__nodesselection-rect {

@@ -194,7 +194,7 @@ function EntryChoice({ entry, action }: { entry: AttentionEntry; action: { label
       <div className="min-w-0 flex-1">
         <p className="text-[13px] font-medium">{entry.title}</p>
         <p className="line-clamp-3 text-[13px] text-muted-foreground">{entry.content}</p>
-        <p className="mt-1 text-[11px] text-muted-foreground/80">{t("freshOn", { date: format.dateTime(new Date(entry.freshAt), { dateStyle: "medium" }) })}</p>
+        <p className="mt-1 text-[11px] text-muted-foreground">{t("freshOn", { date: format.dateTime(new Date(entry.freshAt), { dateStyle: "medium" }) })}</p>
       </div>
       {action ? (
         <Button size="sm" variant="outline" className="h-7 self-start px-2 text-xs" onClick={action.run}>

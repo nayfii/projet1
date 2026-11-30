@@ -20,6 +20,8 @@ export async function getShellLabels(): Promise<ShellLabels> {
     collapseSidebar: t("collapseSidebar"),
     expandSidebar: t("expandSidebar"),
     resizeSidebar: t("resizeSidebar"),
+    skipToContent: t("skipToContent"),
+    sidebar: t("sidebar"),
     version: t("version", { version: APP_VERSION }),
   };
 }

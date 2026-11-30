@@ -200,7 +200,7 @@ function UsedPanel({ messageId }: { messageId: string }) {
                       </span>
                       <span className="line-clamp-2 text-muted-foreground">{i.excerpt}</span>
                       {i.via || i.stale || (i.confidence !== null && i.confidence !== undefined) ? (
-                        <span className="mt-0.5 block text-[11px] text-muted-foreground/80" data-testid="memory-used-why">
+                        <span className="mt-0.5 block text-[11px] text-muted-foreground" data-testid="memory-used-why">
                           {[
                             i.via ? t(`via.${i.via}`) : null,
                             i.confidence !== null && i.confidence !== undefined ? t("learnedConfidence", { confidence: Math.round(i.confidence * 100) }) : null,

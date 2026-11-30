@@ -56,7 +56,8 @@ export function CodeBlock({ children, lang, text, closed }: { children: React.Re
   const html = useHighlight(lang, text?.replace(/\n$/, ""), closed);
   return (
     <div className="group relative my-4">
-      <pre ref={ref} className="overflow-x-auto rounded-lg border bg-muted/60 p-4 font-mono text-[13px] leading-6">
+      {/* Reachable with the keyboard, so a long line can be scrolled with the arrow keys (WCAG 2.1.1). */}
+      <pre ref={ref} tabIndex={0} className="overflow-x-auto rounded-lg border bg-muted/60 p-4 font-mono text-[13px] leading-6">
         {html !== null ? <code className={`hljs language-${lang}`} dangerouslySetInnerHTML={{ __html: html }} /> : children}
       </pre>
       <button

@@ -77,7 +77,7 @@ export function ChatSidebarSection() {
         >
           <SearchIcon className="size-4 shrink-0" />
           <span className="flex-1 text-left">{t("search")}</span>
-          <kbd className="rounded-md border border-[var(--glass-border)] bg-[var(--glass-subtle)] px-1.5 font-sans text-[10px] text-muted-foreground/80">{t("searchShortcut")}</kbd>
+          <kbd className="rounded-md border border-[var(--glass-border)] bg-[var(--glass-subtle)] px-1.5 font-sans text-[10px] text-muted-foreground">{t("searchShortcut")}</kbd>
         </button>
 
         {pinned.length > 0 ? (
@@ -90,7 +90,7 @@ export function ChatSidebarSection() {
         ) : null}
         <p className="px-2.5 pb-1 pt-4 sidebar-label">{t("recent")}</p>
         {recent.length === 0 ? (
-          <p className="px-2.5 py-1 text-[13px] text-muted-foreground/80">{t("noConversationsYet")}</p>
+          <p className="px-2.5 py-1 text-[13px] text-muted-foreground">{t("noConversationsYet")}</p>
         ) : (
           recent.map((c) => <ConversationRow key={c.id} item={c} active={pathname === `/chat/${c.id}`} />)
         )}
@@ -167,12 +167,13 @@ function SearchPanel({ onPick }: { onPick: () => void }) {
     <div>
       <div className="flex items-center gap-2 border-b px-4">
         <SearchIcon className="size-4 text-muted-foreground" />
+        {/* No autoFocus: the dialog focuses this first field itself and, closed, gives the focus back where it was. */}
         <input
-          autoFocus
           value={query}
           onChange={(e) => setQuery(e.target.value)}
+          aria-label={t("search")}
           placeholder={t("searchPlaceholder")}
-          className="h-12 flex-1 bg-transparent text-[15px] outline-none placeholder:text-muted-foreground/80"
+          className="h-12 flex-1 bg-transparent text-[15px] outline-none placeholder:text-muted-foreground"
         />
         {loading && active ? <Spinner className="text-muted-foreground" /> : null}
       </div>
@@ -316,7 +317,7 @@ function ConversationRow({ item, active }: { item: ChatListItem; active: boolean
           <span className="truncate">{item.title ?? t("untitled")}</span>
           <KindMark kind={item.kind} />
         </span>
-        {item.clientName ? <span className="truncate text-[11px] font-normal text-muted-foreground/80">{item.clientName}</span> : null}
+        {item.clientName ? <span className="truncate text-[11px] font-normal text-muted-foreground">{item.clientName}</span> : null}
       </Link>
       {/* Above the row's link (which the glass styles can raise), so they stay clickable. */}
       <span className="pointer-events-none absolute right-2 top-1/2 z-[2] -translate-y-1/2 group-focus-within/row:opacity-0 group-hover/row:opacity-0">
