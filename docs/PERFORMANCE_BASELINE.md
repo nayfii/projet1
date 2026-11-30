@@ -1344,3 +1344,117 @@ transform 30 ms after the click (`e2e/motion.spec.ts`).
 **Budgets (§5)**: `/chat` +65 B (≤ 1 KB asked), the shared chunk unchanged, LCP and CLS unchanged on the chat and the
 home, no long task added. The one opportunity that broke a budget (gliding workflow tabs, +47 KB on that route) was
 reverted.
+
+### 7.20 Mission 28 pass 3: the home and conversation pages' server time (2026-11-30)
+
+*Method*: three production builds served side by side — the old home page (`1b2a386`, :3802), the starting tree
+(`6769192`, :3801) and this pass (:3800) — `AI_FAKE_PROVIDER=true`, on this 4-vCPU machine shared with another agent's
+builds and e2e runs until ≈ 21:00 (1-minute load average beside each row). Home: `e2e/home-perf.spec.ts` (`HOME_PERF=1`),
+three rounds, the builds alternated within each round (old → start → this pass). Conversations: `e2e/perf-baseline.spec.ts`,
+desktop cold loads of the member home, the new chat and the conversations of 30 and 600 messages, two alternated pairs
+(start → this pass → start → this pass, the same accounts through `PERF_STATE_DIR` / `PERF_REUSE_STATE`). Probes kept
+outside the repository (deleted at the end): server time with the same Owner's cookies, the three servers alternated
+request by request (25 each); the database requests of one render (a logging `fetch` in a temporary build; then
+`pg_stat_statements` before and after five renders); the time each read takes in the database (as the Owner, `EXPLAIN
+ANALYZE`); CPU profiles of the server (`--cpu-prof`, mapped to the sources).
+
+**What it cost, measured before changing anything.**
+- *The home made 30 database requests per render for an Owner's busy day* (ctx 3, layout 3, frame 4, "Aujourd'hui" 5,
+  "À regarder" 11, "Reprendre" 3, favourites 1). Each costs our server ≈ 1 ms of CPU (the HTTP call, reading the session
+  cookie again — 8 ms per home render in `@supabase/ssr`'s cookie code alone —, the JSON) and the database its own setup,
+  on the same 4 cores as the rendering: the server spent ≈ 145 ms of CPU per home render (profile).
+- *The sections' reads started a round trip late*: the page awaited its frame's reads before returning the sections,
+  so their 21 requests left ≈ 20 ms after the frame's.
+- *Two reads were slow in the database, not on the wire*: the recent artifacts (62 ms: the messages policy runs two
+  checks on **every** message of the six recent conversations, ≈ 85 µs a message, 630 messages here) and the company's
+  plan (51 ms: the plans policy finds a member's plan by walking every company on that plan — 4,000 local test
+  companies on one plan).
+- *A conversation's newest 100 messages* paid the same per-message check: 106 ms for the newest 100 of 600 when the
+  planner reads them with a bitmap scan (it then checks all 600 before sorting; with the index it stops at 100), then
+  a second round trip for their sources, learning, app writes and the older count, and the colleagues who could join
+  waited for all of it.
+- *The conversation page is mostly rendering*: ≈ 200 ms of server CPU per render of the 30-message conversation (React's
+  server rendering ≈ 36 ms, the Markdown of 10 answers ≈ 27 ms — of which ≈ 15 ms is the "has a table" check of each
+  answer, a second full Markdown parse —, Radix ≈ 13 ms, garbage collection ≈ 21 ms, Node's streams and HTTP ≈ 27 ms);
+  its reads were ready ≈ 106 ms after the request, its first byte left ≈ 140 ms later.
+
+**What changed** (docs/ARCHITECTURE.md §A1.12; rights in docs/SECURITY.md §1 "Page reads in SQL"):
+1. Each module's list is one SQL function of that module (migration `20261130700001_page_reads.sql`), returning the rows
+   the request returned; the module's loader calls it and maps it with the module's mapper; the home's section functions
+   (`home_today`, `home_attention`, `home_continue`, `home_setup`) call the same functions inside the database. The
+   requests they replaced are deleted (no second source).
+2. The home starts every section's reads right after the session's context (`preloadHome`), beside the frame's.
+3. The messages policy is checked once per conversation (who may open it, from which message) for a conversation's
+   page (`private.conversation_page_messages`, inside `conversation_timeline`) and for the recent artifacts; the plan is
+   read after checking the membership once (`company_plan`). Security definer, each with the policy's own rule; tested
+   against the requests they replace for six kinds of reader (`tests/integration/page-reads.test.ts`).
+4. A conversation's timeline is one request; the page starts what needs only its address (the conversation and its
+   timeline, participants, handover, meeting) before the session's context, reads the members at once and the
+   conversation's client as soon as its row is back, and takes the company's deletion date from the membership (one
+   read fewer, also on the new chat).
+5. The sidebar's conversation list embeds the reader's own participant row (one request instead of two on every member
+   page); `favoriteApps` is cached per request; the export blocks' Markdown reader is built once (−15–25 % per parse,
+   exact same tree).
+
+| Database requests per render (API log, then `pg_stat_statements`) | Old home | Start | This pass |
+|---|---:|---:|---:|
+| Home, Owner, busy day | 12 | 30 | **11** |
+| Conversation (no client, no agent, no team memory) | — | 29–30 | **23** |
+| Database time of the slowest reads, alone: artifacts · plan · newest 100 of 600 messages | — | 62 · 51 · 106 ms | **3 · 1 · 2 ms** (the whole timeline with its JSON: 12 ms) |
+| Server CPU per render (profile, includes the profiler's cost): home · 30-message conversation | — | ≈ 145 · ≈ 200 ms | ≈ 79 · ≈ 160 ms |
+
+| Home, busy day, Owner (`home-perf`, median; three rounds) | Old page (`1b2a386`) | Start (`6769192`) | This pass |
+|---|---:|---:|---:|
+| Load (1 min) during the rounds | 2.4 · 3.4 · 1.4 | 2.2 · 2.5 · 1.6 | 2.5 · 3.3 · 2.0 |
+| Server: last byte (every section) | 86 · 94 · 57 ms | 126 · 108 · 104 ms | **81 · 75 · 79 ms** |
+| Server: first byte | 74 · 80 · 49 ms | 86 · 71 · 69 ms | 72 · 68 · 70 ms |
+| Cold: document complete | 91 · 59 · 66 ms | 144 · 125 · 118 ms | **84 · 82 · 74 ms** |
+| Cold: FCP | 220 · 144 · 140 ms | 224 · 192 · 232 ms | 216 · 204 · 192 ms |
+| Cold: LCP | 220 · 148 · 140 ms | 480 · 480 · 500 ms | **216 · 204 · 192 ms** |
+| Warm: FCP | 132 · 120 · 112 ms | 228 · 152 · 144 ms | **148 · 136 · 140 ms** |
+| Warm: LCP | 132 · 120 · 112 ms | 532 · 436 · 464 ms | **148 · 136 · 148 ms** |
+| CLS · HTML · JS transferred (cold) | 0 · 63 KB · 393.6 KB | 0 · 79–80 KB · 391.2 KB | 0 · **76 KB** · 391.2 KB |
+
+| Home, the probe's Owner (two long conversations too), alternated per load (load 2–4) | Old page | Start | This pass |
+|---|---:|---:|---:|
+| Server last byte (21 then 25 runs, load 2–3 then 1.7) | 78 · 84 ms | 155 · 147 ms | **87 · 102 ms** |
+| Cold FCP · LCP (11 runs) | 172 · 172 ms | 260 · 412 ms | 244 · 244 ms |
+| Warm FCP · LCP (11 runs) | 164 · 164 ms | 260 · 284 ms | 204 · 204 ms |
+| Cold FCP with the page's scripts blocked (7 runs, load 3.5) | 188 ms | — | 220 ms |
+
+*Reading it (home)*: the server is back near the old page (last byte median 79 vs 86 ms in `home-perf`, +8 % to
++39 % in the quietest rounds) with 11 requests instead of 30. The largest text (the briefing line) now comes with the
+first paint: **LCP = FCP** cold and warm (−280 to −310 ms against the start). Against the old page's first paint:
+**warm FCP +17 %** (median 140 vs 120 ms: within the 20 % rule), **cold FCP +42 %** (median 204 vs 144 ms; per
+round −2 %, +42 %, +37 %): not within it. What remains is after the document: cold, the page paints ≈ 100–120 ms
+after its HTML is complete against ≈ 75–85 ms for the old page, with or without its scripts (blocked scripts: +17 %);
+it draws five sections (334 KB of HTML decoded against 241 KB) where the old page drew four tiles. That is the page's
+content, not its reads — the rule this pass could act on (server time, round trips) is met; the cold first paint stays
+the exception decided in §7.13, now +37–42 % instead of +53–61 %.
+
+| Conversations, desktop cold loads (`perf-baseline`, median of 5, two alternated pairs, load 0.8–1.5) | Start | This pass |
+|---|---:|---:|
+| 30 messages: TTFB · FCP · LCP · TBT | 141 · 272 · 272 · 0 / 127 · 264 · 264 · 0 ms | 119 · 260 · 260 · 0 / 141 · 280 · 292 · 3 ms |
+| 600 messages: TTFB · FCP · LCP · TBT | 196 · 320 · 344 · 0 / 178 · 308 · 308 · 8 ms | **138 · 300 · 300 · 0 / 133 · 252 · 304 · 15 ms** |
+| Member home (the spec's Owner): FCP · LCP | 244 · 376 / 248 · 264 ms | 196 · 196 / 240 · 240 ms |
+| New chat: LCP | 140 / 188 ms | 184 / 188 ms |
+| HTML transferred: 30 · 600 messages | 73 · 75–76 KB | 73 · 76 KB |
+| Server last byte, the probe's conversations (25 alternated, load 1.7): 30 · 600 messages | 149 · 160 ms | 144 · 152 ms |
+
+*Reading it (conversations)*: the reads are no longer the page's cost — they are ready ≈ 55 ms after the request
+instead of ≈ 106 ms (trace), and the 600-message page's first byte comes 45–58 ms sooner in the spec's fresh
+conversations (where the per-message check ran over all 600 messages). In this quiet pass the content is painted at
+**260–292 ms (30 messages) and 300–304 ms (600 messages)** (FCP = LCP; before 264–272 and 308–344 ms). The target —
+the content under 300 ms — is met for 30 messages and reached at its edge for 600; not with a margin. The rest of the
+server time is rendering (≈ 160 ms of CPU per render with the profiler: React's server rendering, the Markdown of each
+answer drawn and its second parse for the "table" check, Radix, garbage collection), in UI components this pass could
+not touch (the motion pass was changing them in parallel). Next, measured against this table: the "has a table" check
+done once per answer instead of a second full parse in `message-item.tsx` (≈ 15 ms here), and the screen's own data
+(`getChatPageData`: 9 requests) in one or two functions of their modules as done for the home.
+
+**Not done here**: the session's context (3 requests on every page: profile, memberships, our team) as one function;
+the page's own data of a conversation (above); the Markdown and Radix costs of the timeline (UI). **Budgets (§5)**:
+FCP ≤ 300 ms and LCP ≤ 1.0 s hold on every page measured (the 600-message conversation at 300 ms); CLS 0; JavaScript
+transferred identical before and after (home 385.0 KB in `perf-baseline`, 391.2 KB in `home-perf`; new chat 582.3 KB;
+conversations 619.3 KB — already over §5's 590 KB at the start, not changed here); TBT ≤ 15 ms. The New chat's LCP moved 140 → 184 ms in one pair and
+not in the other (188 / 188 ms): within the noise; its server reads one request fewer.

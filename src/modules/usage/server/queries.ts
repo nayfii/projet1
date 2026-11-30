@@ -1,6 +1,7 @@
 import "server-only";
 import { readPages } from "@/lib/supabase/pages";
 import { createClient } from "@/lib/supabase/server";
+import type { Json } from "@/lib/supabase/database.types";
 import type { ProviderId } from "@/modules/providers/types";
 
 type Row = { requests: number; input_tokens: number; output_tokens: number; credits: number };
@@ -49,7 +50,14 @@ export async function getUsageSummary(companyId: string, from: Date, to: Date): 
 export async function getMemberCredits(companyId: string) {
   const supabase = await createClient();
   const { data } = await supabase.rpc("admin_member_credits", { p_company: companyId });
-  return (data ?? []).map((r) => ({
+  return memberCreditsFrom(data);
+}
+
+type MemberCreditsRow = { user_id: string; credits_used: number; personal_limit: number | null; has_override: boolean };
+
+/** The rows of `admin_member_credits` (also read inside the home page's "À regarder", for the administration's "À faire"). */
+export function memberCreditsFrom(rows: Json | MemberCreditsRow[] | null | undefined) {
+  return ((rows ?? []) as MemberCreditsRow[]).map((r) => ({
     userId: r.user_id,
     used: Number(r.credits_used),
     limit: r.personal_limit === null ? null : Number(r.personal_limit),
