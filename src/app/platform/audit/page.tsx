@@ -3,6 +3,7 @@ import { getFormatter, getTranslations } from "next-intl/server";
 import { ScrollTextIcon } from "lucide-react";
 import { requirePlatformAdmin } from "@/lib/auth/guards";
 import { createClient } from "@/lib/supabase/server";
+import { readPages } from "@/lib/supabase/pages";
 import { PageContainer, PageHeader } from "@/components/ui/page-header";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -20,9 +21,12 @@ export default async function PlatformAuditPage() {
   const tp = await getTranslations("platform");
   const format = await getFormatter();
   const supabase = await createClient();
-  const [events, { data: team }] = await Promise.all([listPlatformActivity(), supabase.rpc("platform_team")]);
+  const [events, team] = await Promise.all([
+    listPlatformActivity(),
+    readPages((from, to) => supabase.rpc("platform_team").order("added_at").order("user_id").range(from, to)),
+  ]);
   // Who did it: a name or an e-mail of our team (never a customer's content).
-  const people = new Map((team ?? []).map((m) => [m.user_id, m.full_name || m.email]));
+  const people = new Map(team.map((m) => [m.user_id, m.full_name || m.email]));
   return (
     <PageContainer>
       <PageHeader title={tp("auditTitle")} description={tp("auditDescription")} />

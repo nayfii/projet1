@@ -33,6 +33,7 @@ Do not reread the whole repository: docs/ARCHITECTURE.md maps it.
 - Done and pushed on `preview/audit-securite-perf-visuel`:
   - Missions 01–05, 06, 07 (both parts: export and deletion of an account and a company), 08, 09, 10, 11–13 (Consciousness 2.0), 14, 15, 16 (chat parity: blocks, typed parts, page split, diagrams, formulas, quizzes, forms, calculators, timelines, comparisons, live apps, artifact editing, versions, PowerPoint; 17.1 read aloud with device voices, 17.2 scheduled tasks from the chat, 17.3 a workflow from the conversation, 17.4 deep research with a budget per research set in our console), 18 and 20, 22 (workflow guided mode, cost per run) (plugins), 21, 24–25 steps A and B (Cendr Meeting), 26 (the home page as a daily view), 27 (light mode), 28 pass 1 + follow-ups.
 - Tests on d842c2f (merge of 26 and 15.3): unit 1,031; integration 533 passed / 6 skipped; typecheck, lint, build clean; e2e home, interactive-blocks, chat, chat-ux, answer-blocks, study-blocks, csp, data-rights, artifact-edit: 71/71.
+- Full e2e on ce6672a (all merges up to workflows from the chat, render worker running): 257 passed, 3 failed, 24 skipped, 6 did not run. The 3 failures were all environmental and are fixed or explained: the meeting video import needed a rebuilt local worker (`node worker/build.mjs`; the old build predated Meeting); our console's team list stopped at 1,000 rows (1,132 test team members locally) — now read page by page; the exchange-rate save redraws the whole usage table, several seconds with thousands of local test companies — the spec waits up to 30 s, and the table is to be read page by page (28 pass 2). Rerun: meetings 13/13, consoles 8/8, password + resilience 25 passed.
 - Decisions taken at the merges (technical, documented):
   - The home's first paint is 34–46 % slower than the old greeting-and-tiles page (about 20 reads instead of 8); every absolute budget holds. Accepted as new content, not a slower existing feature; fewer round trips planned in Mission 28 pass 2 (PERFORMANCE_BASELINE §7.13).
   - `pnpm-workspace.yaml` overrides `image-size` to 2.0.4 (pptxgenjs declares 1.x, never imports it).
@@ -50,5 +51,5 @@ Do not reread the whole repository: docs/ARCHITECTURE.md maps it.
    - 23;
    - Meeting C (blocked);
    - 27b and 27c (accessibility, the global motion pass with the skills);
-   - 28 pass 2 (slow-profile first visits, fewer messages per conversation page, console lists, fewer round trips for the home, answer blocks mounted twice);
+   - 28 pass 2 (slow-profile first visits, fewer messages per conversation page, console lists including the usage table, fewer round trips for the home, answer blocks mounted twice);
    - 29, 30;
