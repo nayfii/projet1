@@ -39,7 +39,9 @@ export function useStoredWidth(): [number, (w: number) => void] {
 /**
  * The column on the right of the conversation that holds the open artifact. On a large screen it sits
  * beside the chat and its left edge can be dragged (or moved with ← →; a double-click restores the
- * default width); on a small screen it covers the chat, closed with its own button.
+ * default width); on a small screen it covers the chat, closed with its own button. It slides in from its edge once,
+ * when it opens (transform and opacity, `animate-panel-in`); the conversation takes its new width at once (no width is
+ * animated), the panel's content comes with it, and switching artifacts or versions inside it does not replay it.
  */
 export function ArtifactWorkspace({ width, onWidth, onClose, panel }: { width: number; onWidth: (w: number) => void; onClose: () => void; panel: React.ReactNode }) {
   const t = useTranslations("artifacts");
@@ -57,7 +59,7 @@ export function ArtifactWorkspace({ width, onWidth, onClose, panel }: { width: n
   return (
     <aside
       style={{ "--workspace-width": `${width}px` } as React.CSSProperties}
-      className="fixed inset-0 z-40 flex flex-col bg-background lg:relative lg:inset-auto lg:z-auto lg:w-[var(--workspace-width)] lg:shrink-0 lg:border-l"
+      className="animate-panel-in fixed inset-0 z-40 flex flex-col bg-background lg:relative lg:inset-auto lg:z-auto lg:w-[var(--workspace-width)] lg:shrink-0 lg:border-l"
     >
       <div
         role="separator"
