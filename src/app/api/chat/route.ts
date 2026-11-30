@@ -30,6 +30,8 @@ export async function POST(request: Request) {
   const prepared = await prepareChatTurn(ctx, parsed.data, { clock });
   if (!prepared.ok) {
     logEvent("info", "chat.turn", { kind: "refused", status: "refused", code: prepared.error, ...stageFields(clock.snapshot()) });
+    // A deep research over its own limit per person (CHAT_PARITY 17.4): the same 429 as the chat's.
+    if (prepared.error === "rate_limited") return rateLimitedResponse(prepared.retryAfter ?? 60);
     return Response.json({ error: prepared.error }, { status: prepared.status });
   }
 

@@ -636,6 +636,7 @@
       "settings_web_search_rate": "set the price of web search",
       "settings_avatar_rate": "set the price of 3D avatars",
       "settings_image_rate": "set the price of images",
+      "settings_research_rate": "set the deep research budget",
       "workflow_activated": "turned a workflow on",
       "workflow_paused": "paused a workflow",
       "workflow_deleted": "deleted a workflow",
@@ -994,7 +995,9 @@
       "confront_too_expensive": "There are not enough credits left this month for a confrontation.",
       "images_disabled": "Image creation is switched off in your company.",
       "rate_limited": "Too many requests in a short time. Try again in {seconds} s.",
-      "company_deleting": "The company's deletion is scheduled: AI is stopped until then. Your conversations stay readable."
+      "company_deleting": "The company's deletion is scheduled: AI is stopped until then. Your conversations stay readable.",
+      "research_unavailable": "Deep research uses web search, which is switched off for your company (Administration → Models).",
+      "research_too_expensive": "Not enough credits are left this month for this deep research. Remove searches from the plan, or ask an administrator to raise the limit."
     },
     "removeAttachment": "Remove {name}",
     "placeholder": "Write your message…",
@@ -1229,6 +1232,34 @@
         }
       },
       "preparing": "Preparing…"
+    },
+    "researchErrors": {
+      "research_budget": "The deep research stopped: its credit budget is reached. The credits used are counted.",
+      "research_failed": "The deep research could not finish. The credits used are counted; you can try again."
+    },
+    "researchMode": "Deep research",
+    "researchModeHint": "Deep research",
+    "researchModeOff": "Leave deep research",
+    "researchPlaceholder": "Which question should be researched in depth?",
+    "readAloud": {
+      "start": "Read aloud",
+      "pause": "Pause",
+      "resume": "Resume reading",
+      "stop": "Stop reading",
+      "speed": "Reading speed: {rate}",
+      "speedTitle": "Speed",
+      "reading": "Reading aloud",
+      "paused": "Reading paused",
+      "preparing": "Getting ready to read…",
+      "noVoice": "No {language} voice is installed on this device. Cendr only uses the device's own voices: an online voice would send the text to the browser's maker. Add a voice in your system settings.",
+      "unsupported": "This browser cannot read aloud.",
+      "close": "Close",
+      "language": {
+        "fr": "French",
+        "en": "English"
+      },
+      "table": "A table of {rows, plural, one {# row} other {# rows}} and {cols, plural, one {# column} other {# columns}}.",
+      "code": "A code block."
     }
   },
   "quota": {
@@ -1301,7 +1332,8 @@
       "image": "Images",
       "workflow": "Workflows",
       "summary": "Summaries of long conversations",
-      "meeting": "Meetings (transcription and minutes)"
+      "meeting": "Meetings (transcription and minutes)",
+      "research": "Deep research"
     },
     "limitLabel": "Limit: {limit}",
     "noLimit": "No personal limit",
@@ -1414,7 +1446,12 @@
     "imageRateCost": "Estimated cost (USD)",
     "imageRateSave": "Save",
     "sortOrder": "Order",
-    "sortOrderHint": "Order in the lists; at equal fit, Auto prefers the lowest."
+    "sortOrderHint": "Order in the lists; at equal fit, Auto prefers the lowest.",
+    "researchRateTitle": "Deep research",
+    "researchRateHint": "The most credits one deep research may use in all (its budget). Each AI call and each web search is still charged at its rate; the research stops before going over this budget. Default value (300) to be confirmed.",
+    "researchRateCredits": "Credits at most per research",
+    "researchRateSave": "Save",
+    "researchRateSaved": "Deep research budget saved"
   },
   "memory": {
     "title": "Consciousness",
@@ -5269,6 +5306,52 @@
       "notIncluded": "Not included: meeting audio recordings (the transcript and report are), the sources quoted under answers (their text is in the documents and memory).",
       "omitted": "Files not included (too large for the export, or unreadable when it was made) — they can still be opened in Cendr:",
       "omittedNone": "Every original file is included."
+    }
+  },
+  "research": {
+    "title": "Deep research",
+    "description": "A plan of web searches you can edit. The searches run side by side, then the AI writes a report with its sources, opened on the right.",
+    "planning": "Preparing the plan…",
+    "planTitle": "Report title",
+    "steps": "Searches",
+    "step": "Search {n}",
+    "removeStep": "Remove search {n}",
+    "addStep": "Add a search",
+    "maxSteps": "{max} searches at most.",
+    "models": "{light} prepares the plan and runs the searches; {model} writes the report.",
+    "privacy": "The searches leave without the data Hide protects. They go through the AI provider's own search engine, which may process them outside the European Union.",
+    "cost": "Estimated cost: about {credits} credits",
+    "costHint": "At most {budget} credits per deep research: it stops before going over. The real cost is counted against your quota (the plan: {plan} credits).",
+    "remaining": "Credits left this month: {credits}",
+    "notEnough": "Not enough credits are left this month for this plan. Remove searches, or ask an administrator to raise the limit.",
+    "overBudget": "This plan goes beyond the budget of one deep research: its last searches may not be made. Remove searches, or choose a less costly AI.",
+    "run": "Run (≈ {credits} credits)",
+    "runPlain": "Run the research",
+    "retry": "Try again",
+    "unavailable": {
+      "not_found": "This conversation is no longer available.",
+      "web_search_off": "Deep research uses web search, which is switched off for your company (Administration → Models).",
+      "no_model": "No allowed and available AI can run this research right now.",
+      "quota_user": "Your personal credit limit is reached for this month.",
+      "quota_company": "The company's credit limit is reached for this month.",
+      "hide_unavailable": "Data protection (Hide) is unavailable: nothing was sent.",
+      "rate_limited": "Many deep researches were asked for. Try again in {seconds} s.",
+      "company_deleting": "The company's deletion is scheduled: the AI is no longer available.",
+      "plan_failed": "The plan could not be prepared (the AI did not answer). Nothing was searched; you can try again."
+    },
+    "progress": {
+      "search": "Search {n} of {total}",
+      "report": "Writing the report",
+      "status": {
+        "running": "running",
+        "complete": "done",
+        "error": "failed",
+        "skipped": "not made",
+        "waiting": "waiting"
+      },
+      "announce": "{done} of {total} searches done",
+      "announceReport": "Writing the report…",
+      "stopHint": "The Stop button stops the research at any time."
     }
   }
 }

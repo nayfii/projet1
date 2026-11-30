@@ -7,6 +7,7 @@ import type { LearningState, MemoryTrace } from "@/modules/memory/types";
 import type { Artifact } from "@/modules/artifacts/parse";
 import type { AnswerBlock } from "./blocks/registry";
 import type { BlockResult } from "./blocks/result";
+import type { ResearchState } from "@/modules/research/types";
 
 /** A message as shown in the conversation timeline (server and browser). */
 export type TimelineMessage = {
@@ -49,6 +50,8 @@ export type TimelineMessage = {
   searching?: boolean;
   /** While streaming here: an image is being made. */
   imaging?: boolean;
+  /** While streaming here: a deep research's searches and report (CHAT_PARITY 17.4). */
+  research?: ResearchState | null;
   /** Confronter: this answer is the synthesis of a confrontation. */
   confrontation: Confrontation | null;
   /** Context Gateway: what memory the model received for this answer (ids only), null when none. */

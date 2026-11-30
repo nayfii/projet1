@@ -3,6 +3,7 @@ import type { ProviderErrorCode, ProviderId } from "@/modules/providers/types";
 import type { RoutingBasis, RoutingTier, TaskType } from "@/modules/providers/router";
 import type { HideCounts, Span } from "@/modules/hide/categories";
 import type { Confrontation, ConfrontationStage } from "@/modules/confronter/types";
+import type { ResearchStepStatus } from "@/modules/research/types";
 import type { MemoryTrace, SourceProof } from "@/modules/memory/types";
 import type { AppActivity, PluginActionView, PluginSource } from "@/modules/integrations/chat";
 
@@ -78,7 +79,12 @@ export type ChatStreamEvent =
   | { type: "confront"; stage: ConfrontationStage; modelId: string; status: "running" | "complete" | "error" }
   /** Confronter: the answers, critiques and synthesis, once done (also when some parts failed). */
   | { type: "confrontation"; confrontation: Confrontation }
-  | { type: "error"; code: ProviderErrorCode | "server_error" | "confront_failed"; retryable: boolean };
+  /**
+   * Deep research (CHAT_PARITY 17.4), Confronter's pattern: one search of the plan (by its place in it) or the report
+   * started, ended, or was not made (`skipped`: the budget or the time ran out, or Stop).
+   */
+  | { type: "research"; stage: "search" | "report"; index: number; status: ResearchStepStatus }
+  | { type: "error"; code: ProviderErrorCode | "server_error" | "confront_failed" | "research_budget" | "research_failed"; retryable: boolean };
 
 export const CHAT_REQUEST_ERRORS = [
   "validation",
@@ -95,6 +101,9 @@ export const CHAT_REQUEST_ERRORS = [
   "hide_unavailable",
   "confront_unavailable",
   "confront_too_expensive",
+  // Deep research (CHAT_PARITY 17.4): the company switched web search off; more credits than are left.
+  "research_unavailable",
+  "research_too_expensive",
   "images_disabled",
   "rate_limited",
   // The Owner scheduled the company's deletion (Mission 07 part 2): no AI until then.

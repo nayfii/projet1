@@ -103,6 +103,17 @@ export async function setImageRateAction(input: { credits: number; costUsd: numb
   return { ok: true };
 }
 
+/** Platform → Modèles: the most credits one deep research may use in all (its budget, CHAT_PARITY 17.4). */
+export async function setResearchRateAction(input: { credits: number }): Promise<ActionResult> {
+  if (!(await platformAdminOrNull())) return { ok: false, error: "forbidden" };
+  const parsed = z.object({ credits: z.number().positive().max(100_000) }).safeParse(input);
+  if (!parsed.success) return { ok: false, error: "validation" };
+  const { error } = await (await createClient()).rpc("platform_set_research_rate", { p_credits: parsed.data.credits });
+  if (error) return { ok: false, error: toErrorCode(error) };
+  revalidatePath("/platform/models");
+  return { ok: true };
+}
+
 /** Plateforme → Équipe: gives the console to an address (at once if it has an account, else at its first sign-in). */
 export async function addPlatformAdminAction(input: { email: string }): Promise<ActionResult<{ outcome: "added" | "invited" }>> {
   if (!(await platformAdminOrNull())) return { ok: false, error: "forbidden" };

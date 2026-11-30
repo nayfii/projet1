@@ -11,7 +11,7 @@ import type { ProviderId } from "@/modules/providers/types";
 export type UsageEvent = {
   companyId: string;
   userId: string;
-  feature: "chat" | "memory" | "embedding" | "handover" | "confronter" | "agent" | "avatar" | "client_summary" | "dictation" | "title" | "image" | "workflow" | "summary" | "meeting";
+  feature: "chat" | "memory" | "embedding" | "handover" | "confronter" | "agent" | "avatar" | "client_summary" | "dictation" | "title" | "image" | "workflow" | "summary" | "meeting" | "research";
   conversationId: string | null;
   messageId: string | null;
   provider: ProviderId;
@@ -104,4 +104,10 @@ export async function webSearchRate(): Promise<{ credits: number; costUsd: numbe
 export async function imageRate(): Promise<{ credits: number; costUsd: number }> {
   const { data } = await createAdminClient().from("platform_settings").select("image_credits, image_cost_usd").single();
   return { credits: Number(data?.image_credits ?? 0), costUsd: Number(data?.image_cost_usd ?? 0) };
+}
+
+/** The most credits one deep research may use in all (its budget), set by our team in the console (CHAT_PARITY 17.4). */
+export async function researchRate(): Promise<{ credits: number }> {
+  const { data } = await createAdminClient().from("platform_settings").select("research_credits").single();
+  return { credits: Number(data?.research_credits ?? 0) };
 }
