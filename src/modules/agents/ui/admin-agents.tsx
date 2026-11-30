@@ -174,7 +174,7 @@ function ToolAutonomyButton({ agent }: { agent: AgentDetail }) {
         {t("autonomy.adapt")}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-lg" closeLabel={tCommon("close")}>
+        <DialogContent className="max-h-[90dvh] max-w-lg overflow-y-auto" closeLabel={tCommon("close")}>
           <DialogHeader>
             <DialogTitle>{t("autonomy.dialogTitle", { name: agent.name })}</DialogTitle>
             <DialogDescription>{t("autonomy.dialogBody")}</DialogDescription>
@@ -335,7 +335,7 @@ function AdaptDialog({
   const budgetValid = budgetValue === null || (Number.isFinite(budgetValue) && budgetValue > 0 && budgetValue <= 100_000);
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-lg" closeLabel={tCommon("close")}>
+      <DialogContent className="max-h-[90dvh] max-w-lg overflow-y-auto" closeLabel={tCommon("close")}>
         <DialogHeader>
           <DialogTitle>{t("adaptTitle", { name })}</DialogTitle>
           <DialogDescription>{t("adaptBody")}</DialogDescription>

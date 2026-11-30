@@ -2350,7 +2350,8 @@
       "openPlugins": "Ouvrir Plugins",
       "adminTitle": "Autonomie maximale par rôle",
       "adminHint": "Le plus haut niveau que chaque rôle peut utiliser. Chacun peut le baisser pour une exécution, jamais le relever.",
-      "defaultLevel": "Par défaut ({level})",
+      "defaultLevel": "Par défaut",
+      "defaultIs": "Par défaut pour cette appli : {level}.",
       "capNote": "Au lancement, cette appli ne va jamais au-delà de « Exécuter avec validation » (e-mails, juridique, comptabilité ou finance).",
       "roleLevel": "Niveau maximal : {role}",
       "saved": "Autonomie enregistrée.",
@@ -2374,7 +2375,7 @@
       "calls": "{count, plural, =0 {aucune action} one {# action} other {# actions}} sur {max} au plus",
       "credits": "{credits} crédits utilisés",
       "creditsOf": "{credits} crédits utilisés sur {budget}",
-      "stoppedBudget": "Arrêtée avant l'étape suivante : elle aurait dépassé le budget de {budget} crédits. Ce qui est fait est gardé.",
+      "stoppedBudget": "Arrêtée là : continuer aurait dépassé le budget de {budget} crédits. Ce qui est fait est gardé.",
       "stoppedSteps": "Arrêtée à {max} actions, la limite d'une exécution.",
       "unknownApp": "une appli"
     },

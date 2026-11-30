@@ -233,7 +233,7 @@ export function createFakeProvider(id: ProviderId): ChatProvider {
         estimateTokens(request.system) + request.messages.reduce((sum, m) => sum + estimateTokens(m.content.map((p) => (p.type === "text" ? p.text : "")).join("")), 0);
       const stepped = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 };
       if (request.tools?.definitions.length) {
-        const calls = [...text.matchAll(/\[\[plugin(?::([a-z_]+\.[a-z_]+))?(?:\s+(\{[^\]]*\}))?\]\]/g)].slice(0, Math.max(0, request.tools.maxSteps - 1));
+        const calls = [...text.matchAll(/\[\[plugin(?::([a-z_]+\.[a-z_]+))?(?:\s+(\{.*?\}))?\]\]/g)].slice(0, Math.max(0, request.tools.maxSteps - 1));
         for (const [i, m] of calls.entries()) {
           if (signal.aborted) return;
           const capability = m[1] ?? offered[0];

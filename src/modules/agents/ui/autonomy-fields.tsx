@@ -30,7 +30,9 @@ export function AutonomyFields({
   return (
     <fieldset className="space-y-3" data-testid="autonomy-fields">
       <legend className="text-sm font-medium">{t("autonomy.adminTitle")}</legend>
-      <p className="text-xs text-muted-foreground">{t("autonomy.adminHint")}</p>
+      <p className="text-xs text-muted-foreground">
+        {t("autonomy.adminHint")} {t("autonomy.defaultIs", { level: t(`autonomy.levels.${defaultLevel}`) })}
+      </p>
       <div className="grid gap-3 sm:grid-cols-2">
         {ROLES.map((role) => (
           <div key={role} className="space-y-1">
@@ -50,7 +52,7 @@ export function AutonomyFields({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value={DEFAULT}>{t("autonomy.defaultLevel", { level: t(`autonomy.levels.${defaultLevel}`) })}</SelectItem>
+                <SelectItem value={DEFAULT}>{t("autonomy.defaultLevel")}</SelectItem>
                 {levels.map((level) => (
                   <SelectItem key={level} value={level}>
                     {t(`autonomy.levels.${level}`)}

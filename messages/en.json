@@ -2350,7 +2350,8 @@
       "openPlugins": "Open Plugins",
       "adminTitle": "Highest autonomy per role",
       "adminHint": "The highest level each role may use. Anyone may lower it for a run, never raise it.",
-      "defaultLevel": "Default ({level})",
+      "defaultLevel": "Default",
+      "defaultIs": "This app's default: {level}.",
       "capNote": "At launch, this app never goes beyond \"Execute with approval\" (e-mails, legal, accounting or finance).",
       "roleLevel": "Highest level: {role}",
       "saved": "Autonomy saved.",
@@ -2374,7 +2375,7 @@
       "calls": "{count, plural, =0 {no action} one {# action} other {# actions}} out of {max} at most",
       "credits": "{credits} credits used",
       "creditsOf": "{credits} credits used out of {budget}",
-      "stoppedBudget": "Stopped before the next step: it would have gone past the budget of {budget} credits. What is done is kept.",
+      "stoppedBudget": "Stopped here: going on would have gone past the budget of {budget} credits. What is done is kept.",
       "stoppedSteps": "Stopped at {max} actions, a run's limit.",
       "unknownApp": "an app"
     },
