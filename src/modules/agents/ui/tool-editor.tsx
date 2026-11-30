@@ -11,9 +11,18 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { cn } from "@/lib/utils";
 import { MODEL_CHOICE_AUTO, modelDisplay } from "@/modules/providers/catalog";
 import type { PickerModel } from "@/modules/conversations/ui/model-picker";
-import { DEPARTMENTS, TOOL_FIELD_TYPES, MEMORY_SCOPES, OUTPUT_FORMATS, VISIBILITIES, fieldKey, type ToolInput, type Visibility } from "../definitions";
+import { DEPARTMENTS, TOOL_CAPABILITIES, TOOL_FIELD_TYPES, MEMORY_SCOPES, OUTPUT_FORMATS, VISIBILITIES, fieldKey, type ToolInput, type Visibility } from "../definitions";
+import { APP_TOOLS, TOOL_KIND } from "../autonomy";
 
 const ANY_MODEL = "__any";
+
+/** The tools with `tool` added or removed (in the registry's order). */
+function toggle(tools: ToolInput["tools"], tool: ToolInput["tools"][number], on: boolean): ToolInput["tools"] {
+  const next = new Set(tools);
+  if (on) next.add(tool);
+  else next.delete(tool);
+  return TOOL_CAPABILITIES.filter((t) => next.has(t));
+}
 
 /**
  * Reviewing a tool before saving it: name, form fields, instructions, model, memory, output format
@@ -194,9 +203,22 @@ export function ToolEditor({
         </Field>
       </div>
       <label className="flex items-center gap-2 text-sm">
-        <Checkbox checked={value.tools.includes("attachments")} onCheckedChange={(on) => set("tools", on === true ? ["attachments"] : [])} />
+        <Checkbox checked={value.tools.includes("attachments")} onCheckedChange={(on) => set("tools", toggle(value.tools, "attachments", on === true))} />
         {t("attachments")}
       </label>
+      {/* Mission 23: the connected apps it may use (by kind of data); what it does with them is its autonomy. */}
+      <fieldset className="space-y-2" data-testid="tool-app-tools">
+        <legend className="text-sm font-medium">{t("appTools.title")}</legend>
+        <p className="text-xs text-muted-foreground">{t("appTools.hint")}</p>
+        <div className="flex flex-wrap gap-x-4 gap-y-2">
+          {APP_TOOLS.map((tool) => (
+            <label key={tool} className="flex items-center gap-2 text-sm">
+              <Checkbox checked={value.tools.includes(tool)} onCheckedChange={(on) => set("tools", toggle(value.tools, tool, on === true))} />
+              {t(`appTools.${TOOL_KIND[tool] as "email"}`)}
+            </label>
+          ))}
+        </div>
+      </fieldset>
 
       {forEveryCompany ? null : (
         <fieldset className="space-y-2">

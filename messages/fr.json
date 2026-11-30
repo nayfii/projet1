@@ -104,7 +104,9 @@
     "deletion_scheduled": "La suppression de l'entreprise est déjà programmée.",
     "grace_over": "Le délai est écoulé : la suppression est en cours et ne peut plus être annulée.",
     "company_deleting": "La suppression de l'entreprise est programmée : l'IA et les applications connectées sont arrêtées.",
-    "limit_reached": "Limite atteinte : terminez ou supprimez-en quelques-uns avant d'en ajouter."
+    "limit_reached": "Limite atteinte : terminez ou supprimez-en quelques-uns avant d'en ajouter.",
+    "autonomy_too_high": "Ce niveau d'autonomie est au-dessus de ce que votre entreprise permet pour cette appli.",
+    "autonomy_above_cap": "Ce niveau d'autonomie n'est pas possible pour cette appli au lancement."
   },
   "auth": {
     "signInTitle": "Connexion",
@@ -607,6 +609,7 @@
       "agent_roles_updated": "a changé les rôles autorisés pour un outil",
       "agent_deleted": "a supprimé un outil",
       "agent_settings_updated": "a adapté un agent de la bibliothèque",
+      "agent_autonomy_updated": "a changé l'autonomie maximale d'une appli",
       "member_team_changed": "a changé l'équipe de {person}",
       "render_requested": "a lancé la fabrication d'une vidéo ({kind, select, motion {Motion design} video_edit {montage} other {vidéo}}, {credits} crédits vidéo réservés)",
       "render_completed": "a terminé une vidéo ({kind, select, motion {Motion design} video_edit {montage} other {vidéo}}, {credits} crédits vidéo utilisés)",
@@ -637,6 +640,7 @@
       "settings_avatar_rate": "a réglé le tarif des avatars 3D",
       "settings_image_rate": "a réglé le tarif des images",
       "settings_research_rate": "a réglé le budget de la recherche approfondie",
+      "settings_agent_run_rate": "a réglé le budget par exécution des applis",
       "workflow_activated": "a activé un workflow",
       "workflow_paused": "a mis un workflow en pause",
       "workflow_deleted": "a supprimé un workflow",
@@ -952,7 +956,7 @@
       "content_filtered": "{model} a refusé de répondre à cette demande (filtre de contenu du fournisseur).",
       "invalid_request": "{model} n'a pas pu traiter cette demande. Essayez de la reformuler ou un autre modèle.",
       "unknown": "Une erreur inattendue s'est produite. Réessayez.",
-      "budget_exceeded": "Cette réponse dépasse le budget de crédits fixé par votre entreprise pour cette application. Raccourcissez la demande ou demandez à un administrateur de relever le budget."
+      "budget_exceeded": "Cette réponse s'arrête au budget de crédits de cette application (fixé par votre entreprise ou, à défaut, par Cendr) : ce qui est déjà fait est gardé, rien de plus n'est envoyé. Raccourcissez la demande ou demandez à un administrateur de relever le budget."
     },
     "stopped": "Réponse interrompue.",
     "inProgressElsewhere": "Réponse en cours…",
@@ -1455,7 +1459,12 @@
     "researchRateHint": "Le plus de crédits qu'une recherche approfondie peut utiliser en tout (son budget). Chaque appel à l'IA et chaque recherche sur internet restent comptés à leur tarif ; la recherche s'arrête avant de dépasser ce budget. Valeur par défaut (300) à confirmer.",
     "researchRateCredits": "Crédits au plus par recherche",
     "researchRateSave": "Enregistrer",
-    "researchRateSaved": "Budget de la recherche approfondie enregistré"
+    "researchRateSaved": "Budget de la recherche approfondie enregistré",
+    "agentRunRateTitle": "Budget par exécution d'une appli",
+    "agentRunRateHint": "Le plus de crédits qu'une appli qui utilise des applis connectées peut dépenser pour une réponse, quand son entreprise n'en a pas fixé. Chaque appel à l'IA reste compté à son tarif ; l'exécution s'arrête avant l'étape qui dépasserait ce budget. Valeur par défaut (300) à confirmer.",
+    "agentRunRateCredits": "Crédits par exécution",
+    "agentRunRateSave": "Enregistrer",
+    "agentRunRateSaved": "Budget par exécution enregistré"
   },
   "memory": {
     "title": "Conscience",
@@ -2308,6 +2317,68 @@
     "adaptBudget": "Budget par réponse (crédits)",
     "adaptBudgetHint": "Au-delà, la demande n'est pas envoyée ou la réponse s'arrête, avec une explication. Vide : seulement les quotas.",
     "adaptBudgetInvalid": "Un nombre entre 0 et 100 000.",
+    "appTools": {
+      "title": "Applis connectées",
+      "hint": "Ce que l'appli peut lire (et, selon son autonomie, préparer ou faire) dans les applis connectées de la personne qui la lance.",
+      "email": "E-mails",
+      "calendar": "Agenda",
+      "files": "Fichiers",
+      "messages": "Messages d'équipe",
+      "pages": "Pages",
+      "designs": "Designs"
+    },
+    "autonomy": {
+      "title": "Autonomie",
+      "levels": {
+        "observe": "Observer",
+        "recommend": "Recommander",
+        "draft": "Brouillon",
+        "execute_with_approval": "Exécuter avec validation",
+        "execute": "Exécuter"
+      },
+      "hints": {
+        "observe": "Lit et fait le point, rien de plus.",
+        "recommend": "Lit, fait le point et propose quoi faire.",
+        "draft": "Prépare des brouillons, n'envoie rien.",
+        "execute_with_approval": "Chaque envoi ou création attend votre confirmation sur une carte.",
+        "execute": "Agit dans vos applis selon les règles de l'entreprise ; les e-mails et invitations attendent toujours votre confirmation."
+      },
+      "runLabel": "Niveau d'autonomie",
+      "runHint": "Vous pouvez le baisser pour cette exécution, jamais le relever au-delà de ce que votre entreprise permet.",
+      "uses": "Utilise : {apps}.",
+      "notConnected": "Pas encore connecté : rien n'est lu ni envoyé tant que ces applis ne sont pas connectées dans Plugins.",
+      "openPlugins": "Ouvrir Plugins",
+      "adminTitle": "Autonomie maximale par rôle",
+      "adminHint": "Le plus haut niveau que chaque rôle peut utiliser. Chacun peut le baisser pour une exécution, jamais le relever.",
+      "defaultLevel": "Par défaut",
+      "defaultIs": "Par défaut pour cette appli : {level}.",
+      "capNote": "Au lancement, cette appli ne va jamais au-delà de « Exécuter avec validation » (e-mails, juridique, comptabilité ou finance).",
+      "roleLevel": "Niveau maximal : {role}",
+      "saved": "Autonomie enregistrée.",
+      "adapt": "Autonomie",
+      "adaptNamed": "Autonomie de {name}",
+      "dialogTitle": "Autonomie de « {name} »",
+      "dialogBody": "Choisissez jusqu'où cette appli peut aller pour chaque rôle. Rien n'est jamais envoyé à l'extérieur sans les règles de l'entreprise.",
+      "summary": "Autonomie : {level}"
+    },
+    "agentRun": {
+      "title": "Ce que l'appli a fait",
+      "level": "Niveau : {level}",
+      "read": "A lu {app} ({capability}) : {items, plural, =0 {aucun résultat} one {# élément} other {# éléments}}",
+      "proposed": "A préparé « {capability} » ({app}) : rien ne part sans votre confirmation sur sa carte",
+      "done": "A fait « {capability} » ({app})",
+      "refused_level": "N'a pas fait « {capability} » : à ce niveau, l'appli n'écrit jamais dans vos applis",
+      "unavailable": "N'a pas pu utiliser « {capability} » : pas connecté, pas autorisé ou pas partagé ici",
+      "invalid": "N'a pas fait « {capability} » : il manquait des informations",
+      "failed": "N'a pas pu utiliser {app} ({capability})",
+      "limit": "Une action de plus a été refusée : la limite de cette exécution est atteinte",
+      "calls": "{count, plural, =0 {aucune action} one {# action} other {# actions}} sur {max} au plus",
+      "credits": "{credits} crédits utilisés",
+      "creditsOf": "{credits} crédits utilisés sur {budget}",
+      "stoppedBudget": "Arrêtée là : continuer aurait dépassé le budget de {budget} crédits. Ce qui est fait est gardé.",
+      "stoppedSteps": "Arrêtée à {max} actions, la limite d'une exécution.",
+      "unknownApp": "une appli"
+    },
     "adaptBudgetNone": "Aucun",
     "adaptVariants": "Par type de réunion",
     "adaptVariantsHint": "Ajouté au compte rendu des réunions de ce type (Réunions → « Type de réunion »), en plus des instructions ci-dessus."

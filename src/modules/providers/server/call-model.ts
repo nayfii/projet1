@@ -1,7 +1,7 @@
 import "server-only";
 import { logEvent } from "@/lib/log";
 import type { StageTimings } from "@/lib/stage-clock";
-import type { CreditBudget } from "@/modules/usage/budget";
+import { BUDGET_MIN_OUTPUT_TOKENS, type CreditBudget } from "@/modules/usage/budget";
 import { computeCharge } from "@/modules/usage/credits";
 import type { QuotaState } from "@/modules/usage/quota";
 import { recordUsage, webSearchRate, type UsageEvent } from "@/modules/usage/server/record";
@@ -217,6 +217,11 @@ export type ModelCallResult = {
   attempts: number;
   /** The answer's length was capped by the budget (an answer stopped at "length" ran out of it). */
   budgetCapped: boolean;
+  /**
+   * A loop of tool calls stopped between two steps because the next one would have gone past the budget (Mission
+   * 23): what was written so far is kept, nothing more was sent.
+   */
+  budgetStopped: boolean;
   /** Calls the model made to our tools (`tools`). */
   toolCalls: number;
 };
@@ -325,6 +330,24 @@ async function* attempt(
     maxOutputTokens = plan.maxOutputTokens;
     budgetCapped = plan.capped;
   }
+  // A loop of tool calls under a budget (Mission 23): after each step, the next one must still fit — its input is
+  // at least the last step's, and it needs room for a minimal answer — or the answer ends there.
+  let budgetStopped = false;
+  const budget = spec.budget;
+  const tools: ChatTools | undefined =
+    spec.tools && budget
+      ? {
+          ...spec.tools,
+          stopAfter: (u) => {
+            if (spec.tools!.stopAfter?.(u)) return true;
+            const spent = computeCharge(model.pricing, u.total).credits;
+            const next = computeCharge(model.pricing, { inputTokens: u.last.inputTokens, outputTokens: BUDGET_MIN_OUTPUT_TOKENS, cachedInputTokens: 0 }).credits;
+            if (spent + next <= budget.left + 1e-9) return false;
+            budgetStopped = true;
+            return true;
+          },
+        }
+      : spec.tools;
 
   const t0 = performance.now();
   const controller = new AbortController();
@@ -359,7 +382,7 @@ async function* attempt(
         maxOutputTokens,
         webSearch: spec.webSearch,
         ...(spec.cacheSystem ? { cacheSystem: true } : {}),
-        ...(spec.tools ? { tools: spec.tools } : {}),
+        ...(tools ? { tools } : {}),
       },
       controller.signal,
     );
@@ -396,7 +419,7 @@ async function* attempt(
     if (timedOut && !error) error = { code: "unavailable", retryable: true };
     const settled = await settle({ spec, model, routing: a.routing, autoRouted: a.autoRouted, text, usage, error, timedOut, searches, toolCalls, firstTokenMs, streamMs, startedAt: a.startedAt, aborted: controller.signal.aborted && !error });
     spec.budget?.charge(settled.credits);
-    result = { ...settled, finishReason, budgetCapped, toolCalls };
+    result = { ...settled, finishReason, budgetCapped, budgetStopped, toolCalls };
   }
   return result;
 }
@@ -425,7 +448,7 @@ async function settle(c: {
   firstTokenMs: number | null;
   streamMs: number;
   startedAt: number;
-}): Promise<Omit<ModelCallResult, "finishReason" | "fallbackFrom" | "attempts" | "budgetCapped" | "toolCalls">> {
+}): Promise<Omit<ModelCallResult, "finishReason" | "fallbackFrom" | "attempts" | "budgetCapped" | "budgetStopped" | "toolCalls">> {
   const { spec, model, error, aborted } = c;
   const status = error ? "error" : aborted ? "aborted" : "ok";
   const estimated = !c.usage && Boolean(spec.estimate) && (spec.estimate!.when === "always" || aborted || c.text.length > 0);
@@ -515,6 +538,7 @@ function refused(refusal: Extract<ModelGate, { ok: false }>): ModelCallResult {
     fallbackFrom: null,
     attempts: 0,
     budgetCapped: false,
+    budgetStopped: false,
     toolCalls: 0,
     status: "refused",
     refusal,

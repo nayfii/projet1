@@ -51,10 +51,12 @@ import { planConfrontation, type ConfrontPlan } from "@/modules/confronter/serve
 import { runConfrontation } from "@/modules/confronter/server/run";
 import { resolveRunAgent, type RunAgent } from "@/modules/agents/server/queries";
 import { outputFormatInstruction } from "@/modules/agents/definitions";
+import { levelInstruction, runPolicy, type AutonomyLevel } from "@/modules/agents/autonomy";
+import type { AgentRunReport } from "@/modules/agents/run-report";
 import { imageIntent, type ImageIntent } from "@/modules/images/intent";
 import { generateChatImage } from "@/modules/images/server/generate";
 import { chatImageModel } from "@/lib/env";
-import { imageRate } from "@/modules/usage/server/record";
+import { agentRunRate, imageRate } from "@/modules/usage/server/record";
 import { assistantMention } from "@/modules/agents/named-assistants";
 import { appendTurnSection, planChatPlugins, readChatConnections, type ChatConnection, type ChatPluginTurn } from "@/modules/integrations/server/chat-tools";
 import type { AppActivity, PluginSource } from "@/modules/integrations/chat";
@@ -268,7 +270,7 @@ type TurnScope = {
   ok: true;
   supabase: UserClient;
   companyId: string;
-  conversation: { id: string; company_id: string; client_id: string | null; model_choice: string; agent_id: string | null };
+  conversation: { id: string; company_id: string; client_id: string | null; model_choice: string; agent_id: string | null; agent_autonomy: string | null };
   /** The app (tool or agent) this turn runs with, or the one "@Albert" brings. */
   agent: RunAgent | null;
   named: ReturnType<typeof assistantMention>;
@@ -313,7 +315,7 @@ async function turnScope(ctx: MemberContext, input: ChatRequestInput): Promise<T
   const supabase = await createClient();
   const companyId = ctx.active.companyId;
   // Independent reads, side by side: each one is used only if the conversation is this person's.
-  const conversationRead = supabase.from("conversations").select("id, company_id, client_id, model_choice, agent_id").eq("id", input.conversationId).maybeSingle();
+  const conversationRead = supabase.from("conversations").select("id, company_id, client_id, model_choice, agent_id, agent_autonomy").eq("id", input.conversationId).maybeSingle();
   const participantsRead = ahead(supabase.from("conversation_participants").select("user_id, visible_from_seq").eq("conversation_id", input.conversationId));
   const windowRead = ahead(readHistoryWindow(supabase, input.conversationId, null));
   const models = ahead(getCompanyModels(companyId));
@@ -364,8 +366,9 @@ async function turnScope(ctx: MemberContext, input: ChatRequestInput): Promise<T
     ]),
   );
   // A conversation started from a tool or agent runs with its instructions, models and memory scope,
-  // only while this person may still use it (CLAUDE.md §4.6, §4.7).
-  let agent = conversation.agent_id ? await resolveRunAgent(supabase, ctx, conversation.agent_id) : null;
+  // only while this person may still use it (CLAUDE.md §4.6, §4.7), at the level chosen for it — never above the
+  // highest this person may use (Mission 23).
+  let agent = conversation.agent_id ? await resolveRunAgent(supabase, ctx, conversation.agent_id, { chosen: conversation.agent_autonomy }) : null;
   if (conversation.agent_id && !agent) return fail("forbidden", 403);
   // "@Albert …" in an ordinary conversation: this message is answered with the instructions of the app
   // Albert brings (meeting prep or minutes), if this person may use it; nothing else changes.
@@ -1020,9 +1023,11 @@ async function turnTools(
   // Web search (news, prices, recent facts): on unless the company switched it off.
   const webSearch = (await scope.aiSwitches)?.web_search_enabled ?? true;
   // Connected apps (Mission 18): the person's usable connections, and what this message may need of them
-  // (described in the per-turn context). Not in an app's conversation (Mission 23) nor in Confronter.
+  // (described in the per-turn context). Not in Confronter. An app's conversation (Mission 23): only the kinds its
+  // tools name, at its autonomy level (`agents/autonomy.ts`); an app without such tools gets none.
+  const agentPolicy = agent ? runPolicy(agent.autonomy, agent.appTools) : null;
   const plugins: ChatPluginTurn | null =
-    !agent && !confrontation && !model.research && resolution
+    (!agent || agentPolicy!.kinds.length > 0) && !confrontation && !model.research && resolution
       ? planChatPlugins({
           ctx,
           supabase,
@@ -1033,9 +1038,12 @@ async function turnTools(
           masker,
           hideModes: context.hideModes,
           autoCategories: context.autoCategories,
+          policy: agentPolicy,
         })
       : null;
-  const tool = agent ? { name: agent.name, instructions: context.toolInstructions ?? agent.instructions, format: outputFormatInstruction(agent.outputFormat) } : null;
+  const tool = agent
+    ? { name: agent.name, instructions: context.toolInstructions ?? agent.instructions, format: outputFormatInstruction(agent.outputFormat), autonomy: levelInstruction(agent.autonomy) }
+    : null;
   const promptInput = {
     personal: context.promptPersonal,
     recent: context.promptRecent,
@@ -1138,8 +1146,11 @@ async function turnTools(
   const avoid = memory?.avoid ?? [];
   const route = model.route;
   const fallback: ModelFallback | null = route ? { next: (failed: FailedAttempt[]) => resolveFallback(model.choice, fallbackModels, route, failed, avoid) } : null;
-  // An app's credit budget per answer (Mission 10; Administration → Agents et outils): checked before sending.
-  const budget = agent?.creditBudget ? new CreditBudget(agent.creditBudget) : null;
+  // An app's credit budget per answer (Mission 10; Administration → Agents et outils): checked before sending. A run
+  // that may loop through connected apps always has one (Mission 23): the company's, else our team's default.
+  const runCredits = agent?.creditBudget ?? (agent && plugins ? (await agentRunRate().catch(() => ({ credits: 0 }))).credits : 0);
+  const budget = runCredits > 0 ? new CreditBudget(runCredits) : null;
+  const agentRun = agent ? { level: agent.autonomy, maxCalls: agentPolicy!.calls, budget: budget?.limit ?? null } : null;
   // After the answer: learning, then the conversation's summary when part of it was left out (never delays it).
   let learningJob: string | null = null;
   let answeredBy: CatalogModel | null = null;
@@ -1195,6 +1206,7 @@ async function turnTools(
         clock,
         fallback,
         budget,
+        agentRun,
         compose: workspace ? passageComposer(workspace, protect) : null,
       }),
   };
@@ -1244,6 +1256,8 @@ async function* runTurn(p: {
   fallback: ModelFallback | null;
   /** The app's credit budget for this answer (Mission 10); null: none. */
   budget: CreditBudget | null;
+  /** An app's run (Mission 23): its level, call limit and budget, for the report kept with the answer; null: not an app. */
+  agentRun: { level: AutonomyLevel; maxCalls: number; budget: number | null } | null;
   /** A selected passage the answer rewrote, put back into its artifact (16.2): the answer as stored then; null: as written. */
   compose: ((shown: string, model: string) => { shown: string; model: string } | null) | null;
 }): AsyncGenerator<ChatStreamEvent> {
@@ -1402,8 +1416,11 @@ async function* runTurn(p: {
   const suggested = suggestedColleagues(shown, p.colleagues).map((c) => ({ userId: c.userId, name: c.name }));
 
   const aborted = result.status === "aborted";
-  // The app's budget: refused before anything was sent, or the answer stopped where the budget ran out.
-  const overBudget = (result.status === "refused" && result.refusal?.error === "budget_exceeded") || (result.status === "ok" && result.budgetCapped && result.finishReason === "length");
+  // The app's budget: refused before anything was sent, the answer stopped where the budget ran out, or a loop of
+  // app calls stopped before a step that would have gone past it (Mission 23).
+  const overBudget =
+    (result.status === "refused" && result.refusal?.error === "budget_exceeded") ||
+    (result.status === "ok" && ((result.budgetCapped && result.finishReason === "length") || result.budgetStopped));
   const status = providerError || overBudget ? "error" : aborted ? "stopped" : "complete";
   const errorCode = providerError?.code ?? (overBudget ? "budget_exceeded" : null);
 
@@ -1413,11 +1430,22 @@ async function* runTurn(p: {
   // What the answer read from connected apps (cited items marked), and the writes it proposed (cards).
   const pluginSources = p.plugins?.sources(text) ?? [];
   const pluginActions = p.plugins?.actions() ?? [];
+  // An app's run (Mission 23): what it did, in words under the answer (codes here), and why it stopped early.
+  const agentRun: AgentRunReport | null = p.agentRun
+    ? {
+        level: p.agentRun.level,
+        calls: p.plugins?.log() ?? [],
+        maxCalls: p.agentRun.maxCalls,
+        credits: Math.round(result.credits * 10_000) / 10_000,
+        budget: p.agentRun.budget,
+        stopped: overBudget ? "budget" : p.plugins?.limitReached() ? "steps" : null,
+      }
+    : null;
   if (sources.length > 0) await saveMessageSources(assistant.id, p.conversationId, sources);
   await finishAssistantMessage(assistant.id, {
     content: shown,
     maskedContent: masked,
-    contextMeta: contextMeta(p.context.omittedMessages, p.contextLimited, suggested, webSources, p.memory, standIn, pluginSources),
+    contextMeta: contextMeta(p.context.omittedMessages, p.contextLimited, suggested, webSources, p.memory, standIn, pluginSources, agentRun),
     status,
     errorCode,
     inputTokens: usage?.inputTokens ?? null,
@@ -1455,6 +1483,7 @@ async function* runTurn(p: {
     learningJobId: learningJob,
     ...(pluginSources.length ? { pluginSources } : {}),
     ...(pluginActions.length ? { pluginActions } : {}),
+    ...(agentRun ? { agentRun } : {}),
     ...(composed ? { content: shown } : {}),
   };
   // The answer is kept (what was written), and says it stopped at the app's budget.
@@ -1600,8 +1629,19 @@ function contextPlaceholders(context: ReturnType<typeof buildChatContext>): Set<
 /** The model an answer was meant for, when another stood in (failover): shown under the answer. */
 type FallbackMeta = { provider: CatalogModel["provider"]; model_id: string; label: string; code: string };
 
-function contextMeta(omitted: number, limited: boolean, suggested: SuggestedColleague[], web: WebSource[], memory: MemoryTrace | null, fallbackFrom: FallbackMeta | null, apps: PluginSource[] = []): Json | null {
+function contextMeta(
+  omitted: number,
+  limited: boolean,
+  suggested: SuggestedColleague[],
+  web: WebSource[],
+  memory: MemoryTrace | null,
+  fallbackFrom: FallbackMeta | null,
+  apps: PluginSource[] = [],
+  agentRun: AgentRunReport | null = null,
+): Json | null {
   const meta: Record<string, Json> = {};
+  // An app's run (Mission 23): its level, its calls in codes, its credits and why it stopped (never content).
+  if (agentRun) meta.agent_run = agentRun as unknown as Json;
   if (fallbackFrom) meta.fallback_from = fallbackFrom;
   if (memory && (memory.used.length || memory.recent || memory.blocked.length || memory.pending)) meta.memory = memory as unknown as Json;
   if (omitted) meta.omitted_messages = omitted;

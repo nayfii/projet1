@@ -111,3 +111,12 @@ export async function researchRate(): Promise<{ credits: number }> {
   const { data } = await createAdminClient().from("platform_settings").select("research_credits").single();
   return { credits: Number(data?.research_credits ?? 0) };
 }
+
+/**
+ * The budget of one run of an app that may call connected apps in a loop, when its company set none (Mission 23):
+ * our team's default, in the console. Read only on such runs.
+ */
+export async function agentRunRate(): Promise<{ credits: number }> {
+  const { data } = await createAdminClient().from("platform_settings").select("agent_run_credits").single();
+  return { credits: Number(data?.agent_run_credits ?? 0) };
+}

@@ -30,7 +30,7 @@ export default async function PlatformModelsPage() {
     supabase.from("render_rates").select("kind, credits_per_second"),
     supabase
       .from("platform_settings")
-      .select("avatar_credits, avatar_cost_usd, dictation_credits_per_minute, dictation_cost_usd_per_minute, web_search_credits, web_search_cost_usd, image_credits, image_cost_usd, research_credits")
+      .select("avatar_credits, avatar_cost_usd, dictation_credits_per_minute, dictation_cost_usd_per_minute, web_search_credits, web_search_cost_usd, image_credits, image_cost_usd, research_credits, agent_run_credits")
       .maybeSingle(),
   ]);
   const rate = (kind: string) => Number(rates?.find((r) => r.kind === kind)?.credits_per_second ?? 0);
@@ -62,6 +62,9 @@ export default async function PlatformModelsPage() {
       </div>
       <div className="mt-6">
         <ResearchRateForm credits={Number(settings?.research_credits ?? 0)} />
+      </div>
+      <div className="mt-6">
+        <ResearchRateForm kind="agent_run" credits={Number(settings?.agent_run_credits ?? 0)} />
       </div>
     </PageContainer>
   );

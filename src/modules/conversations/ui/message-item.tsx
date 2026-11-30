@@ -63,6 +63,8 @@ import { ArtifactCard, ArtifactMessageContext } from "@/modules/artifacts/ui/art
 // Connected apps under an answer (Mission 18): loaded only when an answer read an app or proposed a write.
 const AppSources = React.lazy(() => import("@/modules/integrations/ui/chat-apps").then((m) => ({ default: m.AppSources })));
 const AppActions = React.lazy(() => import("@/modules/integrations/ui/chat-apps").then((m) => ({ default: m.AppActions })));
+// An app's run (Mission 23): what it did, in words; loaded only under an answer whose run did something.
+const AgentRunReport = React.lazy(() => import("@/modules/agents/ui/agent-run-report").then((m) => ({ default: m.AgentRunReport })));
 import { artifactSource, artifactsIn, textBeforeArtifacts } from "@/modules/artifacts/parse";
 import { selectionIn } from "@/modules/artifacts/edit";
 import { PassageQuote } from "@/modules/artifacts/ui/passage-edit";
@@ -677,6 +679,11 @@ function AssistantMessage({
       <SourceList sources={message.sources} onOpen={setOpenSource} />
       {message.model?.fallbackFrom ? <FallbackNote model={message.model} /> : null}
       {message.webSources.length > 0 ? <WebSourceList sources={message.webSources} /> : null}
+      {message.agentRun && (message.agentRun.calls.length > 0 || message.agentRun.stopped) && !live ? (
+        <React.Suspense fallback={null}>
+          <AgentRunReport report={message.agentRun} />
+        </React.Suspense>
+      ) : null}
       {message.appSources?.length ? (
         <React.Suspense fallback={null}>
           <AppSources sources={message.appSources} open={openApp} onOpen={setOpenApp} />

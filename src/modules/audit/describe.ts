@@ -60,6 +60,8 @@ const KNOWN = new Set<string>([
   "agent_roles_updated",
   "agent_deleted",
   "agent_settings_updated",
+  // Mission 23: the highest autonomy level per role (levels only).
+  "agent_autonomy_updated",
   "member_team_changed",
   "render_requested",
   "render_completed",
@@ -88,6 +90,7 @@ const KNOWN = new Set<string>([
   "settings_avatar_rate",
   "settings_image_rate",
   "settings_research_rate",
+  "settings_agent_run_rate",
   // Workflows (Mission 21): turned on, paused, deleted, webhook secret, approvals — ids only, never content.
   "workflow_activated",
   "workflow_paused",

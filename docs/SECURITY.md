@@ -169,6 +169,43 @@ Decisions still to confirm: docs/DEPENDENCIES_AND_BLOCKERS.md #14.
   to everyone but their owner; the administration's "À faire" by scope; the mailbox read is the person's own),
   `tests/unit/home.test.ts`, `e2e/home.spec.ts`.
 
+### The agent engine (Mission 23, 2026-11-30)
+
+- **One path.** An app (built-in agent or team tool) runs as a conversation through the chat's own turn: the same
+  rights (`resolveRunAgent`: may this person use it now), Hide (the form, files, app results and call inputs
+  masked; placeholders restored for the app itself only), memory scope and group intersection, Source Proof. Its
+  connected apps go through the chat's one tool (`use_app`) and the single integration door (`runCapability`:
+  tokens server-side, the company's switch, the app granted); what an app returns is cut, made inert, masked and
+  delimited as data (`asData`) like any chat read. There is no second runner, approval store or inbox.
+- **Only what the app names.** An app's tools are kinds of data (e-mail, calendar, files, messages, pages,
+  designs); nothing else is offered or usable in its run, even when the person has more connected. Personal
+  connections are never used in a group conversation; a company connection serves its shared capabilities only
+  (mail and calendar are never shared), as in the chat.
+- **Levels, enforced on our server and in the database.** Below "Exécuter avec validation" a write is refused: nothing
+  is stored, nothing runs, the model is told to write the draft in its answer. At "Exécuter avec validation" every
+  write is a card only the person who asked can confirm (24 h, once, atomic — Mission 18's cards). At "Exécuter" a
+  write runs at once through the same door and is logged (`integration.used`, ids only), except anything that
+  reaches people outside (an e-mail, an invitation): still a card at launch. The ceiling at launch
+  (`private.agent_autonomy_cap`): anything legal, accounting or finance, and anything that can send e-mails or
+  invitations, never goes above "Exécuter avec validation" — the company cannot set more (`autonomy_above_cap`). The
+  company's maximum per role is set by the Owner or an "agents" Admin only (`admin_set_agent_autonomy`, logged as
+  `agent.autonomy_updated` with the levels only). A person may lower the level of a run, never raise it: the column
+  `conversations.agent_autonomy` is guarded by a trigger (`autonomy_too_high`), and our server takes the lower of the
+  stored choice and the person's maximum on every turn, so a value written behind its back still runs at the maximum.
+- **Bounded runs.** At most 6 app calls per answer (one more is refused and the run says it stopped there); a budget
+  in credits per run (the company's for the app, else our team's default `platform_settings.agent_run_credits`, 300,
+  to confirm): refused before sending when it cannot fit, and a loop stops before the step that would go past it
+  (`ChatTools.stopAfter` from the engine; what ran is charged, never more than the budget).
+- **What is kept.** The run's report (`messages.context_meta.agent_run`): its level, each call's capability and
+  outcome code, counts, credits — never what was read or sent. Readable like the message (RLS: the conversation's
+  participants); not our team.
+- **The Application Review Assistant** stays hidden (`resolveRunAgent` refuses it while the launch switch is off).
+- Tests: `tests/integration/agent-engine.test.ts` (a person cannot raise a level by the form, the database or a turn;
+  a write at Draft never runs; at "Exécuter avec validation" it is a card that runs once confirmed, listed in
+  "Aujourd'hui"; at "Exécuter" a channel post runs at once; the call limit and the budget stop a loop; group
+  intersection; another company and our team get nothing), `tests/unit/agent-engine.test.ts`,
+  `tests/unit/engine.test.ts` (the budget stop), `e2e/agent-engine.spec.ts`.
+
 ## 2. Data sent to AI providers
 
 Every AI call is built by our server. Providers receive one self-contained request and are not asked to keep anything (no assistants, threads, files or vector stores on their side).

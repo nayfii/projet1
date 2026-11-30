@@ -1060,3 +1060,40 @@ No regression beyond noise. A chat turn is unchanged on our server (`chat-servic
 page reads one more indexed query in parallel (`scheduledTasksFor`, `workflows_conversation` partial index), not
 visible in TTFB. The estimate is asked of our server only while it is shown (Exécutions tab, guided checklist, the
 card), half a second after the last change that can change it.
+
+### 7.17 The agent engine (Mission 23, 2026-11-30)
+
+*Method*: production builds of the starting tree (`44fa8b4`) and of the change, first-load chunks of
+`.next/diagnostics/route-bundle-stats.json` gzipped at level 6 (the §7.14 method; script kept outside the repository);
+the run report's lazy chunk found by its test id. Cold loads and one streamed answer with a probe written for this
+mission (not committed: `e2e/perf-baseline.spec.ts`'s readiness check timed out on both builds on this machine, the
+same way, so its numbers could not be taken): one browser with the perf spec's seeded owner, the HTTP cache cleared
+before each load, "usable" = navigation start → `main textarea` (new chat) or `main article` (30 messages) visible,
+TTFB / FCP / DOMContentLoaded from the Navigation Timing entry; the answer = "Envoyer" → the first "[TEST]" text, then
+the end, in an ordinary conversation (no app). Both builds served at once (:3711 the start, :3700 the change) and
+**alternated, the order flipped each round** — 24 samples per side and page, three passes, on a shared machine (load
+6.0–7.6: another agent's work). A first pass without the flip (16 samples, load 5.6) read the 30-message conversation
+230 ms slower after the change and the new chat 54 ms faster: order and load, not the change, as the flipped passes show.
+
+| Code (build) | Before | After |
+|---|---:|---:|
+| `/chat`, `/chat/[id]` first load, gzip | 492,087 B | 492,197 B: **+110 B** (budget +1 KB): the report's loader under an answer and the `agentRun` it carries |
+| `/apps/[id]` first load, gzip | 366,087 B | 366,892 B: +805 B (the run form's level and connected apps, the editor's app tools) |
+| `/admin/agents` first load, gzip | 300,796 B | 301,732 B: +936 B (the autonomy fields and the team tool's dialog) |
+| `/`, `/apps` first load, gzip | 299,435 · 298,230 B | 299,449 · 298,244 B (+14 B each) |
+| On demand: the run's report under an answer | — | 1.5 KB gzip |
+
+| Desktop, median / p90 (24 samples each) | Before | After |
+|---|---:|---:|
+| New chat: usable · TTFB · FCP | 269 / 330 · 86 / 130 · 206 / 278 ms | 258 / 372 · 83 / 126 · 212 / 327 ms |
+| Conversation (30 messages): usable · TTFB · FCP | 730 / 1,175 · 105 / 335 · 306 / 546 ms | 684 / 1,106 · 101 / 142 · 300 / 437 ms |
+| An ordinary answer (no app): first text · end | 343 / 420 · 652 / 741 ms | 347 / 413 · 659 / 776 ms |
+| JS transferred, new chat | 494,176 B | 494,282 B |
+
+No regression beyond noise. **Ordinary chat turns** (no app) are unchanged on our server: the conversation's read
+takes one more column (`agent_autonomy`), the plugin planner gets no policy (its word-based selection as before), the
+engine passes the tools through untouched when there is no budget (unit-tested), and nothing new is awaited. **An
+app's turn** reads its company settings row alongside the app (one query, side by side) and, only when it may call
+connected apps without a company budget, our team's default budget (one small read); its loop adds one stop condition
+evaluated between steps (arithmetic on the step's token counts). The admin's page and the app's page grow by under
+1 KB each; nothing of the engine loads with the chat unless an answer has a run report.

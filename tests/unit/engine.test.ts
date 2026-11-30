@@ -540,3 +540,64 @@ describe("callModel: our tools (Mission 18)", () => {
     expect(state.calls).toBe(1);
   });
 });
+
+// ─── Mission 23: a loop of tool calls bounded by its run's budget (scenario L) ─
+
+describe("callModel: a tool loop stops before the step that would go past its budget (Mission 23)", () => {
+  /** A model that calls a tool at every step (1,000 input tokens, 20 output each), like an agent stuck in a loop. */
+  function loops(steps: number) {
+    return async function* (request: ChatRequest): AsyncIterable<ChatEvent> {
+      const total = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 };
+      for (let i = 1; i <= steps; i++) {
+        yield { type: "tool_call", id: `c${i}`, name: "use_app", input: {} };
+        await request.tools!.run({ id: `c${i}`, name: "use_app", input: {} }, new AbortController().signal);
+        yield { type: "tool_result", id: `c${i}`, name: "use_app" };
+        const last = { inputTokens: 1000, outputTokens: 20, cachedInputTokens: 0 };
+        total.inputTokens += last.inputTokens;
+        total.outputTokens += last.outputTokens;
+        if (request.tools!.stopAfter?.({ total: { ...total }, last, steps: i })) {
+          yield { type: "usage", usage: total };
+          yield { type: "done", finishReason: "tool-calls" };
+          return;
+        }
+      }
+      yield* writes(["Fini."])(request, new AbortController().signal);
+    };
+  }
+  let ran = 0;
+  const tools = { definitions: [{ name: "use_app", description: "d", parameters: { type: "object" } }], maxSteps: 20, run: async () => (ran++, "<data>…</data>") };
+
+  it("stops cleanly between two steps, charged for what ran, within the budget, and says why", async () => {
+    ran = 0;
+    state.provider = loops(10);
+    const budget = new CreditBudget(4);
+    // Each step: 1,000 × 0.001 + 20 × 0.004 = 1.08 credits; the next needs at least 1 + 256 × 0.004 = 2.024.
+    const result = await callModel({ ...base, tools, budget });
+    expect(result).toMatchObject({ status: "ok", budgetStopped: true, finishReason: "tool-calls", toolCalls: 2 });
+    expect(ran).toBe(2);
+    expect(result.credits).toBeCloseTo(2.16, 6);
+    expect(budget.exceeded).toBe(false);
+    expect(state.usage).toHaveLength(1);
+  });
+
+  it("leaves a loop alone when its budget is large enough, and adds nothing without a budget", async () => {
+    ran = 0;
+    state.provider = loops(3);
+    expect(await callModel({ ...base, tools, budget: new CreditBudget(1000) })).toMatchObject({ status: "ok", budgetStopped: false, toolCalls: 3, text: "Fini." });
+    let offered: unknown = "unset";
+    state.provider = async function* (request: ChatRequest) {
+      offered = request.tools?.stopAfter;
+      yield* writes(["ok"])(request, new AbortController().signal);
+    };
+    await callModel({ ...base, tools });
+    // No budget: the tools are passed on exactly as given (an ordinary chat turn is unchanged).
+    expect(offered).toBeUndefined();
+  });
+
+  it("keeps the caller's own stop condition", async () => {
+    ran = 0;
+    state.provider = loops(5);
+    const result = await callModel({ ...base, tools: { ...tools, stopAfter: (u) => u.steps >= 1 }, budget: new CreditBudget(1000) });
+    expect(result).toMatchObject({ budgetStopped: false, toolCalls: 1 });
+  });
+});

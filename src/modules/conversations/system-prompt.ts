@@ -52,8 +52,11 @@ export type SystemPromptInput = {
   personal?: string[];
   /** Hot memory: what this person told an AI about the client a moment ago, not learned yet (their own words). */
   recent?: string[];
-  /** A tool or agent of the company: its instructions (masked by Hide like other facts) and output format. */
-  tool?: { name: string; instructions: string; format: string | null } | null;
+  /**
+   * A tool or agent of the company: its instructions (masked by Hide like other facts) and output format; since
+   * Mission 23 also `autonomy`, what it may do at the level this run uses (one line, `agents/autonomy.ts`).
+   */
+  tool?: { name: string; instructions: string; format: string | null; autonomy?: string | null } | null;
 };
 
 export const WHO_CAN_HELP_RULES = [
@@ -170,6 +173,7 @@ export function buildSystemPrompt(input: SystemPromptInput): string {
         "",
         input.tool.instructions,
         ...(input.tool.format ? ["", input.tool.format] : []),
+        ...(input.tool.autonomy ? ["", input.tool.autonomy] : []),
       ].join("\n"),
     );
   }

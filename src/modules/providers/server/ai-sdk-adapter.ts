@@ -1,7 +1,7 @@
 import "server-only";
-import { jsonSchema, stepCountIs, streamText, tool, type JSONSchema7, type LanguageModel, type ModelMessage, type SystemModelMessage, type ToolSet } from "ai";
+import { jsonSchema, stepCountIs, streamText, tool, type JSONSchema7, type LanguageModel, type ModelMessage, type StopCondition, type SystemModelMessage, type ToolSet } from "ai";
 import { normalizeProviderError } from "../errors";
-import type { ChatEvent, ChatMessage, ChatProvider, ChatRequest, ChatTools, ProviderId } from "../types";
+import type { ChatEvent, ChatMessage, ChatProvider, ChatRequest, ChatTools, ChatUsage, ProviderId } from "../types";
 
 type ProviderOptions = Parameters<typeof streamText>[0]["providerOptions"];
 
@@ -47,8 +47,9 @@ export function createAiSdkProvider(options: {
           maxRetries: 1,
           providerOptions: options.providerOptions,
           tools: Object.keys(tools).length > 0 ? tools : undefined,
-          // Our tools need a step after their results (the answer); without them, one step as before.
-          ...(request.tools ? { stopWhen: stepCountIs(Math.max(1, request.tools.maxSteps)) } : {}),
+          // Our tools need a step after their results (the answer); without them, one step as before. A run with
+          // a budget also stops once the next step would go past it (Mission 23, `stopAfter`).
+          ...(request.tools ? { stopWhen: stopConditions(request.tools) } : {}),
           // The SDK's default handler logs the full error, which can include the prompt. Never log it.
           onError: () => {},
         });
@@ -115,6 +116,33 @@ function ourTools(tools: ChatTools, signal: AbortSignal): ToolSet {
       }),
     ]),
   );
+}
+
+type StepUsage = { inputTokens: number | undefined; outputTokens: number | undefined; inputTokenDetails?: { cacheReadTokens?: number | undefined } };
+
+/** The tokens of a step as our engine counts them. */
+function stepUsage(u: StepUsage | undefined): ChatUsage {
+  const input = u?.inputTokens ?? 0;
+  return { inputTokens: input, outputTokens: u?.outputTokens ?? 0, cachedInputTokens: Math.min(u?.inputTokenDetails?.cacheReadTokens ?? 0, input) };
+}
+
+/** The step limit, and the caller's own stop after each step (a run's budget), with the tokens counted so far. */
+export function stopConditions(tools: ChatTools): StopCondition<ToolSet>[] {
+  const steps = stepCountIs(Math.max(1, tools.maxSteps));
+  if (!tools.stopAfter) return [steps];
+  const stopAfter = tools.stopAfter;
+  return [
+    steps,
+    ({ steps: done }) => {
+      const each = done.map((s) => stepUsage(s.usage as StepUsage));
+      const total = each.reduce((a, b) => ({ inputTokens: a.inputTokens + b.inputTokens, outputTokens: a.outputTokens + b.outputTokens, cachedInputTokens: a.cachedInputTokens + b.cachedInputTokens }), {
+        inputTokens: 0,
+        outputTokens: 0,
+        cachedInputTokens: 0,
+      });
+      return stopAfter({ total, last: each.at(-1) ?? total, steps: done.length });
+    },
+  ];
 }
 
 function markedSystem(system: string, mark: NonNullable<ProviderOptions>): SystemModelMessage {
