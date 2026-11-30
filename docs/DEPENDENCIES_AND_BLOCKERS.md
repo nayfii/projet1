@@ -1,6 +1,6 @@
 # External dependencies and blockers
 
-Last verified 2026-11-28 (workflow rows 2026-11-29, Mission 21; data export and deletion #14, 2026-11-29, Mission 07 part 2). The one register of what Cendr needs from outside (services, accounts, keys,
+Last verified 2026-11-28 (workflow rows 2026-11-29, Mission 21, and 2026-11-30, scheduled tasks from the chat; data export and deletion #14, 2026-11-29, Mission 07 part 2). The one register of what Cendr needs from outside (services, accounts, keys,
 decisions), what it unlocks and what the founder has to do. Secrets go only in Vercel, GitHub secrets, Supabase
 settings or our console's Plugins page — never in the chat or the repository. Settings are documented in
 `.env.example` (checked by `tests/unit/env-example.test.ts`).
@@ -35,7 +35,7 @@ settings or our console's Plugins page — never in the chat or the repository. 
 | 24 Meetings online | joining Meet / Teams / Zoom calls | official APIs (transcripts after the call) first; a meeting-bot service (e.g. Recall.ai) only if needed, with consent rules |
 | 25 Speaker separation | diarization | **built 2026-11-29** with OpenAI's `gpt-4o-transcribe-diarize` (no new package, no new processor: the AI SDK already supports it); quality to check with credit (#1); the model's retirement: #13 |
 | 25 CRM update from a meeting | a CRM plugin (HubSpot, Pipedrive, Salesforce: "Bientôt") | once a CRM is connected (OAuth app, Mission 19 pattern), one capability marked `uses: "meeting"` makes it appear as a confirmation card on meetings; nothing else to build |
-| 21/30 Workflows' 1-minute clock | schedules, e-mail triggers, the end of a delay and an approval's expiry handled within a minute (manual runs, tests, webhooks and approval answers already start at once) | today: GitHub Actions every 5 min at best (often later; runs from the default branch only) + Vercel's daily safety net. Options, no code change needed beyond a schedule: (a) **Vercel Pro** cron `* * * * *` on `/api/cron/workflows` (paid plan; the route already handles a call in ≤ 250 s, 5 runs at a time); (b) **Supabase `pg_cron` + `pg_net`** calling the route every minute with `Authorization: Bearer <CRON_SECRET>` (the secret kept in Supabase Vault; available on the current plan; a migration to add once the production address is fixed); (c) an external uptime/cron service (another processor of a secret). The heartbeat's `lag_ms` (our console → Opérations data) shows how late the clock is today |
+| 17/21/30 Workflows' 1-minute clock | schedules — **scheduled tasks from the chat** included (CHAT_PARITY 17.2, built 2026-11-30: until then the "Planifier" card says the time is approximate, with the heartbeat's measured delay, or that the clock does not run on this site) —, e-mail triggers, the end of a delay and an approval's expiry handled within a minute (manual runs, tests, webhooks and approval answers already start at once) | today: GitHub Actions every 5 min at best (often later; runs from the default branch only) + Vercel's daily safety net. Options, no code change needed beyond a schedule: (a) **Vercel Pro** cron `* * * * *` on `/api/cron/workflows` (paid plan; the route already handles a call in ≤ 250 s, 5 runs at a time); (b) **Supabase `pg_cron` + `pg_net`** calling the route every minute with `Authorization: Bearer <CRON_SECRET>` (the secret kept in Supabase Vault; available on the current plan; a migration to add once the production address is fixed); (c) an external uptime/cron service (another processor of a secret). The heartbeat's `lag_ms` (our console → Opérations data) shows how late the clock is today |
 | 17 Reading aloud | natural voices (today: the device's own voices, free, nothing leaves the device) | OpenAI voices: decide whether protected values (names, IBAN…) are read out — which sends them to OpenAI — or replaced by neutral words |
 | 17 Deep research | a credit price per research | set in our console (Plans); needs the provider keys (#1–3) |
 | 28/61 Error tracking | front and back errors with correlation | Sentry (EU region) or equivalent — paid beyond the free tier |
@@ -60,6 +60,10 @@ anywhere). Transitive packages added with them: 102, all MIT, ISC, BSD-3-Clause 
 
 Quizzes and flashcards (15.2) added no library. The chat editing the open artifact (16.2) added none. Cendr Meeting step B
 (Mission 25) added **no package** either (speaker separation through the AI SDK's OpenAI provider already installed).
+
+Scheduled tasks from the chat, a workflow from the conversation (CHAT_PARITY 17.2, 17.3) and guided mode with the cost
+estimate (Mission 22), 2026-11-30, added **no package** and no outside service: they run on the workflows' own clock
+(row "Workflows' 1-minute clock" above for on-the-minute times).
 
 Missions 18 and 20 (2026-11-29) added **no package**: tool calls use the AI SDK already installed (`ai` 7.0.143:
 `tool`, `jsonSchema`, `stepCountIs`), input schemas zod's own `toJSONSchema`. The e2e of plugins in the chat needs

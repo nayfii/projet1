@@ -3,6 +3,39 @@
 Newest first. One entry per significant piece of work: what, why, files, tests, performance, problems, next.
 Details stay in the domain docs and docs/STATUS.md; this is the chronological trail.
 
+## 2026-11-30 — Chat parity 17.2 and 17.3, Mission 22: workflows from the chat, guided mode, the cost of a run
+- **Why**: docs/CHAT_PARITY.md CP-44, CP-45 (P1); MASTER_PLAN §22 (scenario E); FEATURE_MATRIX CHAT-25, CHAT-26, WF-05, WF-10, SCN-E.
+- **What**: (1) a rule-based detector of a wish to repeat (`workflows/schedule-intent.ts`, FR/EN) and the "Planifier"
+  card above the chat's message box (loaded only when one regular expression matches): time in Paris time, the
+  request, the model, where the result goes, credits per run, the approximate time (the heartbeat's `lag_ms`); it
+  creates a personal workflow with the person's session and turns it on through the editor's Play, now one shared
+  path (`server/activation.ts`); a new step **"Publier dans une conversation"** (an assistant answer for the run's
+  actor; SQL checks at each post; masked with the conversation's placeholders for later models; a test posts for
+  real, marked "Test"; "1 tâche planifiée" in the header). (2) "Créer un workflow à partir de cette conversation":
+  an empty workflow whose docked copilot starts from the conversation (only what the person sees, masked by Hide,
+  delimited as data). (3) Guided mode in the existing editor and copilot (one sentence → the proposal → a
+  checklist: steps in words, missing connections with "Ouvrir Plugins", Tester, Activer with the existing warning).
+  (4) The cost of one run in credits from the catalogue's prices (`cost.ts`, `server/pricing.ts`), labelled as an
+  estimate, in the editor and on the card.
+- **Decisions taken by default**: the company's time zone is the app's (Europe/Paris; no per-company setting exists);
+  a workflow that reads its author's own data (Conscience, apps, e-mail or meeting triggers, or started by another
+  workflow) posts only where its author is alone — the group rule of §4.4 applied to posts; posting is not a
+  "sensitive" action (nothing leaves Cendr), so a scheduled task needs no Play warning and a test posts for real;
+  no task is offered in an app's conversation; monthly/yearly repetitions are not detected (the trigger has none);
+  without Hide's key nothing is posted or sent to the copilot from a conversation; the Planifier card does not
+  revalidate the Workflows page (doing so redrew the conversation and reset the card).
+- **Migration**: `20261130010001_chat_workflows.sql` (additive): `workflows.conversation_id` (+ partial index),
+  `workflow_post_target`, `workflow_post_message` (service role only). Applied locally with psql (the CLI refused:
+  another agent's later migration was already applied).
+- **Tests**: typecheck, lint, unit 1,075 (new `workflows-chat` 37); integration full suite 545 passed / 6 skipped
+  (new `workflow-chat` 10, `workflow-isolation` +2); build; e2e on :3800 — workflows-chat 4 (new), workflows 9,
+  chat-ux 16, chat 15 of 16 (the platform admin's test not run: our shared team account's two-step key).
+- **Performance** (PERFORMANCE_BASELINE §7.16, alternated passes): `/chat` first load +640 B gzip; the editor +2.0 KB;
+  on demand: the card 6.1 KB, the checklist 2.1 KB; cold loads of the editor and of a conversation unchanged within
+  noise.
+- **Left**: real models' proposals and the estimate's assumptions with credit; adding a missing connection for real
+  (OAuth apps); the 1-minute clock (hosting); results by e-mail (sender).
+
 ## 2026-11-30 — Chat parity 15.3: forms, calculators, timelines and comparisons in answers
 - **Why**: docs/CHAT_PARITY.md CP-13 (P1), CP-14, CP-15 (P2); FEATURE_MATRIX CHAT-19.
 - **What**: four entries of the answer blocks' registry, one lazy view each. ` ```form ` (the app forms' field kinds text, textarea, select plus number and date; the design system's `Field` — now with `messageId` —, `Input`, `Textarea`, `Select`; checked in the page by `blocks/form-answers.ts`, problems announced, focus on the first one): the filled form is posted as the person's message — a block result `of: form`, "Label : value" lines — through the chat's post turn **answered** by the AI (alone; in a group only when the line mentions it: "@IA", ticked by default and shown); `chatRequestSchema` accepts `result` without `silent` for forms only and checks its bounds; Hide masks it like a typed message; never an image request. ` ```calculator `: our own parser `blocks/arithmetic.ts` (closures, no eval; `+ − × ÷ ^ %`, comparisons, min, max, round, if; inputs and earlier results only; ≤ 300 characters, ≤ 16 levels; errors as values shown in their line). ` ```timeline ` (across on a wide column, one under the other on a phone, ISO dates in the person's language) and ` ```compare ` (a table, cards on a narrow column; best value and recommended option marked). Exports: a printable form, the calculator with its results for its starting values (`exports/server/blocks.ts`, spreadsheet errors), the timeline's list, the comparison's table and note (`ExportForm.note`); the three download routes use `fileBlocks`. `INTERACTIVE_RULES` in the cached system prompt; the simulated provider's `[[form]]`, `[[calculator]]`, `[[timeline]]`, `[[compare]]`, `[[blocks-invalid]]`.

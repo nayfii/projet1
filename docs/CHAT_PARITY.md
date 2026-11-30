@@ -30,13 +30,14 @@ interface is reused (CLAUDE.md §13).
 
 ## Summary
 
-48 capabilities compared: **26 Done** (2 of them blocked by keys or credit), **6 Partial**, **16 Missing** (after steps 14.1, 14.2, 16.1, 15.1, 15.2, 16.2, 16.3, 16.4, 14.3 and 15.3, 2026-11-29/30; 11 / 13 / 24 when written).
+48 capabilities compared: **28 Done** (2 of them blocked by keys or credit), **5 Partial**, **15 Missing** (after steps 14.1, 14.2, 16.1, 15.1, 15.2, 16.2, 16.3, 16.4, 14.3, 15.3, 17.2 and 17.3, 2026-11-29/30; 11 / 13 / 24 when written).
 Already at parity: answers in Markdown with tables and code, documents in the right panel with versions and
 downloads, ready-to-send cards, image analysis, file text analysis, dictation, downloads in PDF / Word / Excel / CSV,
 creating a reusable tool from a conversation, custom assistants and project spaces; image creation and web search are
 built and wait for keys. The largest gaps are live HTML in the panel (apps, sites, dashboards, prototypes), diagrams,
 interactive components (quiz, flashcards, forms, calculators), targeted and undoable artifact editing, deep research,
-code execution, reading aloud and voice, and scheduled tasks from the chat.
+code execution, reading aloud and voice, and scheduled tasks from the chat (scheduled tasks and a workflow from the
+conversation: done 2026-11-30, 17.2 and 17.3).
 
 ## 1. The matrix
 
@@ -116,8 +117,8 @@ Sources are numbered `[O…]` OpenAI (ChatGPT), `[A…]` Anthropic (Claude), `[G
 | # | Capability | Reference (source) | State in Cendr (proof) | How Cendr does it natively, provider-independent | P | M | Dependency / blocker |
 |---|---|---|---|---|---|---|---|
 | CP-43 | Downloadable files from any answer (PDF, Word, Excel, CSV) | Excel, PowerPoint, Word, PDF files [A3]; PDF / Word export [L3]; documents and sheets [O10] | **Done**: `exports/server/render.ts`, `src/app/api/messages/[id]/export/route.ts` (CHAT-15, CHAT-24); PowerPoint for presentations and a web page for documents (16.4: `toPptx`, `toHtml` — escaped text, no script, a policy that loads nothing), an app's HTML page since 16.1; downloads bounded per person (`export`, 60 / min) and a file that cannot be made says so | PowerPoint and HTML downloads come with CP-24 and CP-20 | — | 16 | — |
-| CP-44 | Scheduled tasks created from the chat | Scheduled tasks [O7]; scheduled actions [G6]; Tasks [P3]; recurring tasks [A6] | **Missing** (CHAT-25); the engine exists (`workflows/nodes.ts` `trigger.schedule`, `workflows/server/engine.ts`) | The wish to repeat detected by rules (like `images/intent.ts`) → a "Planifier" card → a workflow on the existing engine: schedule → AI step → a new step "post the result into this conversation" | P1 | 17 | the production 1-minute clock (DEPENDENCIES "Workflows' 1-minute clock"); an e-mail notice needs a sender (#8) |
-| CP-45 | Create a workflow from the chat | Long tasks across apps and files [O10]; agents with integrations [L1] | **Partial** (CHAT-26): the copilot exists only in the editor (`workflows/server/copilot.ts`) | "Créer un workflow à partir de cette conversation": a new workflow, the copilot given the conversation as its brief (masked by Hide, delimited as data) | P1 | 17 | — |
+| CP-44 | Scheduled tasks created from the chat | Scheduled tasks [O7]; scheduled actions [G6]; Tasks [P3]; recurring tasks [A6] | **Done** (17.2, 2026-11-30): detector `workflows/schedule-intent.ts` (rules, FR/EN); the "Planifier" card `workflows/ui/schedule-card.tsx` (loaded on demand; the first load holds one regular expression, `schedule-offer.tsx`); `scheduleFromChatAction` (the person's session, the editor's Play); the step "Publier dans une conversation" (`action.post_conversation`, SQL `workflow_post_message`); "1 tâche planifiée" in the header; u:workflows-chat; i:workflow-chat, workflow-isolation; e:workflows-chat. On the 5-minute clock: the card says the time is approximate | The wish to repeat detected by rules (like `images/intent.ts`) → a "Planifier" card → a workflow on the existing engine: schedule → AI step → a new step "post the result into this conversation" | P1 | 17 | the production 1-minute clock (DEPENDENCIES "Workflows' 1-minute clock"); an e-mail notice needs a sender (#8) |
+| CP-45 | Create a workflow from the chat | Long tasks across apps and files [O10]; agents with integrations [L1] | **Done** (17.3, 2026-11-30): "⋯" → "Créer un workflow à partir de cette conversation" (`workflowFromConversationAction`), the editor's copilot given the conversation (`copilotAction({ fromConversation })`: what the person sees, masked by Hide with the conversation's placeholders, delimited as data); i:workflow-chat; e:workflows-chat (CHAT-26) | "Créer un workflow à partir de cette conversation": a new workflow, the copilot given the conversation as its brief (masked by Hide, delimited as data) | P1 | 17 | — |
 | CP-46 | Create an agent or reusable tool from the chat | A skill made through conversation [A7]; Gems [G8]; custom GPTs [O11] | **Done**: "Transformer en outil" (`agents/server/actions.ts` `draftToolAction`, APP-02) | Agents 2.0 belong to Mission 23 | — | — | — |
 | CP-47 | Custom assistants and project spaces | Gems [G8]; Projects [O11]; Spaces [P4]; agents [L1] | **Done**: apps (`agents/*`), clients and projects (`clients/*`, migration `20261114000002_team_project_memory.sql`), personal memory | — | — | — | — |
 | CP-48 | The chat reads connected apps during an answer | Research over Gmail, Calendar, Docs [A4]; deep research with enabled apps [O4] | **Missing** (CHAT-28) | The tool registry of Missions 18–19 (outside 14–17) | — | 18–19 | OAuth apps (DEPENDENCIES #6) |
@@ -596,6 +597,33 @@ migration, isolation tests by company, client and group starting point), suggest
 - *Security*: runs as its actor (Mission 06's run data door); Hide's masker in `runAI`; approvals for sensitive steps;
   the `workflow_run` rate limit. *Blocker*: the 1-minute clock in production; until then the card says the time is
   approximate (the heartbeat's `lag_ms` shows by how much).
+- **Done 2026-11-30** (docs/WORKFLOWS.md "From the chat"; migration `20261130010001_chat_workflows.sql`, additive):
+  - *Detector* `workflows/schedule-intent.ts`: rules only (hourly, daily — "le matin" 08:00, "le soir" 18:00 —, Monday
+    to Friday, weekly on a day; "à 8 h", "à 17 h 30", "at 5:30 pm", "à midi"); it needs a request, and leaves out
+    questions about how to do it, "chaque fois que…", "tous les jours fériés", "le lundi de Pâques" in a sentence,
+    "On Friday" (one Friday). Monthly and yearly: not understood (the trigger has no such frequency).
+  - *In the chat*: `schedule-offer.tsx` is the only part in the first load (one regular expression on the person's
+    last message, after the answer); a match loads the detector and the card. A short line ("Répéter cette demande
+    chaque lundi à 08:00 ?"), then the card: when (Paris time — the company's time zone is the app's, Europe/Paris —
+    and the next run), the request, the model, where the result goes (and how many others read it), the credits per
+    run (estimate), the approximate time ("dernier retard mesuré : 2 min", or "l'horloge ne tourne pas encore sur ce
+    site"). Keyboard: the card's first field takes the focus, then "Lancer un test" once scheduled.
+  - *Creation*: `scheduleFromChatAction`, with the person's session (a participant who may write; not a reader): a
+    personal workflow turned on through the editor's own Play (`server/activation.ts`, shared). No warning to confirm:
+    it reads nothing of its author's own and writes nothing outside.
+  - *"Publier dans une conversation"*: an action (`testRuns`: a test posts for real, marked "Test"), Cendr's own
+    capability `cendr.conversation_post` (no sensitivity); written as an assistant answer with the label of the model
+    that wrote it; the actor's rights checked in SQL before Hide prepares anything and again at the insert
+    (`workflow_post_target`, `workflow_post_message`): a participant who left, was removed or handed the conversation
+    over stops receiving at once. The text is masked with the conversation's own placeholders for later models. A
+    workflow that reads its author's own data posts only where they are alone (`shared_private`, also refused in SQL).
+  - *Header*: "1 tâche planifiée" (`workflows.conversation_id`, written at Play; the person's own active tasks only).
+    A result arriving while the page is open comes by real time, also when one is alone (only workflow messages).
+  - *Tests*: u:workflows-chat (detector FR/EN and false positives, graph, step, estimate); i:workflow-chat (created
+    with the person's rights, the post masked for later models, a reader and a stranger refused, a participant who
+    left stops receiving, the group rule, a test marked "Test", the header), workflow-isolation (never another
+    company's conversation, nothing prepared for it); e:workflows-chat ("Lancer un test" posts into the conversation).
+  - *Performance*: `/chat` first load +640 B gzip (PERFORMANCE_BASELINE §7.16); nothing added to a turn.
 
 **17.3 — A workflow from the conversation** · CP-45 · P1
 - *Extends*: the chat's "…" menu; an empty workflow created, then `workflows/server/copilot.ts` given a brief built
@@ -604,6 +632,15 @@ migration, isolation tests by company, client and group starting point), suggest
 - *Performance*: the copilot already runs in the background of the editor.
 - *Security*: a new data flow (conversation → the copilot's model): a row in docs/SECURITY.md §2; the copilot's rate
   limit applies.
+- **Done 2026-11-30**: "⋯" → "Créer un workflow à partir de cette conversation" (`workflowFromConversationAction`: an
+  empty personal workflow named after the conversation); the editor opens with `?from=` and the docked copilot starts
+  at once (the address then forgets it). Our server builds the brief: the last 12,000 characters read with the
+  person's session (only what they see), as the models received them, masked again by Hide with the conversation's
+  placeholders (the title too), delimited as data after the JSON with `DATA_RULE`; what the copilot writes gets the
+  real values back. Without Hide's key, nothing is sent. The simulated provider proposes the request done again and
+  posted back into the conversation. Tests: i:workflow-chat (masked, delimited, only what the person sees — a
+  participant who joined later gives only what follows —, a stranger gets "not found"); e:workflows-chat (from the
+  chat to a proposed graph). SECURITY.md §2 "Workflow from a conversation".
 
 **17.4 — Deep research** · CP-35 · P1
 - *Extends*: the "+" menu; a research turn kind in `chat-service.ts` (plan by a light model of the chosen provider,
@@ -652,8 +689,10 @@ a second image provider (CP-29) and area editing (CP-30); "create from this repo
    reach OpenAI — or replaced by neutral words.
 4. **Deep research.** Choose its price in credits (set in our console, like Confronter). It uses each AI's own search:
    no new supplier. A dedicated search service could come later (paid; EU processing to check).
-5. **Scheduled tasks.** They need the reliable 1-minute clock (Vercel Pro or Supabase's scheduler: DEPENDENCIES,
-   "Workflows' 1-minute clock"), and an e-mail sender if results should also arrive by e-mail (#8).
+5. **Scheduled tasks.** Built (2026-11-30): they run on the workflows' clock, every 5 minutes at best, so the card says
+   the time is approximate. For on-the-minute tasks, the reliable 1-minute clock (Vercel Pro or Supabase's scheduler:
+   DEPENDENCIES, "Workflows' 1-minute clock"); in production the clock itself still needs its settings (#5). An
+   e-mail sender if results should also arrive by e-mail (#8).
 6. **Maps** (low priority). Free simple maps without streets, or street maps from a paid map provider.
 7. **Created apps' address** (optional, later). Our own site is enough with the protections above; big products put
    created apps on a separate web address for extra safety — a small yearly domain cost, to decide later.
