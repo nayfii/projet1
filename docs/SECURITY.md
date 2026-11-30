@@ -203,6 +203,22 @@ docs/ARCHITECTURE.md §A1.12). Nothing they return is more than the requests the
   paging and reads by id stop at the same point; the private helper is not reachable through the API; signed-out
   callers are refused; the home's sections are the modules' functions put together. `home`, `timeline-pages`,
   `data-lifecycle` and the other existing suites run through the new functions unchanged.
+- **Pass 4 (2026-11-30)**: the chat screen's own data and the session's context (migrations
+  `20261130800001_chat_page_reads.sql`, `20261130800002_session_context.sql`). **All security invoker — no new definer
+  function**: `company_model_rules`, `clients_list`, `memory_owner_names`, `hide_settings`, `chat_page_data` and
+  `my_session_context` read every row under the caller's RLS, exactly as the requests they replace; the definer
+  functions they call (`my_quota_status`, `my_memory_spaces`, `my_memberships`) keep their own checks. "The person" is
+  always `auth.uid()`, never an argument. `chat_page_data` catches only the credits' own refusal (`forbidden` for someone
+  outside the company), giving no credits as the failed request did before; everything else it returns is what each
+  request returned (another company's Owner and our team get empty lists and nulls). `my_session_context` is refused
+  before it runs for a person who set up two-step sign-in and has not passed it (the pre-request check, as each of the
+  three requests was), and gives our team's row only as a fact the app needs to ask for the code: our team's powers
+  still need `aal2` in the app and in the database. Grants: `authenticated` only. Tests:
+  `tests/integration/chat-session-reads.test.ts` (9) — each function against the requests it replaced for the Owner, a
+  member assigned to a restricted client, a member who is not, a group participant who joined part-way through, another
+  company's Owner, our team; the session's context signed out (refused), with two-step sign-in not passed (refused with
+  `mfa_required`, like the three requests), in a suspended company and as a deactivated member (given, so the app can
+  say why), memberships in their order.
 
 ### The agent engine (Mission 23, 2026-11-30)
 

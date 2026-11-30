@@ -82,7 +82,7 @@ There is **no `index.ts`** in any module: other modules and pages import files d
 | `suspended/` | 1 | – | – |
 | `api/` | 27 handlers | proxy: 401 without a session, except `/api/version`, `/api/health`, `/api/cron/` (`CRON_SECRET`), `/api/workflows/hooks/` (per-workflow secret) | every handler `memberOrNull()` or `platformAdminOrNull()` first |
 
-`src/lib/auth/context.ts` `getAppContext` (React `cache`): claims, then profile + `my_memberships` + `platform_admins` in parallel; a person with a verified second factor and an `aal1` session gets `mfa_required` from the database (`private.check_request`, run before every PostgREST request) and is sent to `/auth/two-step`.
+`src/lib/auth/context.ts` `getAppContext` (React `cache`): claims, then one request, `my_session_context` (the profile, `my_memberships`, whether the person is in our team; Mission 28 pass 4, §A1.12); a person with a verified second factor and an `aal1` session gets `mfa_required` from the database (`private.check_request`, run before every PostgREST request) and is sent to `/auth/two-step`.
 
 ### A1.4 `src/lib` and `src/components`
 
@@ -215,8 +215,9 @@ Opening a conversation (Mission 28 pass 2, 2026-11-30; PERFORMANCE_BASELINE §7.
   messages with authors and attachments, their sources, learning and app writes, the older count; the first-paint,
   real-time and earlier-page reads all go through it), beside the conversation's row. What needs only the address
   (the row and timeline — already started by the title's `generateMetadata` —, participants, handover, meeting)
-  starts before the session's context; once it is known, the screen's data (`getChatPageData`, the credits with the
-  membership's deletion date: no read of the company) and the scheduled tasks; the colleagues who could join read the
+  starts before the session's context; once it is known, the screen's data (`getChatPageData`: one request,
+  `chat_page_data`, since pass 4 — §A1.12; the credits with the membership's deletion date: no read of the company) and
+  the scheduled tasks; the colleagues who could join read the
   members at once and the conversation's client as soon as its row is back (`conversationClientId`), not after the
   whole timeline. The sidebar's list is one request (§A1.12).
 
@@ -313,7 +314,26 @@ rendering (PERFORMANCE_BASELINE §7.20). Migration `20261130700001_page_reads.sq
   (pins, archive) is embedded (`mine:conversation_participants`, filtered on their id): one request instead of two on
   every member page.
 - **Also**: `favoriteApps` is React-cached (the home starts it early); `exports/blocks.ts` builds its Markdown reader
-  once (a processor per answer cost 15–25 % of each parse; the timeline checks every answer drawn for a table).
+  once (a processor per answer cost 15–25 % of each parse).
+- **Pass 4 (2026-11-30)** — migrations `20261130800001_chat_page_reads.sql` and `20261130800002_session_context.sql`,
+  same rules (PERFORMANCE_BASELINE §7.21):
+  - **The chat screen's own data** (`getChatPageData`, new chat and conversation pages): one request,
+    `chat_page_data`, instead of 9–12. It puts together the modules' functions, each now the one source of its read and
+    called by its module's loader with its mapper: `providers` `company_model_rules` → `getCompanyModels`' own read /
+    `modelRulesFrom` (one request instead of two, also on every chat turn); `clients` `clients_list` → `listClients` /
+    `clientsFrom` (1,000 clients at most, as the API returned); `memory` `memory_owner_names` → `ownerNamesOf` /
+    `ownerNamesFrom` (one request instead of up to three), `my_memory_spaces` → `memorySpacesFrom` (shared with
+    `myMemorySpaces`); `hide` `hide_settings` → `getHideSettings` / `hideSettingsFrom`; `usage` `my_quota_status` →
+    `quotaFrom`; plus the screen's own two reads (the person's team, the company's dictation and image switches). The
+    credits' own check refusing the caller gives no credits (caught inside, as a failed request did before); the whole
+    read failing shows the screen without its lists (logged `chat.page_data_failed`). The model catalogue stays our
+    server's read (no customer data, React-cached). Conversation page: 22 → 13 database requests per render; new chat
+    15 → 6.
+  - **The session's context** (`getAppContext`, every signed-in page and action): one request, `my_session_context`,
+    instead of three (the profile, `my_memberships`, our team's row).
+  - **The answers' table check** (`message-item.tsx`): the export menu reads an answer for a table (`hasTable`) when it
+    is opened, not for every answer each time the timeline is drawn (a second full Markdown reading per answer). The
+    source sheet is drawn only under an answer with sources; "save to memory"'s dialog the first time it is asked for.
 
 ## A2. Request lifecycles (as the code runs them)
 
@@ -324,7 +344,7 @@ Since Mission 08 (2026-11-29) the turn runs as **named stages** (`chat-service.t
 | # | Stage | Step | Code | When |
 |---|---|---|---|---|
 | 0 | – | While typing: detection for Manual highlights and counts | `POST /api/hide/detect` | sync, 0 AI |
-| 1 | scope | Session and company context; rate limit counted while the body is read | `proxy.ts` → `memberOrNull()` → `getAppContext()` (claims + 3 reads; MFA pre-request check on every API call); `takeRateLimit` | sync |
+| 1 | scope | Session and company context; rate limit counted while the body is read | `proxy.ts` → `memberOrNull()` → `getAppContext()` (claims + 1 read, `my_session_context`; MFA pre-request check on every API call); `takeRateLimit` | sync |
 | 2 | scope | Started side by side: conversation (user JWT, RLS: participant + client access), participants, the **most recent window** of messages with their attachments' text (newest first, then put back in order: ≤ 500 messages, ≈ 240,000 characters, `history-window.ts`; older ones counted for the model's note — Mission 07, R2), the company's model rules, its AI switches (images, web search: one read), the pending attachments; once the conversation is known: company, client, locale, Hide settings. Then app run (`resolveRunAgent`) or "@Albert" (`assistantMention`) | `turnScope` | sync |
 | 3 | intent | What is answered (new message, Regenerate, Confronter), attachments checked, mention (`parseMention`), AI requested (group rule), image intent (rules) | `turnIntent` | sync |
 | 4 | model | Mention / choice / app's models → the engine's gate `gateModelCall` (`resolveModel(Avoiding)`; Auto → `routeRequest`: rules, no AI, tiers light → medium → advanced with escalation, models reported down skipped — Missions 09–10) with the quota (`my_quota_status`) read side by side; model refusal first, then credits; blocked → 402 + `logBlockedRequest`. Regenerate of an Auto answer asks one tier up. Confronter → `planConfrontation` (estimate, reuses the rules read). The conversation's model choice saved (awaited before the turn runs) | `turnModel`, `providers/server/{call-model,models,health}.ts`, `router.ts`, `usage/server/quota.ts` | sync |
