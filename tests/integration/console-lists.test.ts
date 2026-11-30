@@ -8,26 +8,33 @@ import { createCompany, createUser, makePlatformAdmin, sql, type TestUser } from
  * get an error, not an empty answer; the columns are metadata (names, plans, counts, credits), never content; the
  * search is literal (LIKE's wildcards typed by a person match themselves).
  */
-let platform: TestUser, owner: TestUser, other: TestUser;
+let platform: TestUser, owner: TestUser, other: TestUser, third: TestUser;
 let company: string, otherCompany: string;
 const run = Date.now().toString(36);
 
 beforeAll(async () => {
-  [platform, owner, other] = await Promise.all([createUser("lists-platform", "Platform"), createUser("lists-owner", "Owner"), createUser("lists-other", "Other")]);
+  [platform, owner, other, third] = await Promise.all([
+    createUser("lists-platform", "Platform"),
+    createUser("lists-owner", "Owner"),
+    createUser("lists-other", "Other"),
+    createUser("lists-third", "Third"),
+  ]);
   await makePlatformAdmin(platform);
   company = await createCompany(owner, `Liste ${run} 100% Bio`);
   otherCompany = await createCompany(other, `Liste ${run} Atelier_Nord`);
+  // What "Atelier_Nord" would match if "_" were a wildcard.
+  await createCompany(third, `Liste ${run} AtelierXNord`);
 });
 
 describe("our console's companies, page by page", () => {
   it("pages the list newest first with the number of matching companies, searched by name or Owner e-mail", async () => {
-    const { data: page, error } = await platform.client.rpc("platform_companies_page", { p_query: `Liste ${run}`, p_limit: 1, p_offset: 0 });
+    const { data: page, error } = await platform.client.rpc("platform_companies_page", { p_query: `Liste ${run}`, p_limit: 2, p_offset: 0 });
     expect(error).toBeNull();
-    expect(page).toHaveLength(1);
-    expect(page![0].id).toBe(otherCompany);
-    expect(Number(page![0].total)).toBe(2);
-    const second = await platform.client.rpc("platform_companies_page", { p_query: `Liste ${run}`, p_limit: 1, p_offset: 1 });
-    expect(second.data!.map((r) => r.id)).toEqual([company]);
+    expect(page).toHaveLength(2);
+    expect(page![1].id).toBe(otherCompany);
+    expect(Number(page![0].total)).toBe(3);
+    const last = await platform.client.rpc("platform_companies_page", { p_query: `Liste ${run}`, p_limit: 2, p_offset: 2 });
+    expect(last.data!.map((r) => r.id)).toEqual([company]);
     // By the Owner's e-mail.
     const byEmail = await platform.client.rpc("platform_companies_page", { p_query: owner.email, p_limit: 50 });
     expect(byEmail.data!.map((r) => r.id)).toEqual([company]);
@@ -46,7 +53,7 @@ describe("our console's companies, page by page", () => {
     const percent = await platform.client.rpc("platform_companies_page", { p_query: "100%", p_limit: 50 });
     expect(percent.data!.map((r) => r.id)).toContain(company);
     expect(percent.data!.every((r) => r.name.includes("100%"))).toBe(true);
-    const underscore = await platform.client.rpc("platform_companies_page", { p_query: "Atelier_Nord", p_limit: 50 });
+    const underscore = await platform.client.rpc("platform_companies_page", { p_query: `${run} Atelier_Nord`, p_limit: 50 });
     expect(underscore.data!.map((r) => r.id)).toEqual([otherCompany]);
     const none = await platform.client.rpc("platform_companies_page", { p_query: `${run}%%%zz`, p_limit: 50 });
     expect(none.data).toEqual([]);
