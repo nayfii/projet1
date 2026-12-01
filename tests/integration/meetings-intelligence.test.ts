@@ -1,4 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { formRequest } from "../helpers/http";
 import { addMember, createClientRecord, createCompany, createUser, makePlatformAdmin, serviceClient, sql, type TestUser } from "../helpers/supabase";
 import type { MemberContext } from "@/lib/auth/guards";
 
@@ -95,7 +96,7 @@ function partRequest(meetingId: string, seq: number) {
   form.append("seq", String(seq));
   form.append("durationMs", "60000");
   form.append("audio", new Blob([webm(seq)], { type: "audio/webm" }), `part-${seq}.webm`);
-  return new Request(`http://localhost/api/meetings/${meetingId}/parts`, { method: "POST", body: form });
+  return formRequest(`http://localhost/api/meetings/${meetingId}/parts`, form);
 }
 const meetingRow = async (id: string) =>
   (await sql<{ status: string; report: Record<string, unknown> | null; speaker_source: string | null; meeting_type: string | null }>("select status, report, speaker_source, meeting_type from public.meetings where id = $1", [id]))[0];
@@ -109,7 +110,7 @@ async function importedMeeting(user: TestUser, title: string, lines: [string, st
   const vtt = ["WEBVTT", "", ...lines.flatMap(([who, text], i) => [`00:00:${String(i * 5 + 1).padStart(2, "0")}.000 --> 00:00:${String(i * 5 + 4).padStart(2, "0")}.000`, `<v ${who}>${text}`, ""])].join("\n");
   const form = new FormData();
   form.append("file", new Blob([vtt]), "reunion.vtt");
-  const response = await postImport(new Request(`http://localhost/api/meetings/${id}/import`, { method: "POST", body: form }), params(id));
+  const response = await postImport(await formRequest(`http://localhost/api/meetings/${id}/import`, form), params(id));
   expect(response.status).toBe(200);
   await settle();
   expect((await meetingRow(id)).status).toBe("ready");
@@ -152,7 +153,7 @@ describe("speakers", () => {
     as(olivier);
     const created = await actions.createMeetingAction({ source: "recording", title: "Point hebdo" });
     recording = created.ok && created.data ? created.data.id : "";
-    for (const seq of [0, 1, 2]) expect((await postPart(partRequest(recording, seq), params(recording))).status).toBe(200);
+    for (const seq of [0, 1, 2]) expect((await postPart(await partRequest(recording, seq), params(recording))).status).toBe(200);
     await settle();
     expect((await postFinish(new Request("http://localhost"), params(recording))).status).toBe(200);
     await settle();

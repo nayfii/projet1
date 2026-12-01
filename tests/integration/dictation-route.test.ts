@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { formRequest } from "../helpers/http";
 import { addMember, createCompany, createUser, serviceClient, sql, type TestUser } from "../helpers/supabase";
 
 /**
@@ -30,7 +31,7 @@ const part = (audio: Uint8Array<ArrayBuffer> = webm(), extra: Record<string, str
   const form = new FormData();
   form.append("audio", new Blob([audio], { type: "audio/webm" }), "dictation.webm");
   for (const [key, value] of Object.entries({ seconds: "3.2", locale: "fr", ...extra })) form.append(key, value);
-  return new Request("http://localhost/api/dictation", { method: "POST", body: form });
+  return formRequest("http://localhost/api/dictation", form);
 };
 const settle = async () => {
   await Promise.all(state.after.splice(0));
@@ -50,7 +51,7 @@ afterAll(() => vi.unstubAllEnvs());
 describe("dictation endpoint", () => {
   it("turns a part into text, says how long the server took, and counts usage without the text", async () => {
     as(member, "member");
-    const response = await POST(part());
+    const response = await POST(await part());
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(body).toMatchObject({ ok: true, test: true });
@@ -70,13 +71,13 @@ describe("dictation endpoint", () => {
   it("refuses a file that is not a recording, and a recording claimed longer than the limit", async () => {
     as(member, "member");
     const pdf = new TextEncoder().encode("%PDF-1.7 not audio");
-    expect((await (await POST(part(pdf))).json()).error).toBe("invalid_audio");
-    expect((await (await POST(part(webm(), { seconds: "999" }))).json()).error).toBe("too_long");
+    expect((await (await POST(await part(pdf))).json()).error).toBe("invalid_audio");
+    expect((await (await POST(await part(webm(), { seconds: "999" }))).json()).error).toBe("too_long");
   });
 
   it("is refused to someone signed out", async () => {
     state.member = null;
-    const response = await POST(part());
+    const response = await POST(await part());
     expect(response.status).toBe(403);
     expect((await response.json()).error).toBe("forbidden");
   });
@@ -86,7 +87,7 @@ describe("dictation endpoint", () => {
     expect((await owner.client.rpc("admin_set_ai_features", { p_company: company, p_dictation_enabled: false })).error).toBeNull();
     as(member, "member");
     const before = (await usageRows()).length;
-    const response = await POST(part());
+    const response = await POST(await part());
     expect(response.status).toBe(403);
     expect((await response.json()).error).toBe("disabled");
     await settle();
@@ -101,7 +102,7 @@ describe("dictation endpoint", () => {
     await serviceClient().from("usage_events").insert({ company_id: company, user_id: owner.id, feature: "chat", credits: 10, status: "ok" });
     as(member, "member");
     const before = (await usageRows()).length;
-    const response = await POST(part());
+    const response = await POST(await part());
     expect(response.status).toBe(402);
     expect((await response.json()).error).toBe("quota");
     await settle();

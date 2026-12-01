@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import { formRequest } from "../helpers/http";
 import { addMember, anonClient, createCompany, createUser, sql, type TestUser } from "../helpers/supabase";
 
 /**
@@ -98,7 +99,7 @@ describe("the AI routes refuse clearly once the limit is reached", () => {
     await fill(bob, "dictation");
     const form = new FormData();
     form.append("audio", new Blob([new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3])], { type: "audio/webm" }), "d.webm");
-    const refused = await dictation(new Request("http://localhost/api/dictation", { method: "POST", body: form }));
+    const refused = await dictation(await formRequest("http://localhost/api/dictation", form));
     expect(refused.status).toBe(429);
     expect(Number(refused.headers.get("retry-after"))).toBeGreaterThanOrEqual(1);
     expect(await refused.json()).toMatchObject({ ok: false, error: "rate_limited" });

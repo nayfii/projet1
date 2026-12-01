@@ -45,7 +45,10 @@ export async function uploadVideo(conversationId: string, file: File): Promise<{
   const path = `${conversationId}/${crypto.randomUUID()}.${ext}`;
   // Loaded when a clip is sent, not with the pages that can send one (the chat imports this module).
   const { createBrowserSupabase } = await import("@/lib/supabase/client");
-  const { error } = await createBrowserSupabase().storage.from("render-media").upload(path, file, { contentType: VIDEO_TYPES[ext].mime, upsert: false });
+  // A file is stored with its own type (the `contentType` option applies to raw bytes only): sent with ours, not the
+  // browser's guess, which can be empty or another name for the format and would be refused by the bucket's list.
+  const typed = file.slice(0, file.size, VIDEO_TYPES[ext].mime);
+  const { error } = await createBrowserSupabase().storage.from("render-media").upload(path, typed, { upsert: false });
   if (error) return null;
   const response = await fetch(`/api/conversations/${conversationId}/videos`, {
     method: "POST",

@@ -2,6 +2,7 @@ import { after } from "next/server";
 import { z } from "zod";
 import { memberOrNull } from "@/lib/auth/guards";
 import { createClient } from "@/lib/supabase/server";
+import { refuseUploadSize } from "@/lib/upload-size";
 import { sniffAudioType } from "@/modules/dictation/files";
 import { extensionOf, MEETING_LIMITS, sniffVideoType, TRANSCRIPT_EXTENSIONS, type TranscriptExtension } from "@/modules/meetings/rules";
 import { partError, readTranscriptFile } from "@/modules/meetings/server/http";
@@ -36,7 +37,8 @@ export async function POST(request: Request, ctx: RouteContext<"/api/meetings/[i
   if (!limit.ok) return rateLimitedResponse(limit.retryAfter, { ok: false });
 
   if ((request.headers.get("content-type") ?? "").startsWith("multipart/form-data")) {
-    if (Number(request.headers.get("content-length") ?? 0) > MEETING_LIMITS.transcriptMaxBytes + 64 * 1024) return json({ ok: false, error: "too_large" }, 413);
+    const tooLarge = refuseUploadSize(request, MEETING_LIMITS.transcriptMaxBytes, "too_large", { ok: false });
+    if (tooLarge) return tooLarge;
     const form = await request.formData().catch(() => null);
     const file = form?.get("file");
     if (!(file instanceof File)) return json({ ok: false, error: "validation" }, 400);

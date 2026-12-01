@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { memberOrNull } from "@/lib/auth/guards";
 import { createClient } from "@/lib/supabase/server";
+import { refuseUploadSize } from "@/lib/upload-size";
 import { ATTACHMENT_TYPES, extensionOf, MAX_ATTACHMENT_BYTES } from "@/modules/documents/file-types";
 import { contentMatchesExtension, extractText } from "@/modules/documents/server/extract";
 import { detectSensitive } from "@/modules/hide/detect";
@@ -11,11 +12,14 @@ import { loadDetectionLists } from "@/modules/hide/server/masker";
  * Uploads one file to a conversation. Checks type, size and content on our server, extracts the
  * text of documents here (nothing is sent to an AI to read the file), then stores the file in the
  * private bucket with the user's own session (Storage RLS: conversation participants only).
+ * The declared size is checked before the form is read (a body without one, or too long, is never read).
  */
 export async function POST(request: Request, ctx: RouteContext<"/api/conversations/[id]/attachments">) {
   const member = await memberOrNull();
   if (!member) return Response.json({ error: "forbidden" }, { status: 403 });
   const { id: conversationId } = await ctx.params;
+  const tooLarge = refuseUploadSize(request, MAX_ATTACHMENT_BYTES, "attachment_too_large");
+  if (tooLarge) return tooLarge;
 
   const supabase = await createClient();
   const { data: conversation } = await supabase

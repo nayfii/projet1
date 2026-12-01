@@ -2,6 +2,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Json } from "@/lib/supabase/database.types";
 import type { CatalogModel } from "@/modules/providers/catalog";
+import type { GeneratedImageType } from "@/modules/images/types";
 import type { SourceProof } from "@/modules/memory/types";
 import type { ConversationSummary } from "../summary";
 
@@ -203,7 +204,7 @@ export async function saveGeneratedImage(input: {
   messageId: string;
   userId: string;
   bytes: Uint8Array;
-  mediaType: "image/png" | "image/jpeg" | "image/webp";
+  mediaType: GeneratedImageType;
 }): Promise<{ id: string; filename: string } | null> {
   const admin = createAdminClient();
   const ext = input.mediaType === "image/jpeg" ? "jpg" : input.mediaType === "image/webp" ? "webp" : "png";

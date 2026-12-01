@@ -90,7 +90,7 @@ describe("group conversations: history on join", () => {
       excerpt: "Un budget de mission standard est de 20 000 euros.",
     });
     if (source.error) throw source.error;
-    const upload = await service.storage.from("chat-attachments").upload(path(), new Blob(["Note confidentielle"]), { contentType: "text/plain" });
+    const upload = await service.storage.from("chat-attachments").upload(path(), new Blob(["Note confidentielle"], { type: "text/plain" }));
     if (upload.error) throw upload.error;
     const file = await service.from("conversation_attachments").insert({
       conversation_id: conversation,

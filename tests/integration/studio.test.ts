@@ -123,7 +123,7 @@ describe("documents", () => {
   it("keep their images in a private bucket our team reads, and nobody else", async () => {
     const { data: doc } = await team.client.from("scale_documents").insert({ title: `Images ${run}` }).select("id").single();
     const path = `doc/${doc!.id}/${crypto.randomUUID()}.png`;
-    expect((await team.client.storage.from("scale-files").upload(path, new Blob(["png"]), { contentType: "image/png" })).error).toBeNull();
+    expect((await team.client.storage.from("scale-files").upload(path, new Blob(["png"], { type: "image/png" }))).error).toBeNull();
     expect((await team.client.storage.from("scale-files").createSignedUrl(path, 60)).error).toBeNull();
     expect((await owner.client.storage.from("scale-files").createSignedUrl(path, 60)).error).not.toBeNull();
   });

@@ -1,6 +1,7 @@
 import { after } from "next/server";
 import { memberOrNull } from "@/lib/auth/guards";
 import { createClient } from "@/lib/supabase/server";
+import { refuseUploadSize } from "@/lib/upload-size";
 import { getMyQuota } from "@/modules/usage/server/quota";
 import { rateLimitedResponse, takeRateLimit } from "@/modules/usage/server/rate-limit";
 import { dictationRate, logBlockedRequest, recordUsage } from "@/modules/usage/server/record";
@@ -25,7 +26,8 @@ export async function POST(request: Request) {
   if (!member) return fail("forbidden", 403);
   const userId = member.user.id;
   const companyId = member.active.companyId;
-  if (Number(request.headers.get("content-length") ?? 0) > DICTATION_MAX_BYTES + 64 * 1024) return fail("too_large", 413);
+  const tooLarge = refuseUploadSize(request, DICTATION_MAX_BYTES, "too_large", { ok: false });
+  if (tooLarge) return tooLarge;
 
   // The checks run side by side (each is a short trip to the database), while the recording arrives.
   const supabase = await createClient();

@@ -14,6 +14,8 @@ import {
   MILESTONE_COLUMNS,
   MILESTONE_STATUSES,
   PRIORITIES,
+  STUDIO_IMAGE_MAX_BYTES,
+  STUDIO_IMAGE_TYPES,
   TASK_COLUMNS,
   TASK_STATUSES,
   type Category,
@@ -23,6 +25,7 @@ import {
   type StudioDocument,
   type StudioError,
   type StudioResult,
+  type StudioImageType,
   type StudioSnapshot,
   type Task,
 } from "../types";
@@ -346,11 +349,8 @@ export async function searchDocuments(query: string): Promise<StudioResult<Conte
 
 // ─── Images in documents ────────────────────────────────────────────────────
 
-const IMAGE_TYPES: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp" };
-const IMAGE_MAX_BYTES = 8 * 1024 * 1024;
-
 /** Recognises an image by its first bytes, never by its name or the type the browser claims. */
-function sniffImage(bytes: Uint8Array): string | null {
+function sniffImage(bytes: Uint8Array): StudioImageType | null {
   const ascii = (from: number, to: number) => String.fromCharCode(...bytes.slice(from, to));
   if (bytes[0] === 0x89 && ascii(1, 4) === "PNG") return "image/png";
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
@@ -365,13 +365,13 @@ export async function uploadImage(form: FormData): Promise<StudioResult<{ path: 
   if (!t) return fail("forbidden");
   const documentId = form.get("document_id");
   const file = form.get("file");
-  if (typeof documentId !== "string" || !id.safeParse(documentId).success || !(file instanceof File) || file.size === 0 || file.size > IMAGE_MAX_BYTES) return fail("validation");
+  if (typeof documentId !== "string" || !id.safeParse(documentId).success || !(file instanceof File) || file.size === 0 || file.size > STUDIO_IMAGE_MAX_BYTES) return fail("validation");
   const bytes = new Uint8Array(await file.arrayBuffer());
   const type = sniffImage(bytes);
   if (!type) return fail("validation");
   const { data: doc } = await t.db.from("scale_documents").select("id").eq("id", documentId).maybeSingle();
   if (!doc) return fail("not_found");
-  const path = `doc/${documentId}/${crypto.randomUUID()}.${IMAGE_TYPES[type]}`;
+  const path = `doc/${documentId}/${crypto.randomUUID()}.${STUDIO_IMAGE_TYPES[type]}`;
   const { error } = await t.db.storage.from("scale-files").upload(path, bytes, { contentType: type });
   return error ? fail("unknown") : { ok: true, data: { path } };
 }

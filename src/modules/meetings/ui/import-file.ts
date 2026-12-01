@@ -64,7 +64,10 @@ export async function importMeetingFile(file: File): Promise<{ ok: true; id: str
     const path = `${id}/source/${crypto.randomUUID()}.${extensionOf(file.name) || (kind === "video" ? "mp4" : "mp3")}`;
     // Loaded when a file is imported, not with the page.
     const { createBrowserSupabase } = await import("@/lib/supabase/client");
-    const { error } = await createBrowserSupabase().storage.from("meeting-media").upload(path, file, { contentType: storedType(file, kind), upsert: false });
+    // A file is stored with its own type (the `contentType` option applies to raw bytes only): sent with ours, not the
+    // browser's guess, which can be empty or another name for the format and would be refused by the bucket's list.
+    const typed = file.slice(0, file.size, storedType(file, kind));
+    const { error } = await createBrowserSupabase().storage.from("meeting-media").upload(path, typed, { upsert: false });
     if (error) return fail("upload_failed");
     response = await fetch(`/api/meetings/${id}/import`, {
       method: "POST",

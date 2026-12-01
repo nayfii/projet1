@@ -78,6 +78,14 @@ export type StudioSnapshot = {
 export type StudioError = "forbidden" | "not_found" | "validation" | "conflict" | "unknown";
 export type StudioResult<T = undefined> = { ok: true; data: T } | { ok: false; error: StudioError; current?: unknown };
 
+/**
+ * Images added to a Knowledge document (`uploadImage`), recognised by their first bytes: the type → the file's
+ * extension. The `scale-files` bucket accepts these types only (migration 20261201200001; a unit test compares them).
+ */
+export const STUDIO_IMAGE_TYPES = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp" } as const;
+export type StudioImageType = keyof typeof STUDIO_IMAGE_TYPES;
+export const STUDIO_IMAGE_MAX_BYTES = 8 * 1024 * 1024;
+
 /** What the side panel shows (`?open=task:<id>`). */
 export const PANEL_KINDS = ["task", "milestone"] as const;
 export type PanelKind = (typeof PANEL_KINDS)[number];
