@@ -14,7 +14,10 @@ const TURN_CONTEXT = "[Context for this message, added by the workspace";
  * Its answers start with "[TEST]" so a simulated answer can never be mistaken for a real one.
  * Writing "[[fail:<code>]]" in a message simulates that provider error (e.g. [[fail:rate_limited]]);
  * "[[fail:<code>@<provider>]]" fails only with that provider (e.g. [[fail:unavailable@google]]); several can be written.
+ * "[[fail-mid:<code>]]" (or "[[fail-mid:<code>@<provider>]]") writes the start of the answer, then fails with that error:
+ * a provider cut off mid-answer, after the first words (no stand-in model can take over then).
  * "[[slow]]" writes the answer slowly (about 3 seconds), to test what happens mid-answer.
+ * "[[files]]" lists the attached files the model received in the whole conversation (scenario A: files survive a switch).
  * Connected apps (Mission 18): when tools are offered, "[[plugin]]" calls our tool with the first app listed
  * for this message, "[[plugin:<capability> {json}]]" with that capability and input; the answer quotes what
  * came back (as received: placeholders, data tags), like a real model reading a tool result.
@@ -176,6 +179,12 @@ export function createFakeProvider(id: ProviderId): ChatProvider {
       // Memory passages are numbered "[S1] …" in the system prompt: cite the first one, like a real model would.
       const passages = [...prompt.matchAll(/^\[S(\d+)\] /gm)].length;
       const images = request.messages.flatMap((m) => m.content).filter((p) => p.type === "image").length;
+      // "[[files]]": every attached file whose text reached the model, from any message of the conversation.
+      const files = [
+        ...new Set(request.messages.flatMap((m) => m.content.flatMap((p) => (p.type === "text" ? [...p.text.matchAll(/<data source="attachment" name="([^"]*)">/g)].map((f) => f[1]) : [])))),
+      ];
+      // "[[fail-mid:<code>]]": the provider stops with that error once the start of the answer is written.
+      const failMid = [...text.matchAll(/\[\[fail-mid:([a-z_]+)(?:@([a-z]+))?\]\]/g)].find((m) => !m[2] || m[2] === id)?.[1] ?? null;
       // Deep research's report (CHAT_PARITY 17.4): written from the steps' notes, citing the pages and the memory as told.
       if (text.includes("[Deep research: write the report]")) {
         const steps = [...text.matchAll(/^Step \d+: (.+)$/gm)].map((m) => m[1]);
@@ -268,6 +277,7 @@ export function createFakeProvider(id: ProviderId): ChatProvider {
         "",
         `- Messages received: ${request.messages.length} (${userTurns} from people)`,
         `- Images received: ${images}`,
+        ...(text.includes("[[files]]") ? [`- Files received: ${files.join(", ") || "none"}`] : []),
         `- Your last message had ${text.length} characters.`,
         // Shows exactly what the model received (with Hide, placeholders instead of sensitive values).
         // (Fences are flattened so an echoed block never opens a real one in the answer.)
@@ -282,6 +292,8 @@ export function createFakeProvider(id: ProviderId): ChatProvider {
         // Artifacts: "[[invoice]]", "[[revise]]", "[[slides]]", "[[sheet]]" ask for a document, its new
         // version (same id), a presentation or a spreadsheet, written in blocks like a real model would.
         ...(text.includes("[[invoice]]") ? ["", ...sampleInvoice(false)] : []),
+        // "[[proposal]]": an app's commercial proposal written as a document (real models are told to: system prompt).
+        ...(text.includes("[[proposal]]") ? ["", ...sampleProposal(text)] : []),
         ...(text.includes("[[revise]]") ? ["", ...sampleInvoice(true)] : []),
         ...(text.includes("[[slides]]") ? ["", ...SAMPLE_SLIDES] : []),
         ...(text.includes("[[sheet]]") ? ["", ...SAMPLE_SHEET] : []),
@@ -319,10 +331,16 @@ export function createFakeProvider(id: ProviderId): ChatProvider {
       const limitChars = Math.max(1, Math.floor(request.maxOutputTokens * 3.5));
       const cut = answer.length > limitChars;
       const written = cut ? answer.slice(0, limitChars) : answer;
-      for (const word of written.split(/(?<=\s)/)) {
+      const words = written.split(/(?<=\s)/);
+      for (const [i, word] of words.entries()) {
         if (signal.aborted) return;
         await new Promise((resolve) => setTimeout(resolve, text.includes("[[slow]]") ? 80 : 8));
         yield { type: "text", delta: word };
+        // "[[fail-mid:<code>]]": cut off after the first sentence's words, like a provider dropping a stream.
+        if (failMid && i === Math.min(7, words.length - 1)) {
+          yield { type: "error", error: { code: failMid as ProviderErrorCode, retryable: failMid === "rate_limited" } };
+          return;
+        }
       }
       const input =
         estimateTokens(request.system) +
@@ -730,6 +748,47 @@ function latestArtifact(messages: ChatMessage[], id: string) {
   const key = artifactKey(id);
   const found = messages.flatMap((m) => m.content.flatMap((p) => (p.type === "text" ? artifactsIn(p.text) : []))).filter((a) => a.key === key);
   return found.at(-1) ?? null;
+}
+
+/**
+ * A commercial proposal as an artifact (scenario O: the Proposal Writer's answer), from the app's first message as
+ * received ("Client : …", then the fields' text): the client's name in the title, the needs in the context.
+ */
+function sampleProposal(text: string): string[] {
+  const client = /^Client\s*:\s*(.+)$/m.exec(text)?.[1]?.trim() || "[TEST] Client";
+  const needs = text
+    .replace(/\[\[proposal\]\]/g, "")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l && !/^Client\s*:/.test(l) && !/:$/.test(l))
+    .join(" ")
+    .slice(0, 300);
+  return [
+    "[TEST] Voici la proposition.",
+    "",
+    "````artifact-document",
+    "id: proposition-test",
+    `title: [TEST] Proposition commerciale — ${client}`,
+    "",
+    `# Proposition commerciale — ${client}`,
+    "",
+    "## Contexte et besoins",
+    "",
+    needs || "[TEST] Besoins à préciser.",
+    "",
+    "## Solution proposée",
+    "",
+    "- [TEST] Un atelier de cadrage, puis la mise en œuvre en deux étapes.",
+    "",
+    "## Prix",
+    "",
+    "[TEST] [à compléter]",
+    "",
+    "## Prochaines étapes",
+    "",
+    "- [TEST] Valider la proposition ensemble.",
+    "````",
+  ];
 }
 
 /** A test invoice as an artifact; the revision changes the quantity and the total, same id. */
