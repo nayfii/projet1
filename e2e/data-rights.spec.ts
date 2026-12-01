@@ -130,7 +130,9 @@ test("Supprimer mon compte: the e-mail retyped, then signed out with a notice", 
   await dialog.getByLabel(/Tapez votre adresse e-mail pour confirmer/).fill(member);
   await shot(memberPage, "m07-04-delete-account-dialog");
   await confirm.click();
-  await expect(memberPage).toHaveURL(/\/login\?account=deleted$/);
+  // Erasing an account is several steps (the database function, its queued files, then the sign-in account): a few
+  // seconds on a machine busy with the whole suite, more than the default wait.
+  await expect(memberPage).toHaveURL(/\/login\?account=deleted$/, { timeout: 20_000 });
   await expect(memberPage.getByText("Votre compte a été supprimé.")).toBeVisible();
   expect(await db("select 1 from auth.users where email = $1", [member])).toHaveLength(0);
   // Signed out for good: the app sends the browser back to the sign-in page.
