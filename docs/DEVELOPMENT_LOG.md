@@ -25,6 +25,14 @@ Details stay in the domain docs and docs/STATUS.md; this is the chronological tr
   `e2e/large-uploads.spec.ts` (6 MB in the chat and in a memory, a 2 MB Studio image, former routes answered 413);
   the upload steps of `e2e/chat`, `memory`, `hide`, `agents` now wait for the confirmation. Three checks were removed
   on purpose once each (right at confirmation, first bytes, stored size; the ticket's owner): the tests failed each time.
+- **Checks** (on `464c63b`): typecheck, lint, unit 1,295, build clean; integration 648 passed / 6 skipped and 1 failure
+  that is not this change — `workflow-chat.test.ts` "the cost estimate per run…" fails the same way with `5fd01ee`'s code
+  against the same local database (Auto picks `gemini-flash-lite`, then `claude-haiku-5-5` once the test doubles the
+  first one's price: the routing depends on what the shared database has accumulated; it passed in the run before).
+  E2E on port 4100: `large-uploads` 3/3 three times in a row, then chat, memory, hide, agents, scenario-a, study-blocks,
+  meetings (with the worker bundle built: 13/13, the video import included), video 76 passed + launch 14/14 (its
+  e-mail links mapped to the port with Chromium's host rules), and a last pass on the final build (large-uploads,
+  memory, chat, hide: 33/33).
 - **Performance**: `/chat` first load 495,746 → 495,743 B gzip; the upload helper is a 644 B lazy chunk
   (docs/PERFORMANCE_BASELINE.md §7.24).
 - **Found on the way**: a reader of a conversation could put files into its folder through the storage API (policy
