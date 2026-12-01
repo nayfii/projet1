@@ -28,7 +28,7 @@ const { addTaskAction, deleteTaskAction, setTaskDoneAction } = await import("@/m
 const { setActionDoneAction } = await import("@/modules/meetings/server/intelligence-actions");
 const { loadCompanyTodos } = await import("@/modules/organizations/server/company-todos");
 const { listMembers } = await import("@/modules/organizations/server/queries");
-const { appsBriefing } = await import("@/modules/integrations/server/briefing");
+const { appsBriefing, settledAppsBriefing } = await import("@/modules/integrations/server/briefing");
 const { loadAppsBriefingAction } = await import("@/modules/home/server/briefing-actions");
 const { GET: connect } = await import("@/app/api/integrations/[provider]/connect/route");
 const { GET: callback } = await import("@/app/api/integrations/[provider]/callback/route");
@@ -274,6 +274,8 @@ describe("Agenda et e-mails", () => {
     // Test mode: the simulated mailbox could be connected; no calendar can be anywhere here (no OAuth app registered).
     expect(before.email.state).toBe("not_connected");
     expect(before.calendar.state).toBe("unavailable");
+    // Settled by our own records: the page draws it with its first paint, no provider asked.
+    expect(await settledAppsBriefing(as(nathalie))).toEqual(before);
     as(nathalie);
     const start = await connect(new Request("https://app.test/api/integrations/simulated/connect?scope=personal&apps=sim_mail"), { params: Promise.resolve({ provider: "simulated" }) } as never);
     const back = await callback(new Request(new URL(start.headers.get("location")!).toString()), { params: Promise.resolve({ provider: "simulated" }) } as never);
@@ -281,6 +283,8 @@ describe("Agenda et e-mails", () => {
     const after = await appsBriefing(as(nathalie));
     expect(after.email.state).toBe("ok");
     expect(after.email.state === "ok" && after.email.items.map((m) => m.title)).toEqual(["[TEST] Devis Lumen — validé", "[TEST] Planning de la semaine"]);
+    // A mailbox to read: the page leaves it to the browser (a slow provider never holds the page).
+    expect(await settledAppsBriefing(as(nathalie))).toBeNull();
     // The page asks it through its action, with the person's own session; nobody signed in gets nothing.
     as(nathalie);
     expect((await loadAppsBriefingAction())?.email).toMatchObject({ state: "ok", app: "Applis de test" });
@@ -288,5 +292,6 @@ describe("Agenda et e-mails", () => {
     expect(await loadAppsBriefingAction()).toBeNull();
     // Olivier's briefing does not read Nathalie's mailbox.
     expect((await appsBriefing(as(olivier))).email.state).toBe("not_connected");
+    expect((await settledAppsBriefing(as(olivier)))?.email.state).toBe("not_connected");
   });
 });

@@ -59,7 +59,13 @@ export function restOfToday(now: Date): { from: string; to: string } {
   return { from: now.toISOString(), to: new Date(now.getTime() - elapsed + 86_400_000).toISOString() };
 }
 
-export async function appsBriefing(ctx: MemberContext, limit = 5): Promise<Record<Kind, AppsBriefing>> {
+type Read = { provider: ProviderId; capability: string; app: string; connectionId: string };
+
+/**
+ * What our own records already say, per kind (two database reads, no provider asked): nothing to connect here
+ * yet, nothing connected by this person, or the connection to read.
+ */
+async function briefingPlan(ctx: MemberContext): Promise<Record<Kind, Extract<AppsBriefing, { state: "unavailable" | "not_connected" }> | Read>> {
   const supabase = await createClient();
   const [availability, { data: mine }] = await Promise.all([
     providerAvailability(ctx.active.companyId),
@@ -67,16 +73,37 @@ export async function appsBriefing(ctx: MemberContext, limit = 5): Promise<Recor
     supabase.from("integration_connections").select("id, provider, apps, status").eq("company_id", ctx.active.companyId).eq("owner_id", ctx.user.id).eq("status", "active").limit(20),
   ]);
   const ready = new Set(availability.filter((a) => a.ready).map((a) => a.id));
-  const now = new Date();
-
-  const one = async (kind: Kind): Promise<AppsBriefing> => {
+  const plan = (kind: Kind) => {
     const reads = homeReads(kind).filter((r) => ready.has(r.provider));
-    if (reads.length === 0) return { state: "unavailable" };
+    if (reads.length === 0) return { state: "unavailable" } as const;
     const pick = reads.flatMap((r) => {
       const c = (mine ?? []).find((m) => m.provider === r.provider && isProviderId(m.provider) && m.apps.includes(r.app));
       return c ? [{ ...r, connectionId: c.id }] : [];
     })[0];
-    if (!pick) return { state: "not_connected" };
+    return pick ?? ({ state: "not_connected" } as const);
+  };
+  return { calendar: plan("calendar"), email: plan("email") };
+}
+
+const settled = (p: AppsBriefing | Read): p is AppsBriefing => "state" in p;
+
+/**
+ * The briefing when our own records settle it (no app to read for either kind: none can be connected yet, or the
+ * person connected none), so the home page draws it with its first paint; null when a mailbox or a calendar must be
+ * asked, which the browser does once the page is shown (`loadAppsBriefingAction`).
+ */
+export async function settledAppsBriefing(ctx: MemberContext): Promise<Record<Kind, AppsBriefing> | null> {
+  const plan = await briefingPlan(ctx);
+  return settled(plan.calendar) && settled(plan.email) ? { calendar: plan.calendar, email: plan.email } : null;
+}
+
+export async function appsBriefing(ctx: MemberContext, limit = 5): Promise<Record<Kind, AppsBriefing>> {
+  const plan = await briefingPlan(ctx);
+  const now = new Date();
+
+  const one = async (kind: Kind): Promise<AppsBriefing> => {
+    const pick = plan[kind];
+    if (settled(pick)) return pick;
     const input = kind === "calendar" ? { ...restOfToday(now), limit } : { query: "", limit };
     const started = performance.now();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -95,4 +122,12 @@ export async function appsBriefing(ctx: MemberContext, limit = 5): Promise<Recor
 
   const [calendar, email] = await Promise.all([one("calendar"), one("email")]);
   return { calendar, email };
+}
+
+export type AppsBriefingView = Record<Kind, AppsBriefing & { app: string | null }>;
+
+/** The briefing with each app's name, as the home card shows it. */
+export function briefingView(briefing: Record<Kind, AppsBriefing>): AppsBriefingView {
+  const named = (b: AppsBriefing) => ({ ...b, app: b.state === "ok" || b.state === "error" ? PROVIDERS[b.provider].name : null });
+  return { calendar: named(briefing.calendar), email: named(briefing.email) };
 }

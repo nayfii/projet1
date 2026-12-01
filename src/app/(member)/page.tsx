@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { getFormatter, getTranslations } from "next-intl/server";
 import { ArrowRightIcon, BriefcaseIcon, CalendarIcon, CheckIcon, CircleAlertIcon, DownloadIcon, FileTextIcon, HistoryIcon, KeyRoundIcon, ListChecksIcon, SparklesIcon, UsersIcon } from "lucide-react";
-import { requireMember } from "@/lib/auth/guards";
+import { requireMember, type MemberContext } from "@/lib/auth/guards";
 import { hasScope } from "@/lib/auth/context";
 import { cn } from "@/lib/utils";
 import { PageContainer } from "@/components/ui/page-header";
@@ -10,7 +10,8 @@ import { clientMessages } from "@/i18n/client-messages";
 import { MessagesScope } from "@/i18n/messages-scope";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { AppsBriefingCard } from "@/modules/home/ui/apps-briefing";
+import { AppsBriefingCard, AppsBriefingSkeleton } from "@/modules/home/ui/apps-briefing";
+import { briefingView, settledAppsBriefing } from "@/modules/integrations/server/briefing";
 import { loadSetup, preloadHome } from "@/modules/home/server/daily";
 import { AttentionSection, BriefingLine, ContinueSection, HomeCard, RowsSkeleton, ShortcutsSection, TodaySection } from "@/modules/home/ui/sections";
 
@@ -156,7 +157,9 @@ export default async function HomePage() {
               </Suspense>
             </HomeCard>
             <HomeCard id="home-apps-title" title={t("apps.title")} icon={<CalendarIcon />}>
-              <AppsBriefingCard />
+              <Suspense fallback={<AppsBriefingSkeleton />}>
+                <AppsBriefingSection ctx={ctx} />
+              </Suspense>
             </HomeCard>
             <HomeCard id="home-shortcuts-title" title={t("shortcuts.title")} icon={<SparklesIcon />}>
               <Suspense fallback={<RowsSkeleton rows={3} />}>
@@ -168,4 +171,14 @@ export default async function HomePage() {
       </PageContainer>
     </MessagesScope>
   );
+}
+
+/**
+ * "Agenda et e-mails": drawn with the page when our own records settle it (no app connected: the case of everyone
+ * until Google's and Microsoft's apps are approved), otherwise asked by the browser once the page is shown, so a
+ * slow mailbox never holds the page (PERFORMANCE_BASELINE §7.26).
+ */
+async function AppsBriefingSection({ ctx }: { ctx: MemberContext }) {
+  const settled = await settledAppsBriefing(ctx);
+  return <AppsBriefingCard settled={settled ? briefingView(settled) : null} />;
 }

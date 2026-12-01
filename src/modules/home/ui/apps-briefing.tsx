@@ -6,40 +6,48 @@ import { useFormatter, useTranslations } from "next-intl";
 import { CalendarIcon, MailIcon } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { runAction } from "@/lib/action-client";
-import { loadAppsBriefingAction, type AppsBriefingView } from "../server/briefing-actions";
+import type { AppsBriefingView } from "@/modules/integrations/server/briefing";
+import { loadAppsBriefingAction } from "../server/briefing-actions";
+
+/** The card's loading shape (also the page's while it works out whether there is anything to ask). */
+export function AppsBriefingSkeleton() {
+  return (
+    <div className="motion-fade-late space-y-3 px-5 pb-5 pt-1" aria-busy="true" data-testid="home-apps-loading">
+      {[0, 1].map((i) => (
+        <div key={i} className="space-y-1.5">
+          <Skeleton className="h-3.5 w-2/5" />
+          <Skeleton className="h-3 w-4/5" />
+        </div>
+      ))}
+    </div>
+  );
+}
 
 /**
- * "Agenda et e-mails" (Mission 26, scenario G): asked once the page is shown, so a mailbox or a calendar that
- * answers slowly never holds the page (each provider is cut at 4 s on our server). Without a connected app it says
- * why, in plain words; never invented events or e-mails.
+ * "Agenda et e-mails" (Mission 26, scenario G). Without a connected app, the page gives it already settled
+ * (`settled`, from our own records) and it shows with the page; with one, it is asked once the page is shown, so a
+ * mailbox or a calendar that answers slowly never holds the page (each provider is cut at 4 s on our server).
+ * Without a connected app it says why, in plain words; never invented events or e-mails.
  */
-export function AppsBriefingCard() {
+export function AppsBriefingCard({ settled = null }: { settled?: AppsBriefingView | null }) {
   const t = useTranslations("home.apps");
   const format = useFormatter();
-  const [view, setView] = React.useState<AppsBriefingView | null | "failed">(null);
+  const [asked, setAsked] = React.useState<AppsBriefingView | null | "failed">(null);
+  const view = settled ?? asked;
+  const ask = settled === null;
 
   React.useEffect(() => {
+    if (!ask) return;
     let live = true;
     void runAction(() => loadAppsBriefingAction())
-      .then((result) => live && setView(result ?? "failed"))
-      .catch(() => live && setView("failed"));
+      .then((result) => live && setAsked(result ?? "failed"))
+      .catch(() => live && setAsked("failed"));
     return () => {
       live = false;
     };
-  }, []);
+  }, [ask]);
 
-  if (view === null) {
-    return (
-      <div className="motion-fade-late space-y-3 px-5 pb-5 pt-1" aria-busy="true" data-testid="home-apps-loading">
-        {[0, 1].map((i) => (
-          <div key={i} className="space-y-1.5">
-            <Skeleton className="h-3.5 w-2/5" />
-            <Skeleton className="h-3 w-4/5" />
-          </div>
-        ))}
-      </div>
-    );
-  }
+  if (view === null) return <AppsBriefingSkeleton />;
   if (view === "failed") return <p className="px-5 pb-5 pt-1 text-xs text-muted-foreground">{t("failed")}</p>;
 
   const plugins = (
