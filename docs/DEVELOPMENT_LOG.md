@@ -3,6 +3,17 @@
 Newest first. One entry per significant piece of work: what, why, files, tests, performance, problems, next.
 Details stay in the domain docs and docs/STATUS.md; this is the chronological trail.
 
+## 2026-12-01 — Mission 28 pass 5 merged; the home's "Agenda et e-mails" drawn with the page
+- **Merged** pass 5 (de4ccd7). On the merged tree: typecheck, lint, unit 1,302, integration 649 (6 skipped), build, full
+  e2e 304 passed, 29 skipped on purpose, 1 failed: `data-rights.spec.ts` "Supprimer mon compte" waited 5 s for the
+  erasure on a machine busy with the whole suite; alone the file passes 7/7, and the wait is now 20 s (70b8e00).
+- **Home (8e38e6e)**: §7.25 §5 left the member home's low-end usable at 5.5 s (budget 2.2 s), waiting for "Agenda et
+  e-mails" to be asked by the browser. Without a connected mailbox or calendar (everyone's case today), the server now
+  settles the card from our own records in its own Suspense boundary; with one, the browser still asks once the page is
+  shown. Low end, 20 loads per build: usable 5,920 → 2,012 ms; TBT 169 → 200 ms (+18 %, explained in PERFORMANCE_BASELINE
+  §7.26); longest task unchanged. `tests/integration/home.test.ts` checks both cases. No visible change: the card shows
+  the same sentences, earlier.
+
 ## 2026-12-01 — Mission 28 pass 5: the sidebar fold, the workflow editor, low-end first visits, member messages
 - **Why**: the fluidity items left open after pass 4 (HANDOFF "28 leftovers"; PERFORMANCE_BASELINE §4 hotspots 8 and 10,
   §7.8's low-end first visits, §7.21's ≈ 160 KB of member messages). Details and every number: PERFORMANCE_BASELINE §7.25.

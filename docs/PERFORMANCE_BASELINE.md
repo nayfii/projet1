@@ -1817,3 +1817,33 @@ Everything else measured here is within §5: desktop FCP = LCP 96–184 ms, TBT 
 LCP ≤ 1.7 s on the pages measured; interactions ≤ 40 ms desktop, ≤ 136 ms low-end; fold, entrance, canvas and number
 frames ≤ 5 % over 8.33 ms on desktop and ≤ 5 % over 16.7 ms at low end.
 
+### 7.26 The member home's "Agenda et e-mails" drawn with the page (2026-12-01)
+
+§7.25 §5 left the member home over budget at low end: usable 5.54–5.61 s against 2.2 s, because "Agenda et e-mails" was
+asked by the browser (a server action) once the page's script had run, 4.8 s on Fast 3G, and showed its loading shape
+until then. Change (8e38e6e): what our own records already say — no provider can be connected here yet, or the person
+connected none, which is everyone's case until Google's and Microsoft's apps are approved — is worked out on the server
+in the card's own Suspense boundary (`settledAppsBriefing`, two database reads, no provider asked) and drawn with the
+page. With a connected mailbox or calendar, the browser still asks once the page is shown, so a slow provider never
+holds the page (`appsBriefing`, cut at 4 s). Files: `modules/integrations/server/briefing.ts` (plan, settled briefing,
+`briefingView`), `modules/home/server/briefing-actions.ts`, `modules/home/ui/apps-briefing.tsx`, `app/(member)/page.tsx`;
+`tests/integration/home.test.ts` checks both cases.
+
+Method: two production builds side by side, 498a49f on :4201 (scratch worktree) and 8e38e6e on :3000, the same owner
+account (`PERF_REUSE_STATE`), `perf-baseline.spec.ts` "cold loads — lowend" with `PERF_ONLY_PAGES="Member home"`, four
+alternated pairs of 5 loads (20 per build). Load average 3.4–4.4 (the machine was busy: TBT values are higher than on a
+calm machine, compare the builds with each other only).
+
+| Member home, low end (20 loads per build) | 498a49f (before) | 8e38e6e (after) |
+|---|---|---|
+| Usable (median; per pair) | **5,920 ms** (5,859 · 5,959 · 5,836 · 5,925) | **2,012 ms** (2,016 · 2,009 · 2,011 · 2,013) |
+| FCP · LCP (pairs 1–2) | 1,712–1,736 · 1,780–2,064 ms | 1,696–1,708 · 1,716–1,764 ms |
+| TBT (median) | 169 ms | 200 ms (+18 %) |
+| Longest task (median) | 152 ms | 156 ms |
+| HTML transferred · JS transferred | 66–67 KB · 386 KB | 67–68 KB · 386 KB |
+
+Usable is now within the 2.2 s budget. TBT rises by 31 ms (under the 20 % gate, explained): the card's rows are now
+hydrated with the page in its own Suspense boundary, where before the skeleton was hydrated and the rows were drawn
+later in a separate short task that TBT did not count. The longest task does not move. Desktop not re-measured: the page's
+JavaScript is unchanged (386 KB) and the server reads are two indexed queries in a boundary that streams beside the others.
+
