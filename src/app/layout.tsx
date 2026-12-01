@@ -81,7 +81,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   const initial = await appearance();
   // The response's script nonce (src/proxy.ts, src/lib/csp.ts): the only inline script of the page carries it.
   const nonce = (await headers()).get("x-nonce") ?? undefined;
-  const { theme, ambient, motion, sidebar, glassTone, sidebarWidth: width } = initial;
+  const { theme, ambient, motion, glassTone, sidebarWidth: width } = initial;
   return (
     // data-scheme is corrected before the first paint by SCHEME_SCRIPT when following the device.
     <html
@@ -90,7 +90,6 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       data-scheme={resolveScheme(theme, ambient)}
       data-ambient={ambient}
       data-motion={motion}
-      data-sidebar={sidebar}
       data-glass-tone={glassTone}
       style={width ? ({ "--sidebar-expanded-w": `${width}px` } as React.CSSProperties) : undefined}
       className={`${GeistMono.variable} h-full`}

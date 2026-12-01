@@ -8,8 +8,9 @@
  *                                        for "atmosphere", the palette's own)
  *   data-ambient aurora | ember | …      the Atmosphère colours (lib/ambient/palettes.ts)
  *   data-motion  on | off                the background moves, or stays still
- *   data-sidebar expanded | collapsed    the desktop sidebar, or its narrow rail
  *   data-perf    low (optional)          a device that cannot keep up: still background, unbent glass
+ * The desktop menu's own element carries its fold (`data-rail` on the `<aside data-shell-sidebar>`, from the
+ * same cookie): a fold then restyles the menu only, not the whole page (PERFORMANCE_BASELINE §7.25).
  */
 
 /* ── Tokens: dark scheme (Sombre, the default: a plain black interface) ───────────────────────── */
@@ -472,7 +473,7 @@ html:root[data-glass-tone="tinted"][data-theme="atmosphere"] {
 .shell-resizer:focus-visible::after {
   background: var(--ring);
 }
-:root[data-sidebar="collapsed"] .shell-sidebar {
+.shell-sidebar[data-rail] {
   --sidebar-w: 5.25rem;
 }
 /* The panel animates its own width on top of the page; the page itself moves once (app-shell.tsx). */
@@ -557,7 +558,13 @@ html:root[data-glass-tone="tinted"][data-theme="atmosphere"] {
   --lg-blur: 0px;
 }
 .shell-lens {
+  /* Placed and sized on the element by app-shell.tsx (useSelectionLens); hidden until it has been placed. */
+  width: 36px;
+  height: 36px;
   box-shadow: 0 6px 18px -10px var(--glass-shadow-color);
+}
+.shell-nav:not([data-lens-ready]) .shell-lens {
+  opacity: 0;
 }
 .shell-lens[data-lifted] .lg-glass.lq-lens {
   --lg-glass: color-mix(in oklch, var(--glass-lens) 60%, transparent);
