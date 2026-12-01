@@ -156,7 +156,16 @@ test("sign-up by invitation only: without an invitation, nobody creates a compan
     await expect(stranger.getByRole("heading", { name: "Cendr est sur invitation" })).toBeVisible();
     await expect(stranger.getByLabel("Nom de l'entreprise")).toHaveCount(0);
     await shot(stranger, "s13-08-invite-only");
+    // Never a dead end: the wrong address can be changed (signed out, back to the sign-in page); no console for a stranger.
+    await expect(stranger.getByRole("link", { name: "Ouvrir la console Cendr" })).toHaveCount(0);
+    await stranger.getByRole("button", { name: "Utiliser une autre adresse" }).click();
+    await expect(stranger).toHaveURL(/\/login$/);
     await stranger.context().close();
+    // Our team without a company of its own: the same page sends it to its console, where companies are created.
+    await admin.goto("/onboarding");
+    await expect(admin.getByText("Vous faites partie de l'équipe Cendr")).toBeVisible();
+    await admin.getByRole("link", { name: "Ouvrir la console Cendr" }).click();
+    await expect(admin).toHaveURL(/\/platform$/);
   } finally {
     // The other specs create their own companies.
     await admin.goto("/platform/companies");

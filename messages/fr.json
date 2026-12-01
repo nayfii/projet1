@@ -194,6 +194,9 @@
     "documentUnavailable": "Vous pourrez ajouter des documents depuis la page Mémoire.",
     "inviteOnlyTitle": "Cendr est sur invitation",
     "inviteOnlyBody": "Aucune invitation pour {email}. Demandez à votre responsable de vous inviter avec cette adresse, puis rouvrez le lien reçu par e-mail.",
+    "inviteOnlyTeamBody": "Vous faites partie de l'équipe Cendr : créez votre entreprise depuis la console (Entreprises), avec {email} comme propriétaire, puis ouvrez le lien d'invitation reçu.",
+    "openConsole": "Ouvrir la console Cendr",
+    "otherAddress": "Utiliser une autre adresse",
     "later": "Plus tard"
   },
   "company": {

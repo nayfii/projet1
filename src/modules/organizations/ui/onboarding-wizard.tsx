@@ -34,6 +34,8 @@ type Props = {
   invitations?: { id: string; companyName: string; invitedBy: string | null }[];
   /** Our team opened sign-up: anyone signed in may create their own company. */
   signupOpen?: boolean;
+  /** A member of our team: without a company, the console is where they go (and create one). */
+  isPlatformAdmin?: boolean;
   company?: CompanyProfileValues | null;
   members?: { userId: string; name: string }[];
   /** Company memory, where the first document goes. */
@@ -153,7 +155,7 @@ export function OnboardingWizard(props: Props) {
   );
 }
 
-function StartStep({ fullName, email, invitations = [], signupOpen = false }: Props) {
+function StartStep({ fullName, email, invitations = [], signupOpen = false, isPlatformAdmin = false }: Props) {
   const t = useTranslations("onboarding");
   const tErrors = useTranslations("errors");
   const router = useRouter();
@@ -201,8 +203,24 @@ function StartStep({ fullName, email, invitations = [], signupOpen = false }: Pr
 
       {!signupOpen ? (
         invitations.length === 0 ? (
-          <section className="space-y-3" data-testid="invite-only">
-            <StepHeading title={t("inviteOnlyTitle")} subtitle={t("inviteOnlyBody", { email })} />
+          <section className="space-y-6" data-testid="invite-only">
+            <StepHeading title={t("inviteOnlyTitle")} subtitle={t(isPlatformAdmin ? "inviteOnlyTeamBody" : "inviteOnlyBody", { email })} />
+            {/* Never a dead end: our team goes to its console; anyone signed in with the wrong address can change it. */}
+            <div className="flex flex-wrap items-center gap-3">
+              {isPlatformAdmin ? (
+                <Button asChild>
+                  <a href="/platform">
+                    {t("openConsole")}
+                    <ArrowRightIcon />
+                  </a>
+                </Button>
+              ) : null}
+              <form action="/auth/signout" method="post">
+                <Button type="submit" variant="outline">
+                  {t("otherAddress")}
+                </Button>
+              </form>
+            </div>
           </section>
         ) : null
       ) : (

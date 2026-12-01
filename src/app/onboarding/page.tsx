@@ -38,6 +38,7 @@ export default async function OnboardingPage({ searchParams }: PageProps<"/onboa
         email={ctx.user.email}
         invitations={invitations.map((i) => ({ id: i.invitation_id, companyName: i.company_name, invitedBy: i.invited_by_name }))}
         signupOpen={signupOpen === true}
+        isPlatformAdmin={ctx.isPlatformAdmin}
       />
     );
   }
