@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { latestLinkFor } from "./mail";
-import { shot, signIn, skipAvatarStep, openSetup } from "./helpers";
+import { shot, signIn, skipAvatarStep, openSetup, TEAM } from "./helpers";
 
 /**
  * The launch success scenario of CLAUDE.md §10, steps 1 to 15, in one run with five people in five
@@ -70,7 +70,7 @@ async function join(p: Page, email: string, name: string, expertise?: string) {
 }
 
 test("1. our team creates a plan; the Owner signs up, completes onboarding and gets the plan", async () => {
-  await signIn(platformPage, "platform@demo.local");
+  await signIn(platformPage, TEAM);
   await platformPage.goto("/platform/plans");
   await platformPage.getByRole("button", { name: "Nouvelle offre" }).click();
   await platformPage.getByLabel("Nom").fill(plan);

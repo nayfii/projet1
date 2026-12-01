@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import pg from "pg";
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { latestLinkFor } from "./mail";
-import { followLinksHere, openSetup, signInHere, skipAvatarStep } from "./helpers";
+import { followLinksHere, openSetup, signInHere, skipAvatarStep, TEAM } from "./helpers";
 
 /**
  * The problems found by the functional audit (docs/FUNCTIONAL_AUDIT.md, Mission 03), fixed and kept
@@ -295,7 +295,7 @@ test("our console: the Journal says who did what in words; an empty check is 'no
   page.on("dialog", (d) => {
     throw new Error(`a browser dialog was opened: ${d.message()}`);
   });
-  await signInHere(page, "platform@demo.local", "/platform", { twoStep: true });
+  await signInHere(page, TEAM, "/platform", { twoStep: true });
 
   await page.goto("/platform/audit");
   await expect(page.getByRole("heading", { name: "Journal de la plateforme" })).toBeVisible();

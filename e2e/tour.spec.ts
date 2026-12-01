@@ -1,6 +1,6 @@
 import { test, expect, type Browser, type Page } from "@playwright/test";
 import { latestLinkFor } from "./mail";
-import { shot, signIn, skipAvatarStep, openSetup } from "./helpers";
+import { shot, signIn, skipAvatarStep, openSetup, TEAM } from "./helpers";
 
 /**
  * A tour of the screens the other specs do not capture (home, clients, profile, every admin and
@@ -97,7 +97,7 @@ test("a member's screens", async ({ browser }) => {
 });
 
 test("the platform console (our team)", async ({ page }) => {
-  await signIn(page, "platform@demo.local");
+  await signIn(page, TEAM);
   for (const [path, name] of [
     ["/platform", "t26-platform-home"],
     ["/platform/companies", "t26b-platform-companies"],

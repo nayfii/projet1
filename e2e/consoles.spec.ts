@@ -1,5 +1,5 @@
 import { test, expect, type Browser, type Page } from "@playwright/test";
-import { shot, signIn, skipAvatarStep, openSetup } from "./helpers";
+import { shot, signIn, skipAvatarStep, openSetup, TEAM } from "./helpers";
 
 /**
  * Step 9, the consoles (CLAUDE.md §4.8, §4.9): the company overview and its to-dos, the usage
@@ -84,7 +84,7 @@ test("the activity log filters by type, person and period", async () => {
 
 test("our team prices a plan, then sees revenue, AI cost and margin per company", async ({ browser }) => {
   const admin = await (await browser.newContext({ locale: "fr-FR" })).newPage();
-  await signIn(admin, "platform@demo.local");
+  await signIn(admin, TEAM);
 
   await admin.goto("/platform/plans");
   await admin.getByRole("button", { name: "Nouvelle offre" }).click();
@@ -126,7 +126,7 @@ test("our team prices a plan, then sees revenue, AI cost and margin per company"
 
 test("provider health in test mode: says so, and never claims a provider works", async ({ browser }) => {
   const admin = await (await browser.newContext({ locale: "fr-FR" })).newPage();
-  await signIn(admin, "platform@demo.local");
+  await signIn(admin, TEAM);
   await admin.goto("/platform/health");
   await expect(admin.getByRole("heading", { name: "Fournisseurs", exact: true })).toBeVisible();
   await expect(admin.getByTestId("test-mode")).toContainText("aucune vraie IA n'est appelée");
@@ -147,7 +147,7 @@ test("provider health in test mode: says so, and never claims a provider works",
 
 test("our console opens on the morning dashboard, with shortcuts, and no way into a company space", async ({ browser }) => {
   const admin = await (await browser.newContext({ locale: "fr-FR" })).newPage();
-  await signIn(admin, "platform@demo.local");
+  await signIn(admin, TEAM);
   await admin.goto("/platform");
   await expect(admin.getByRole("heading", { name: /^Bonjour/ })).toBeVisible();
   const kpis = admin.getByTestId("dashboard-kpis");
@@ -164,7 +164,7 @@ test("our console opens on the morning dashboard, with shortcuts, and no way int
 
 test("a suspended company sees the pause screen; once reactivated, a reload brings its people back in", async ({ browser }) => {
   const admin = await (await browser.newContext({ locale: "fr-FR" })).newPage();
-  await signIn(admin, "platform@demo.local");
+  await signIn(admin, TEAM);
   await admin.goto("/platform/companies");
   await admin.getByPlaceholder("Rechercher une entreprise ou une adresse").fill(companyName);
   const row = admin.getByRole("row", { name: new RegExp(companyName) });

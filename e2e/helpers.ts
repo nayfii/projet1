@@ -1,13 +1,17 @@
 import { execSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
 import pg from "pg";
 import { expect, type BrowserContext, type Page } from "@playwright/test";
 import { latestLinkFor } from "./mail";
 import { totpCode } from "../tests/helpers/totp";
-import { TWO_STEP_SECRETS as SECRETS } from "./two-step-secrets";
+import { readTwoStepSecrets, rememberTwoStepSecret } from "./two-step-secrets";
 
 const shots = process.env.E2E_SCREENSHOTS;
+
+/**
+ * Our team's test account for this run (e2e/global-setup.ts: one per run, or `E2E_TEAM_EMAIL` to reuse one). Before
+ * Mission 29 every run shared `platform@demo.local`, whose two-step factor one run could reset under another.
+ */
+export const TEAM = process.env.E2E_TEAM_EMAIL ?? "platform@demo.local";
 
 /** Full-page screenshot into $E2E_SCREENSHOTS (used for the founder's step reports). */
 export async function shot(page: Page, name: string) {
@@ -67,23 +71,16 @@ export async function signIn(page: Page, email: string) {
 export async function passTwoStep(page: Page, email: string) {
   await page.waitForLoadState("domcontentloaded");
   if (!new URL(page.url()).pathname.startsWith("/auth/two-step")) return;
-  const secrets = readSecrets();
   if (await page.getByTestId("two-step-qr").or(page.getByRole("heading", { name: "Protégez votre accès" })).first().isVisible()) {
     const secret = (await page.getByTestId("two-step-secret").textContent())!.trim();
-    secrets[email] = secret;
-    mkdirSync(dirname(SECRETS), { recursive: true });
-    writeFileSync(SECRETS, JSON.stringify(secrets));
+    rememberTwoStepSecret(email, secret);
     await page.getByLabel("Code à 6 chiffres").fill(totpCode(secret));
     await page.getByRole("button", { name: "Activer la double authentification" }).click();
   } else {
-    await page.getByLabel("Code à 6 chiffres").fill(totpCode(secrets[email]));
+    await page.getByLabel("Code à 6 chiffres").fill(totpCode(readTwoStepSecrets()[email]));
     await page.getByRole("button", { name: "Valider" }).click();
   }
   await page.waitForURL((url) => !url.pathname.startsWith("/auth/two-step"));
-}
-
-function readSecrets(): Record<string, string> {
-  return existsSync(SECRETS) ? (JSON.parse(readFileSync(SECRETS, "utf8")) as Record<string, string>) : {};
 }
 
 /** Onboarding: the avatar step comes right after the company is created; most specs skip it. */
@@ -142,8 +139,7 @@ export async function signInHere(page: Page, email: string, landing: string, opt
       "insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, created_at, updated_at, secret) select gen_random_uuid(), id, 'e2e', 'totp', 'verified', now(), now(), $2 from auth.users where email = $1",
       [email, secret],
     );
-    mkdirSync(dirname(SECRETS), { recursive: true });
-    writeFileSync(SECRETS, JSON.stringify({ ...readSecrets(), [email]: secret }));
+    rememberTwoStepSecret(email, secret);
     await page.goto("/auth/two-step");
     await passTwoStep(page, email);
   }

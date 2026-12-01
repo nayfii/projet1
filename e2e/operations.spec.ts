@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { signIn } from "./helpers";
+import { signIn, TEAM } from "./helpers";
 
 /**
  * Operations through the real site (V1.1 phase 10): the endpoints called without a session (the health
@@ -30,7 +30,7 @@ test("our team sees the clock, the workflow queue and response times in the heal
     const tick = await request.get("/api/cron/workflows", { headers: { authorization: `Bearer ${secret}` } });
     expect(tick.status()).toBe(200);
   }
-  await signIn(page, "platform@demo.local");
+  await signIn(page, TEAM);
   await page.goto("/platform/health");
   const ops = page.getByTestId("operations");
   await expect(ops).toContainText("Opérations (24 dernières heures)");

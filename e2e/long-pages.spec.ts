@@ -1,7 +1,7 @@
 import { execSync } from "node:child_process";
 import pg from "pg";
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
-import { followLinksHere, signInHere, skipAvatarStep } from "./helpers";
+import { followLinksHere, signInHere, skipAvatarStep, TEAM } from "./helpers";
 
 /**
  * Heavy pages stay light (V1.1 phase 9): a long conversation opens on its latest messages and shows the
@@ -101,7 +101,7 @@ test("our console's companies list draws 50 rows at a time; the search looks thr
   const adminContext = await browser.newContext({ locale: "fr-FR" });
   await followLinksHere(adminContext);
   const admin = await adminContext.newPage();
-  await signInHere(admin, "platform@demo.local", "/platform/companies", { twoStep: true });
+  await signInHere(admin, TEAM, "/platform/companies", { twoStep: true });
   await admin.goto("/platform/companies");
   const rows = admin.getByRole("row");
   await expect(rows).toHaveCount(51);
@@ -137,7 +137,7 @@ test("on a phone, the main pages fit the screen's width (company administration 
   const ours = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "fr-FR" });
   await followLinksHere(ours);
   const admin = await ours.newPage();
-  await signInHere(admin, "platform@demo.local", "/platform", { twoStep: true });
+  await signInHere(admin, TEAM, "/platform", { twoStep: true });
   await fits(admin, ["/platform/health", "/platform/plugins"]);
   await ours.close();
 });

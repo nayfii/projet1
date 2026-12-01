@@ -1,7 +1,7 @@
 import { test, expect, type Browser } from "@playwright/test";
 import { execSync } from "node:child_process";
 import pg from "pg";
-import { shot, signIn, skipAvatarStep } from "./helpers";
+import { shot, signIn, skipAvatarStep, TEAM } from "./helpers";
 
 /**
  * Plugins in a real browser: the customers' page (one card per app, honest about what is not set up)
@@ -91,7 +91,7 @@ test("customers see one card per plugin, what Cendr does with it, and honestly w
 
 test("our team sets a plugin up from our console; customers can then connect it in one click", async ({ browser }) => {
   const admin = await (await browser.newContext({ locale: "fr-FR" })).newPage();
-  await signIn(admin, "platform@demo.local");
+  await signIn(admin, TEAM);
   await admin.goto("/platform");
   await admin.getByRole("navigation").getByRole("link", { name: "Plugins" }).click();
   const panel = admin.getByRole("main");
