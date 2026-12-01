@@ -128,6 +128,10 @@ export function ChatView(props: Props) {
   const [busy, setBusy] = React.useState(false);
   const [quota, setQuota] = React.useState(props.quota);
   const [requestError, setRequestError] = React.useState<ChatRequestError | null>(null);
+  // The connection dropped while an answer was being written: its question is saved and our server goes on writing
+  // it (closing the connection never stops it). That answer is read again from our server until it is finished;
+  // asking to send the message again would have asked it twice (scenario I).
+  const [recovering, setRecovering] = React.useState<string | null>(null);
   // "rate_limited": the seconds to wait, as the server said.
   const [retryAfter, setRetryAfter] = React.useState(0);
   // The message box keeps its text, files, Image mode and Hide choices; a send reads them from its handle.
@@ -184,6 +188,9 @@ export function ChatView(props: Props) {
   const anchoredToEnd = !props.handover;
   const scroll = useTimelineScroll({ conversationId, messages, anchoredToEnd });
   const creating = React.useRef<Promise<string | null> | null>(null);
+  // « Privé » chosen in the header before the first message (a new conversation from a client's page): the
+  // conversation is created with it, so its first answer already feeds no memory (scenario K).
+  const feedMemoryDraft = React.useRef(true);
   // A click on "Envoyer" while Hide checks the text (a fraction of a second) is ignored.
   const checking = React.useRef(false);
 
@@ -198,6 +205,8 @@ export function ChatView(props: Props) {
   // An answer started before this page was opened is still being written: wait for it. In a group,
   // real time shows it when it is done and people keep talking meanwhile.
   const pendingElsewhere = !group && (props.conversation?.messages.some((m) => m.status === "streaming") ?? false);
+  // Either way the answer is being written on our server, not in this browser: nothing new is sent meanwhile.
+  const waitingForAnswer = pendingElsewhere || recovering !== null;
 
   // Keyboard: Esc stops the answer being written; Ctrl/Cmd+Shift+O starts a new conversation.
   const shortcuts = React.useRef<{ stop: () => void; busy: boolean }>({ stop: () => {}, busy: false });
@@ -242,6 +251,41 @@ export function ChatView(props: Props) {
     return () => clearInterval(timer);
   }, [pendingElsewhere, router]);
 
+  // The answer cut off by a dropped connection: read again from our server (as this person may see it) every two
+  // seconds and when the browser is back online, until it is no longer being written. Offline, nothing is asked.
+  React.useEffect(() => {
+    if (!recovering || !conversationId) return;
+    const target = conversationId;
+    const answerId = recovering;
+    let alive = true;
+    let asking = false;
+    const check = async () => {
+      if (asking || navigator.onLine === false) return;
+      asking = true;
+      try {
+        const fresh = await loadTimelineMessagesAction({ conversationId: target, ids: [answerId] });
+        if (!alive) return;
+        const answer = fresh.find((m) => m.id === answerId);
+        if (answer) setMessages((list) => mergeMessages(list, [answerId], fresh, null, props.me.id));
+        // Finished (or no longer readable): nothing more to wait for.
+        if (!answer || answer.status !== "streaming") setRecovering(null);
+      } catch (error) {
+        // Still offline for our server: asked again at the next turn. Anything else ends the wait.
+        if (!isNetworkError(error) && alive) setRecovering(null);
+      } finally {
+        asking = false;
+      }
+    };
+    const timer = setInterval(() => void check(), 2000);
+    const online = () => void check();
+    window.addEventListener("online", online);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+      window.removeEventListener("online", online);
+    };
+  }, [recovering, conversationId, props.me.id]);
+
   /** Creates the conversation on the first message or attachment. */
   const ensureConversation = React.useCallback(async (): Promise<string | null> => {
     if (conversationId) return conversationId;
@@ -249,7 +293,7 @@ export function ChatView(props: Props) {
       creating.current = (async () => {
         let result: Awaited<ReturnType<typeof createConversationAction>>;
         try {
-          result = await createConversationAction({ clientId, modelChoice });
+          result = await createConversationAction({ clientId, modelChoice, feedMemory: feedMemoryDraft.current });
         } catch (error) {
           creating.current = null;
           if (!isNetworkError(error)) throw error;
@@ -367,7 +411,7 @@ export function ChatView(props: Props) {
    * puts the AI's new passage back in place as a new version.
    */
   async function editPassage(version: ArtifactVersion, range: PassageRange, request: string): Promise<boolean> {
-    if (!conversationId || busy || pendingElsewhere || inputBlocked || readOnly || !request.trim()) return false;
+    if (!conversationId || busy || waitingForAnswer || inputBlocked || readOnly || !request.trim()) return false;
     let ok = true;
     await send(undefined, request, false, { version, range, onRefused: () => (ok = false) });
     return ok;
@@ -382,7 +426,7 @@ export function ChatView(props: Props) {
     // A filled form (CHAT_PARITY 15.3) is answered like a typed message: alone, the AI continues; in a group, only
     // when the person's line mentions it (the server's rule).
     const answer = options.answer === true;
-    if (!conversationId || busy || readOnly || (answer && (pendingElsewhere || inputBlocked))) return false;
+    if (!conversationId || busy || readOnly || (answer && (waitingForAnswer || inputBlocked))) return false;
     const id = conversationId;
     return postSilently(postedResult(intro, result), { message: { content: intro, attachmentIds: [] }, result }, !answer, () => answer && refreshTitle(id, intro));
   }
@@ -450,6 +494,8 @@ export function ChatView(props: Props) {
     abortRef.current = controller;
     stopPending.current = false;
     let currentLive: string | null = null;
+    // Posted for the others without an answer (a group): saved, so never taken back after a dropped connection.
+    let posted = false;
     let restoreReplaced = options.replaced ?? null;
     // The answer's words arrive every few milliseconds: they are gathered here and drawn at most once per
     // frame (drawing the conversation for each one kept the main thread busy, PERFORMANCE_BASELINE §4 item 2).
@@ -544,6 +590,7 @@ export function ChatView(props: Props) {
             setMessages((list) => list.map((m) => (m.id === id ? { ...m, confrontation: event.confrontation } : m)));
           } else if (event.type === "posted") {
             // Group conversation without a mention: posted for the others, no answer.
+            posted = true;
             applyProvisionalTitle(event.userMessage);
             setMessages((list) => confirmPending(list, event.userMessage));
             options.onSaved?.();
@@ -656,7 +703,11 @@ export function ChatView(props: Props) {
       if (controller.signal.aborted) {
         const id = currentLive;
         setMessages((list) => list.map((m) => (m.id === id && m.status === "streaming" ? { ...m, status: "stopped" } : m)));
-      } else {
+      } else if (currentLive) {
+        // Cut off mid-answer (the connection dropped): the question is saved and our server goes on writing the
+        // answer. It is read again from there; the text is not given back to be sent a second time.
+        setRecovering(currentLive);
+      } else if (!posted) {
         setRequestError("server_error");
         // A message posted without an answer (an artifact edit, a block's result) was not saved: it is taken back.
         options.onRefused?.();
@@ -693,7 +744,7 @@ export function ChatView(props: Props) {
     if (!box) return;
     const { text: input, attachments, imageMode: imageAsked, researchMode, canSend, hide } = box.draft();
     const imageMode = imageAsked && !research;
-    if (override === undefined ? !canSend : busy || pendingElsewhere || inputBlocked) return;
+    if (override === undefined ? !canSend : busy || waitingForAnswer || inputBlocked) return;
     // Without "Masquage auto", items still in red are confirmed before anything is sent.
     if (!hidePayload && override === undefined) {
       if (checking.current) return;
@@ -984,6 +1035,9 @@ export function ChatView(props: Props) {
   const onStop = useStableCallback(stopAnswer);
   const onModelChange = useStableCallback(changeModel);
   const onAddPeople = React.useCallback(() => setAdding([]), []);
+  const onFeedMemoryDraft = React.useCallback((feed: boolean) => {
+    feedMemoryDraft.current = feed;
+  }, []);
   const onParticipantsChanged = useStableCallback(() => void refreshParticipants());
   const onClientChange = useStableCallback(changeClient);
   const onClientCreated = useStableCallback((id: string, name: string) => {
@@ -1034,6 +1088,7 @@ export function ChatView(props: Props) {
         composerText={composerText}
         lastUserText={lastUserText}
         initialFeedMemory={props.conversation?.feedMemory ?? true}
+        onFeedMemoryDraft={onFeedMemoryDraft}
         hasMessages={messages.length > 0}
         hasAnswer={messages.some((m) => m.role === "assistant" && m.status === "complete")}
         toolEditor={props.toolEditor}
@@ -1062,7 +1117,7 @@ export function ChatView(props: Props) {
             <ChatTimeline
               messages={messages}
               liveId={liveId}
-              busy={busy || pendingElsewhere}
+              busy={busy || waitingForAnswer}
               models={props.models}
               memoryTargets={memoryTargets}
               conversationId={conversationId}
@@ -1091,6 +1146,11 @@ export function ChatView(props: Props) {
               {requestError === "rate_limited" ? t("requestErrors.rate_limited", { seconds: retryAfter }) : t(`requestErrors.${requestError}`)}
             </p>
           ) : null}
+          {recovering ? (
+            <p role="status" className="rounded-lg bg-muted px-3 py-2 text-[13px] text-muted-foreground" data-testid="answer-recovering">
+              {t("answerContinues")}
+            </p>
+          ) : null}
           {readOnly ? (
             <p role="status" className="rounded-lg bg-muted px-3 py-2 text-center text-[13px] text-muted-foreground">
               {tCollab("readOnlyNotice")}
@@ -1110,7 +1170,7 @@ export function ChatView(props: Props) {
             hideSettings={props.hide}
             lastHideModes={props.conversation?.lastHideModes}
             busy={busy}
-            pendingElsewhere={pendingElsewhere}
+            pendingElsewhere={waitingForAnswer}
             blocked={blocked}
             inputBlocked={inputBlocked}
             group={group}

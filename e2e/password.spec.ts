@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { latestLinkFor } from "./mail";
-import { passTwoStep, shot, signIn, skipAvatarStep } from "./helpers";
+import { passTwoStep, shot, signIn, skipAvatarStep, TEAM } from "./helpers";
 
 /**
  * Sign-in with a password (founder's request, 2026-11-04): the e-mail link stays for the first sign-in;
@@ -135,9 +135,9 @@ test("an unknown address gets the same answer to \"forgot password\"", async () 
 
 test("our team sets its own password from the console's account menu", async ({ browser }) => {
   const admin = await (await browser.newContext({ locale: "fr-FR" })).newPage();
-  await signIn(admin, "platform@demo.local");
+  await signIn(admin, TEAM);
   await admin.goto("/platform");
-  await admin.getByRole("button", { name: /platform@demo\.local/ }).click();
+  await admin.getByRole("button", { name: TEAM }).click();
   await admin.getByRole("menuitem", { name: "Mot de passe" }).click();
   await expect(admin).toHaveURL(/\/platform\/password$/);
   await expect(admin.locator("#password")).toBeVisible();
@@ -146,7 +146,7 @@ test("our team sets its own password from the console's account menu", async ({ 
 
 test("our team gives the console to a new address from Équipe: it lands in the console at its first sign-in", async ({ browser }) => {
   const admin = await (await browser.newContext({ locale: "fr-FR" })).newPage();
-  await signIn(admin, "platform@demo.local");
+  await signIn(admin, TEAM);
   await admin.goto("/platform/team");
   const newcomer = `equipe-${run}@demo.local`;
   await admin.getByLabel("Adresse e-mail").fill(newcomer);
@@ -172,7 +172,7 @@ test("our team member who also owns a company: sign-in opens the console, the co
   // The founder's case (2026-11-09): the console account accepted a company invitation, so every
   // sign-in opened that company and the console seemed gone.
   const admin = await (await browser.newContext({ locale: "fr-FR" })).newPage();
-  await signIn(admin, "platform@demo.local");
+  await signIn(admin, TEAM);
   await admin.goto("/platform/team");
   await admin.getByLabel("Adresse e-mail").fill(email);
   await admin.getByRole("button", { name: "Donner l'accès" }).click();

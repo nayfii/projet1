@@ -1,13 +1,17 @@
 import { execSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
 import pg from "pg";
 import { expect, type BrowserContext, type Page } from "@playwright/test";
 import { latestLinkFor } from "./mail";
 import { totpCode } from "../tests/helpers/totp";
-import { TWO_STEP_SECRETS as SECRETS } from "./two-step-secrets";
+import { readTwoStepSecrets, rememberTwoStepSecret } from "./two-step-secrets";
 
 const shots = process.env.E2E_SCREENSHOTS;
+
+/**
+ * Our team's test account for this run (e2e/global-setup.ts: one per run, or `E2E_TEAM_EMAIL` to reuse one). Before
+ * Mission 29 every run shared `platform@demo.local`, whose two-step factor one run could reset under another.
+ */
+export const TEAM = process.env.E2E_TEAM_EMAIL ?? "platform@demo.local";
 
 /** Full-page screenshot into $E2E_SCREENSHOTS (used for the founder's step reports). */
 export async function shot(page: Page, name: string) {
@@ -67,23 +71,67 @@ export async function signIn(page: Page, email: string) {
 export async function passTwoStep(page: Page, email: string) {
   await page.waitForLoadState("domcontentloaded");
   if (!new URL(page.url()).pathname.startsWith("/auth/two-step")) return;
-  const secrets = readSecrets();
   if (await page.getByTestId("two-step-qr").or(page.getByRole("heading", { name: "Protégez votre accès" })).first().isVisible()) {
     const secret = (await page.getByTestId("two-step-secret").textContent())!.trim();
-    secrets[email] = secret;
-    mkdirSync(dirname(SECRETS), { recursive: true });
-    writeFileSync(SECRETS, JSON.stringify(secrets));
+    rememberTwoStepSecret(email, secret);
     await page.getByLabel("Code à 6 chiffres").fill(totpCode(secret));
     await page.getByRole("button", { name: "Activer la double authentification" }).click();
   } else {
-    await page.getByLabel("Code à 6 chiffres").fill(totpCode(secrets[email]));
+    await page.getByLabel("Code à 6 chiffres").fill(totpCode(readTwoStepSecrets()[email]));
     await page.getByRole("button", { name: "Valider" }).click();
   }
   await page.waitForURL((url) => !url.pathname.startsWith("/auth/two-step"));
 }
 
-function readSecrets(): Record<string, string> {
-  return existsSync(SECRETS) ? (JSON.parse(readFileSync(SECRETS, "utf8")) as Record<string, string>) : {};
+/**
+ * `E2E_NO_RENDER_WORKER=1`: this run has no render worker (the on-demand CI workflow by default). The tests that need
+ * a real MP4 skip that part, saying why; what comes before it (forms, previews, plans) still runs.
+ */
+export const NO_RENDER_WORKER = process.env.E2E_NO_RENDER_WORKER === "1";
+export const NO_RENDER_WORKER_REASON = "No render worker in this run (E2E_NO_RENDER_WORKER=1): the MP4 cannot be made here.";
+
+/**
+ * A new Owner with their own company (the scenario stories): sign-in, name and company, the avatar skipped; the page
+ * is left on "Présentez votre entreprise", whose steps are optional.
+ */
+export async function startCompany(page: Page, email: string, person: string, company: string) {
+  await signIn(page, email);
+  await page.getByLabel("Votre nom").fill(person);
+  await page.getByLabel("Nom de l'entreprise").fill(company);
+  await page.getByRole("button", { name: "Créer l'espace" }).click();
+  await skipAvatarStep(page);
+  await expect(page.getByRole("heading", { name: "Présentez votre entreprise" })).toBeVisible();
+}
+
+/** The answers drawn in the page (inside <main>: a streamed page can hold a hidden copy of its content for a moment). */
+export const answersIn = (page: Page) => page.getByRole("main").locator("article");
+
+/** Sends a message from the chat's box and waits until its answer is completely written; returns that answer. */
+export async function sendMessage(page: Page, text: string) {
+  const before = await answersIn(page).count();
+  await page.getByRole("textbox", { name: "Écrivez votre message…" }).fill(text);
+  await page.getByRole("button", { name: "Envoyer" }).click();
+  await expect(answersIn(page)).toHaveCount(before + 1, { timeout: 20_000 });
+  await expect(page.locator('article[aria-busy="true"]')).toHaveCount(0, { timeout: 30_000 });
+  return answersIn(page).last();
+}
+
+/** Picks a model in the conversation's model picker (`item`: the menu item's name, e.g. /^Sonnet 5\.5/). */
+export async function chooseModel(page: Page, item: RegExp) {
+  await page.getByRole("button", { name: "Choisir le modèle" }).click();
+  await page.getByRole("menuitem", { name: item }).click();
+}
+
+/** A query on the local database (checks that nothing was stored where it must not be, in the stories). */
+export async function localQuery<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
+  const status = JSON.parse(execSync("supabase status -o json", { stdio: ["ignore", "pipe", "ignore"] }).toString()) as { DB_URL: string };
+  const client = new pg.Client({ connectionString: status.DB_URL });
+  await client.connect();
+  try {
+    return (await client.query(sql, params)).rows as T[];
+  } finally {
+    await client.end();
+  }
 }
 
 /** Onboarding: the avatar step comes right after the company is created; most specs skip it. */
@@ -142,8 +190,7 @@ export async function signInHere(page: Page, email: string, landing: string, opt
       "insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, created_at, updated_at, secret) select gen_random_uuid(), id, 'e2e', 'totp', 'verified', now(), now(), $2 from auth.users where email = $1",
       [email, secret],
     );
-    mkdirSync(dirname(SECRETS), { recursive: true });
-    writeFileSync(SECRETS, JSON.stringify({ ...readSecrets(), [email]: secret }));
+    rememberTwoStepSecret(email, secret);
     await page.goto("/auth/two-step");
     await passTwoStep(page, email);
   }

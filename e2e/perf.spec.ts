@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import { execSync } from "node:child_process";
 import pg from "pg";
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
-import { signIn, skipAvatarStep } from "./helpers";
+import { signIn, skipAvatarStep, TEAM } from "./helpers";
 
 /**
  * Page speed on heavy cases, measured in a real browser (run on demand: PERF_BENCH=1). Our console's
@@ -144,7 +144,7 @@ test("measure the member pages", async () => {
 test("measure our console's companies list", async () => {
   test.setTimeout(180_000);
   await context.clearCookies();
-  await signIn(page, "platform@demo.local");
+  await signIn(page, TEAM);
   const [{ n }] = await db<{ n: string }>("select count(*)::text as n from public.companies");
   results.companies = Number(n);
   await measure("platformCompanies", "/platform/companies", async (p) => {

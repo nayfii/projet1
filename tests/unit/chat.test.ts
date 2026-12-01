@@ -448,6 +448,42 @@ describe("streaming wire format", () => {
   });
 });
 
+describe("the simulated provider's markers for the end-to-end stories (Mission 29)", () => {
+  const ask = async (provider: "openai" | "anthropic" | "google", messages: ChatRequest["messages"]) => {
+    const events: ChatEvent[] = [];
+    for await (const e of createFakeProvider(provider).stream({ apiModelId: "x", system: "s", messages, maxOutputTokens: 4000 }, new AbortController().signal)) events.push(e);
+    return { events, text: events.flatMap((e) => (e.type === "text" ? [e.delta] : [])).join("") };
+  };
+  const user = (text: string) => ({ role: "user" as const, content: [{ type: "text" as const, text }] });
+
+  it("[[fail-mid]] writes the start of the answer, then fails: no usage, no end", async () => {
+    const { events, text } = await ask("openai", [user("Bonjour [[fail-mid:unavailable]]")]);
+    expect(text).toMatch(/^\[TEST\] Simulated answer from/);
+    expect(text).not.toContain("Messages received");
+    expect(events.at(-1)).toEqual({ type: "error", error: { code: "unavailable", retryable: false } });
+    expect(events.some((e) => e.type === "usage" || e.type === "done")).toBe(false);
+    // Aimed at one provider: the others answer in full.
+    const other = await ask("google", [user("Bonjour [[fail-mid:unavailable@openai]]")]);
+    expect(other.events.at(-1)).toMatchObject({ type: "done" });
+    expect(other.text).toContain("Messages received");
+  });
+
+  it("[[files]] lists the files received from the whole conversation", async () => {
+    const attached = '<data source="attachment" name="brief.txt">\nLe budget est de 12 000 €.\n</data>';
+    const { text } = await ask("anthropic", [user(`Voici le brief\n\n${attached}`), { role: "assistant", content: [{ type: "text", text: "Lu." }] }, user("Et ensuite ? [[files]]")]);
+    expect(text).toContain("- Files received: brief.txt");
+    expect((await ask("anthropic", [user("Rien de joint [[files]]")])).text).toContain("- Files received: none");
+    expect((await ask("anthropic", [user("Sans le marqueur")])).text).not.toContain("Files received");
+  });
+
+  it("[[proposal]] writes the proposal as a document, titled with the form's client", async () => {
+    const { text } = await ask("openai", [user("Client : [CLIENT_1]\n\nBesoins du client :\nRefonte du site [[proposal]]")]);
+    expect(text).toContain("````artifact-document\nid: proposition-test\ntitle: [TEST] Proposition commerciale — [CLIENT_1]");
+    expect(text).toContain("Refonte du site");
+    expect(text).not.toContain("Refonte du site [[proposal]]\n");
+  });
+});
+
 describe("attachments are read on our server", () => {
   it("decodes UTF-8 and older Windows-1252 text files", () => {
     expect(decodeText(new TextEncoder().encode("Réunion à 10 h"))).toBe("Réunion à 10 h");

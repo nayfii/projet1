@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { shot, signIn, skipAvatarStep } from "./helpers";
+import { shot, signIn, skipAvatarStep, TEAM } from "./helpers";
 
 /**
  * Step 13 and the chat improvements (CLAUDE.md §11, founder's requests of 2026-11-03): the home
@@ -52,7 +52,7 @@ test("onboarding: name, company, avatar, profile, then straight into the first c
 
 test("our console: launch switches and an app for every customer", async ({ browser }) => {
   const admin = await (await browser.newContext({ locale: "fr-FR" })).newPage();
-  await signIn(admin, "platform@demo.local");
+  await signIn(admin, TEAM);
   await admin.goto("/platform/apps");
   await expect(admin.getByRole("switch", { name: "Applis vidéo (Motion Design, Montage vidéo)" })).toBeVisible();
   await expect(admin.getByRole("switch", { name: "Assistant de tri des candidatures" })).not.toBeChecked();
@@ -144,7 +144,7 @@ test("the models are shown by their providers' logos, without a column beside th
 
 test("sign-up by invitation only: without an invitation, nobody creates a company", async ({ browser }) => {
   const admin = await (await browser.newContext({ locale: "fr-FR" })).newPage();
-  await signIn(admin, "platform@demo.local");
+  await signIn(admin, TEAM);
   await admin.goto("/platform/companies");
   const open = admin.getByRole("switch", { name: "Inscription libre" });
   await open.click();

@@ -83,6 +83,7 @@ export const ChatHeader = React.memo(function ChatHeader({
   composerText,
   lastUserText,
   initialFeedMemory,
+  onFeedMemoryDraft,
   hasMessages,
   hasAnswer,
   toolEditor,
@@ -121,6 +122,8 @@ export const ChatHeader = React.memo(function ChatHeader({
   /** The person's latest message, also read for that suggestion. */
   lastUserText: string;
   initialFeedMemory: boolean;
+  /** « Apprend » / « Privé » chosen before the conversation exists: it is created with that choice. */
+  onFeedMemoryDraft: (feed: boolean) => void;
   hasMessages: boolean;
   hasAnswer: boolean;
   toolEditor: ToolEditorContext;
@@ -156,7 +159,13 @@ export const ChatHeader = React.memo(function ChatHeader({
   const [feedMemory, setFeedMemory] = React.useState(initialFeedMemory);
 
   async function toggleFeedMemory() {
-    if (!conversationId) return setFeedMemory((v) => !v);
+    if (!conversationId) {
+      // Not created yet: the choice goes with its creation at the first message (chat-view `ensureConversation`).
+      const next = !feedMemory;
+      setFeedMemory(next);
+      onFeedMemoryDraft(next);
+      return;
+    }
     const next = !feedMemory;
     setFeedMemory(next);
     const result = await runAction(() => setConversationFeedMemoryAction({ conversationId, feed: next }), { description: t("changeNotSaved") });

@@ -87,6 +87,51 @@ Details stay in the domain docs and docs/STATUS.md; this is the chronological tr
   configuration (Supabase, Vercel, GitHub), the e2e suite; an external penetration test remains needed.
 - **Next**: the lead's and the founder's decisions on P1–P6; Mission 30.
 
+## 2026-12-01 — Mission 29 part 1: the product's scenarios as end-to-end stories
+- **Why**: MASTER_PLAN §29 — every scenario A–O that can run without outside services as one readable, automated
+  story with the simulated provider; the others documented as blocked; e2e in CI on demand; one team account per run.
+- **Inventory first** (docs/TEST_STRATEGY.md "The product's scenarios A–O"): B, C, D, E, F, H, J, L already had their
+  story (consciousness, study-blocks, artifact-edit, workflows-chat, meetings, agent-engine, data-rights); G and N are
+  blocked by the OAuth apps; A, I, K, M, O were in pieces. New: `e2e/scenario-a.spec.ts`, `scenario-i.spec.ts`,
+  `scenario-k.spec.ts`, `scenario-o.spec.ts`, `load.spec.ts` (M, on demand); story helpers in `e2e/helpers.ts`
+  (`startCompany`, `sendMessage`, `chooseModel`, `localQuery`). Simulated provider markers (test mode only):
+  `[[fail-mid:<code>]]`, `[[files]]`, `[[proposal]]` (u:chat).
+- **Two product bugs found by the stories, fixed**: (1) **scenario K** — « Privé » switched on a new conversation from
+  a client's page before its first message stayed on screen only: the conversation was created learning, and the first
+  answer's confidential facts went into the client's memory, readable by colleagues (seen in the local database: the
+  budget of the « private » message in Atlas's memory). `createConversationAction({ feedMemory: false })` now sets it
+  at creation (the owner's own update right, right after the insert; the conversation is removed if that fails — no
+  migration); `chat-header` hands the choice to `chat-view`. i:chat "scenario K" + e:scenario-k. (2) **scenario I** — a
+  connection dropped mid-answer said « Votre message n'a pas été perdu : réessayez », put the question back in the box
+  and left the answer drawn as still writing: sending again asked it twice while our server finished the first
+  answer. Now, once the answer has started, the question is not handed back; a notice says the answer goes on on our
+  servers (FR/EN `chat.answerContinues`); nothing new is sent meanwhile; the answer is read again
+  (`loadTimelineMessagesAction`, every 2 s and on `online`) until it is finished, without a reload. e:scenario-i.
+- **Team account per run**: `e2e/global-setup.ts` creates `team-<run>@demo.local` in the local stack and adds it to
+  `platform_admins` (as our console's Équipe page does); specs use `TEAM`; `e2e/global-teardown.ts` takes the access
+  back. `E2E_TEAM_EMAIL` reuses an account, `E2E_KEEP_TEAM_FACTOR=1` keeps its factor as before. No product change.
+- **CI on demand**: `.github/workflows/e2e.yml` « End-to-end (on demand) », `workflow_dispatch` only (inputs: specs,
+  render worker). Without the worker, `E2E_NO_RENDER_WORKER=1` skips the MP4 parts of video.spec and launch step 12,
+  saying why. Not run on GitHub yet (this branch is not pushed by its author).
+- **Scenario M**: PERFORMANCE_BASELINE §7.23 — server request → first word p50 ≈ 0.1 s alone, 0.16 s with 2, 0.34 s
+  with 4, 0.7–0.9 s with 8 sending at the same instant on one 4-CPU machine shared with the browsers; no concurrency
+  budget yet.
+- **Blocked, documented** (FEATURE_MATRIX SCN rows, DEPENDENCIES_AND_BLOCKERS): SCN-O's CRM update (no CRM plugin) and
+  connected dashboard sources (OAuth apps); real models everywhere (keys, credit).
+- **Performance**: `/chat` first load +250 B gzip (494,175 → 494,425 B, same tree built with and without the two
+  client files); `/` and `/login` unchanged; nothing on the streaming path (PERFORMANCE_BASELINE §7.23).
+- **Tests** (final tree): typecheck, lint, build clean; unit 1,265 (+3: the simulated provider's markers); integration
+  555 passed / 47 skipped / **2 failed + 2 files failed to load** — all four `StorageApiError: mime type
+  application/octet-stream is not supported` (chat attachments, studio images, `collaboration` and `memory` setup): the
+  shared local database's buckets got MIME lists from another agent's unmerged migration
+  (`20261201200001_prelaunch_hardening.sql`), not from this work; i:chat "scenario K" passes. Full e2e on this
+  worktree's build (:3900, `E2E_NO_RENDER_WORKER=1`, Chromium mapping :3000 → :3900): **299 passed, 1 failed, 33
+  skipped** in 21.3 min — the failure was launch step 15 reading the render request that the first placement of the
+  no-worker skip had prevented; the skip now comes after the request: launch + video 16 passed, 3 skipped (the MP4
+  waits); video with a worker present 5/5. The four stories A, I, K, O: 17 passed 3 times in a row (the « no render
+  worker » story skipped itself, saying why, in those three runs and the full run: the main tree's render worker was
+  polling the shared queue from 00:44; it passed once, in the run before). Load (M): 2, 4, 8 and 8 members, 4/4 each.
+
 ## 2026-11-30 — Mission 28 pass 4: the conversation page's rendering, the chat screen's data, the session's context
 - **Why**: MASTER_PLAN §28 "Pass 3 — left": a conversation's content was painted at 300–304 ms (600 messages) and
   260–292 ms (30), its server time being its rendering (≈ 160 ms of CPU with the profiler); the chat screen's data took

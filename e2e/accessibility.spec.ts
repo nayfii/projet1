@@ -1,6 +1,6 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { audit, focused, setScheme, type Scheme } from "./a11y-helpers";
-import { openSetup, signIn, skipAvatarStep } from "./helpers";
+import { openSetup, signIn, skipAvatarStep, TEAM } from "./helpers";
 
 /**
  * Accessibility of the key pages (Mission 27b, docs/ACCESSIBILITY.md; FEATURE_MATRIX DES-10): axe-core's WCAG 2.2 A
@@ -179,7 +179,7 @@ test("our console and Studio", async ({ browser }) => {
   const p = await team.newPage();
   try {
     await setScheme(team, "dark");
-    await signIn(p, "platform@demo.local");
+    await signIn(p, TEAM);
     await bothSchemes(p, "/platform", "our console: home");
     await bothSchemes(p, "/platform/companies", "our console: companies");
     await bothSchemes(p, "/platform/usage", "our console: usage");

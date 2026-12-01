@@ -1,5 +1,5 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
-import { shot, signIn, skipAvatarStep } from "./helpers";
+import { shot, signIn, skipAvatarStep, TEAM } from "./helpers";
 
 /**
  * Missions 09–10 in a real browser against the production build (AI_FAKE_PROVIDER=true): when the provider of
@@ -73,7 +73,7 @@ test("allowed by an admin: another model answers, and the answer says which in o
 test("our console shows each model's outages and timings", async ({ browser }) => {
   const admin = await browser.newContext({ locale: "fr-FR" });
   const console = await admin.newPage();
-  await signIn(console, "platform@demo.local");
+  await signIn(console, TEAM);
   await console.goto("/platform/health");
   const card = console.getByTestId("model-health");
   await expect(card).toContainText("Par modèle (24 heures)");

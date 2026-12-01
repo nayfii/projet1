@@ -1,5 +1,5 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
-import { followLinksHere, signInHere, skipAvatarStep } from "./helpers";
+import { followLinksHere, signInHere, skipAvatarStep, TEAM } from "./helpers";
 
 /**
  * Mission 06: the Content Security Policy without 'unsafe-inline' for scripts (docs/SECURITY.md §1).
@@ -258,7 +258,7 @@ test("the workflow editor (canvas, copilot, test run): nothing refused", async (
 test("our console (two-step sign-in, Workspace and Studio): nothing refused", async ({ browser }) => {
   const admin = await (await openContext(browser)).newPage();
   await watch(admin);
-  await signInHere(admin, "platform@demo.local", "/platform", { twoStep: true });
+  await signInHere(admin, TEAM, "/platform", { twoStep: true });
   await expect(admin.getByRole("heading", { level: 1 }).first()).toBeVisible();
   await admin.goto("/studio");
   await expect(admin.getByRole("heading", { level: 1 }).first()).toBeVisible();

@@ -4,7 +4,7 @@ import pg from "pg";
 import { unzipSync, strFromU8 } from "fflate";
 import { test, expect, type Browser, type Page } from "@playwright/test";
 import { latestLinkFor } from "./mail";
-import { applyTheme, openEmailLink, openSetup, shot, signIn, skipAvatarStep } from "./helpers";
+import { applyTheme, openEmailLink, openSetup, shot, signIn, skipAvatarStep, TEAM } from "./helpers";
 
 /**
  * Mission 07 part 2 — the four journeys of "Vos données" in the browser (production build, simulated AI):
@@ -175,7 +175,7 @@ test("our console sees the state and the date only; after the grace period our c
   await expect(ownerPage.getByTestId("deletion-banner")).toBeVisible();
 
   const admin = await (await browser.newContext({ locale: "fr-FR" })).newPage();
-  await signIn(admin, "platform@demo.local");
+  await signIn(admin, TEAM);
   await admin.goto("/platform/companies");
   await admin.getByPlaceholder("Rechercher une entreprise ou une adresse").fill(companyName);
   const row = admin.getByRole("row", { name: new RegExp(companyName) });
