@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test, expect, type Browser, type Page } from "@playwright/test";
-import { shot, signIn, skipAvatarStep, openSetup } from "./helpers";
+import { NO_RENDER_WORKER, NO_RENDER_WORKER_REASON, shot, signIn, skipAvatarStep, openSetup } from "./helpers";
 
 /**
  * Step 8, the video agents (CLAUDE.md §4.7): Motion Design (composition → preview → MP4) and the Video
@@ -103,6 +103,7 @@ test("Motion Design: a brief and a logo, a preview, then a real MP4", async () =
   await expect(answer.getByText(/\d+ crédits vidéo · \d+ restants ce mois-ci/)).toBeVisible();
   await shot(page, "91-motion-preview");
 
+  test.skip(NO_RENDER_WORKER, NO_RENDER_WORKER_REASON);
   await answer.getByRole("button", { name: "Fabriquer la vidéo" }).click();
   await expect(page.getByText("C'est parti.")).toBeVisible();
   const job = answer.getByTestId("render-job").first();
@@ -147,6 +148,7 @@ test("Video Editor: two clips, an edit plan, then MP4s in the chosen formats", a
   await answer.getByRole("checkbox", { name: "1:1 · carré" }).click();
   await expect(answer.getByRole("button", { name: "Fabriquer les vidéos" })).toBeEnabled();
   await shot(page, "95-editor-plan");
+  test.skip(NO_RENDER_WORKER, NO_RENDER_WORKER_REASON);
   await answer.getByRole("button", { name: "Fabriquer les vidéos" }).click();
   const job = answer.getByTestId("render-job").first();
   await expect(job).toHaveAttribute("data-status", "succeeded", { timeout: 180_000 });

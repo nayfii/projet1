@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { latestLinkFor } from "./mail";
-import { shot, signIn, skipAvatarStep, openSetup, TEAM } from "./helpers";
+import { NO_RENDER_WORKER, NO_RENDER_WORKER_REASON, shot, signIn, skipAvatarStep, openSetup, TEAM } from "./helpers";
 
 /**
  * The launch success scenario of CLAUDE.md §10, steps 1 to 15, in one run with five people in five
@@ -311,6 +311,7 @@ test("12. Olivier runs the Proposal Writer, then Motion Design: an MP4 is render
   await waitForAnswers(olivierPage, 1);
   const answer = answers(olivierPage).last();
   await expect(answer.getByText("Préparation de l'aperçu…")).toHaveCount(0, { timeout: 30_000 });
+  test.skip(NO_RENDER_WORKER, NO_RENDER_WORKER_REASON);
   await answer.getByRole("button", { name: "Fabriquer la vidéo" }).click();
   const job = answer.getByTestId("render-job").first();
   await expect(job).toHaveAttribute("data-status", "succeeded", { timeout: 200_000 });

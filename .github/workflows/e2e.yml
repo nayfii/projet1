@@ -1,0 +1,119 @@
+# End-to-end tests ON DEMAND (Mission 29; docs/TEST_STRATEGY.md): the Playwright suite against the production build,
+# with the simulated AI provider (AI_FAKE_PROVIDER=true: answers labelled [TEST], no real model, no key) and a local
+# Supabase stack started in the runner like the "database" job of ci.yml (the same migrations, no secret involved).
+# Started by hand only — GitHub → Actions → "End-to-end (on demand)" → Run workflow — never on a push, a pull request
+# or a schedule, so it spends no CI minutes unless someone asks. About 20 minutes for the whole suite.
+#
+# Inputs: `specs` (empty = the whole suite; e.g. "e2e/scenario-a.spec.ts e2e/chat.spec.ts"), `render_worker` (also
+# build and run the render worker: without it the tests that need a real MP4 skip that part, saying why, through
+# E2E_NO_RENDER_WORKER=1). Our team's test account is made afresh by the run (e2e/global-setup.ts). On-demand
+# measures (PERF_BASELINE, LOAD_TEST, HOME_PERF, DICTATION_BENCH…) and real-AI specs stay off: they skip, saying so.
+name: End-to-end (on demand)
+
+on:
+  workflow_dispatch:
+    inputs:
+      specs:
+        description: Spec files to run (empty = the whole suite)
+        required: false
+        default: ""
+      render_worker:
+        description: Also build and run the render worker (the MP4 tests)
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      E2E_NO_RENDER_WORKER: ${{ inputs.render_worker && '0' || '1' }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Install the render worker's dependencies
+        run: npm ci --prefix worker --no-audit --no-fund --ignore-scripts
+      - name: FFmpeg (test videos, meeting imports)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - name: Chromium for Playwright
+        run: pnpm exec playwright install --with-deps chromium
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.121.0
+      - name: Local database stack (every migration applied from scratch; Mailpit for the sign-in e-mails)
+        run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,postgres-meta
+
+      # The app's settings for this run only: the local stack's own keys (printed by the CLI, never real ones) and
+      # throwaway encryption keys made here. Nothing is echoed.
+      - name: Settings for the local build
+        run: |
+          set -euo pipefail
+          status=$(supabase status -o json)
+          {
+            echo "NEXT_PUBLIC_APP_URL=http://localhost:3000"
+            echo "NEXT_PUBLIC_DEFAULT_LOCALE=fr"
+            echo "NEXT_PUBLIC_SUPABASE_URL=$(jq -r .API_URL <<< "$status")"
+            echo "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$(jq -r .PUBLISHABLE_KEY <<< "$status")"
+            echo "SUPABASE_SECRET_KEY=$(jq -r .SECRET_KEY <<< "$status")"
+            echo "DATABASE_URL=$(jq -r .DB_URL <<< "$status")"
+            echo "HIDE_ENCRYPTION_KEY=$(openssl rand -base64 32)"
+            echo "INTEGRATIONS_ENCRYPTION_KEY=$(openssl rand -base64 48)"
+          } > .env.local
+
+      - name: Build
+        run: pnpm build
+
+      - name: Start the app (simulated AI provider)
+        run: |
+          AI_FAKE_PROVIDER=true CRON_SECRET=e2e-cron-secret PORT=3000 nohup pnpm start > "$RUNNER_TEMP/app.log" 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS -o /dev/null http://localhost:3000/api/health; then echo "The app answers."; exit 0; fi
+            sleep 2
+          done
+          echo "::error::The app did not start."; tail -50 "$RUNNER_TEMP/app.log"; exit 1
+
+      - name: Render worker
+        if: inputs.render_worker
+        run: |
+          set -euo pipefail
+          node worker/build.mjs
+          shell=$(find ~/.cache/ms-playwright -name chrome-headless-shell -type f | head -1)
+          if [ -z "$shell" ]; then echo "::error::No headless Chromium for the render worker."; exit 1; fi
+          key=$(supabase status -o json | jq -r .SECRET_KEY)
+          (cd worker && SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_SECRET_KEY="$key" HYPERFRAMES_BROWSER_PATH="$shell" nohup node dist/index.js > "$RUNNER_TEMP/worker.log" 2>&1 &)
+
+      - name: End-to-end tests
+        env:
+          SPECS: ${{ inputs.specs }}
+        run: |
+          # shellcheck disable=SC2086
+          pnpm exec playwright test --trace off --reporter=list $SPECS
+
+      - name: Server logs on failure
+        if: failure()
+        run: |
+          tail -200 "$RUNNER_TEMP/app.log" || true
+          tail -100 "$RUNNER_TEMP/worker.log" 2>/dev/null || true
+
+      - name: Failure captures
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-failures
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore

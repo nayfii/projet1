@@ -84,6 +84,13 @@ export async function passTwoStep(page: Page, email: string) {
 }
 
 /**
+ * `E2E_NO_RENDER_WORKER=1`: this run has no render worker (the on-demand CI workflow by default). The tests that need
+ * a real MP4 skip that part, saying why; what comes before it (forms, previews, plans) still runs.
+ */
+export const NO_RENDER_WORKER = process.env.E2E_NO_RENDER_WORKER === "1";
+export const NO_RENDER_WORKER_REASON = "No render worker in this run (E2E_NO_RENDER_WORKER=1): the MP4 cannot be made here.";
+
+/**
  * A new Owner with their own company (the scenario stories): sign-in, name and company, the avatar skipped; the page
  * is left on "Présentez votre entreprise", whose steps are optional.
  */
