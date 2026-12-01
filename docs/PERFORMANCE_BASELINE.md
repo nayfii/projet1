@@ -1579,3 +1579,58 @@ What the bytes are: "Aller au contenu" (a link and its focus handler), the width
 element (no state: dragging still redraws nothing), dialogs remembering where the focus was, the "+" menu's Escape
 flag, the model picker's name. No new library in any browser bundle (axe is a test tool). CSS: a few rules (status
 colours, the destructive label token, two focus rules). Nothing on the chat's hot path or its streaming; no motion added.
+
+### 7.23 Mission 29: fluidity under load — scenario M (2026-12-01)
+
+*Method*: `e2e/load.spec.ts` (on demand: `LOAD_TEST=1`, `LOAD_USERS` = 2, 4 or 8, `LOAD_ROUNDS=3`), against this
+worktree's production build on :3900 with the simulated provider (one word every 8 ms) and the shared local stack. One
+company, its Owner and N members, each signed in in **their own browser context** (one Chromium). One journey = open
+`/chat` (until the message box is there), send a first message (a new conversation), send a second one, open the
+conversation again (until its two answers are there). « Alone »: one member, 3 journeys; « together »: the N members
+start the same journey at the same instant, 3 rounds. Browser times are measured in each page (navigation timing,
+then a click listener and a MutationObserver: first word drawn, answer complete); server times from the engine's
+stage clock in `usage_events.stages` (request arrival → first word sent back, `first_token`; whole turn, `total`).
+Machine: 4 CPUs (Xeon 2.1 GHz), 15 GB; the browsers, the Next.js server and Postgres share the CPUs (load average 12
+during the 8-member rounds). Raw files: `$LOAD_OUT/load-<run>.json` (not committed: they hold local test accounts).
+
+**Our server** (`usage_events.stages`, ms, p50 / p95; n = answers):
+
+| Members sending at the same instant | Request → first word | Whole turn |
+|---|---:|---:|
+| 1 (alone, 4 runs) | 89–113 / 139–196 | 362–389 / 449–504 |
+| 2 (n 12) | 156 / 365 | 433 / 701 |
+| 4 (n 24) | 339 / 577 | 683 / 925 |
+| 8 (two runs, n 48 each) | 684–869 / 1,580–1,587 | 1,176–1,335 / 2,063–2,212 |
+
+**In the browsers** (ms, p50 / p95):
+
+| | Alone | 2 together | 4 together | 8 together (two runs) |
+|---|---:|---:|---:|---:|
+| `/chat` opened, box ready | 194–277 / 288–365 | 371 / 411 | 712 / 872 | 1,238–1,376 / 1,577–1,671 |
+| New conversation: first word | 195–265 / 247–273 | 387 / 554 | 925 / 1,159 | 1,918–2,364 / 2,401–2,652 |
+| Next message: first word | 96–123 / 112–128 | 134 / 171 | 238 / 401 | 719–748 / 909–1,087 |
+| Next message: complete answer | 409–427 / 410–427 | 457 / 518 | 608 / 886 | 1,232–1,312 / 1,570–1,623 |
+| Conversation reopened, answers there | 212–264 / 242–566 | 325 / 541 | 565 / 798 | 1,096–1,551 / 1,437–1,911 |
+
+*Where the time goes with 8 at once* (second 8-member run, server stages p50, alone → together): scope 46 → 278 ms,
+context 40 → 299 ms, model choice 15 → 89 ms, first word 118 → 694 ms, the simulated stream 304 → 542 ms. Every stage
+slows by about the same factor (5–7×) and the simulated model's own first token stays at 8–11 ms: the CPUs of this one
+machine are saturated (eight browsers drawing streamed answers, the server, the database), not one query or lock. A
+new conversation's first word costs about twice a next message's (one more round trip: the conversation is created,
+then the message is sent).
+
+*Reading*: up to 2 members sending at the same instant, every time stays within the single-person budgets of §5
+(time to first token ≤ 300 ms: 156 ms p50 on the server, 134 ms for a next message in the browser); with 4 at once the
+server's first word is ≈ 0.34 s p50, with 8 at once ≈ 0.7–0.9 s p50 and ≈ 1.6 s p95 — over the single-person budget.
+Eight people of a 7–10-person company pressing « Envoyer » in the same instant is the worst case, and in production
+the server functions scale out and the database is elsewhere, so these numbers do not predict production; they are a
+reference for this machine class. **No budget for concurrent use exists yet**: proposed next — the same spec against
+a preview deployment with the browsers on another machine, then a budget (e.g. 8 at once: first word p95 ≤ 1 s).
+No product code was changed for this measure; the spec adds no dependency (Playwright only, no k6).
+
+*The two fixes of Mission 29 part 1* (« Privé » kept from before the first message; an answer cut off by a dropped
+connection read again from our server): first-load JavaScript of `/chat` and `/chat/[id]` **494,175 → 494,425 B gzip
+(+250 B)** (§7.14's method: the same tree built with and without the two client files, `route-bundle-stats.json`
+gzipped at level 6); `/` and `/login` unchanged. Nothing on the streaming path: the new effect runs only after a
+connection dropped mid-answer (one small request every 2 s until the answer is finished), the header's switch is one
+callback held in a ref.
