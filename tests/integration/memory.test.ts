@@ -54,7 +54,7 @@ beforeAll(async () => {
   entryA = entry.data.id;
 
   const path = `${clientASpace}/contrat.txt`;
-  const upload = await olivier.client.storage.from("memory-documents").upload(path, new Blob(["Contrat Client A : pénalités de retard 3 %."]), { contentType: "text/plain" });
+  const upload = await olivier.client.storage.from("memory-documents").upload(path, new Blob(["Contrat Client A : pénalités de retard 3 %."], { type: "text/plain" }));
   if (upload.error) throw upload.error;
   const doc = await olivier.client
     .from("documents")
@@ -140,7 +140,7 @@ describe("no access to a memory one cannot read, by any route", () => {
     await nathalie.client.from("memory_entries").delete().eq("id", entryA);
     const [row] = await sql<{ content: string }>("select content from public.memory_entries where id = $1", [entryA]);
     expect(row.content).toContain("45 jours");
-    expect((await nathalie.client.storage.from("memory-documents").upload(`${clientASpace}/intrus.txt`, new Blob(["x"]))).error).not.toBeNull();
+    expect((await nathalie.client.storage.from("memory-documents").upload(`${clientASpace}/intrus.txt`, new Blob(["x"], { type: "text/plain" }))).error).not.toBeNull();
   });
 
   it("does not let a user claim an entry was written by someone else or approved from an AI suggestion", async () => {

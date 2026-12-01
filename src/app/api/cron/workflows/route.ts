@@ -1,3 +1,4 @@
+import { cronAuthorization } from "@/lib/auth/secrets";
 import { logEvent } from "@/lib/log";
 import { tick } from "@/modules/workflows/server/engine";
 import { recordHeartbeat } from "@/modules/platform/server/operations";
@@ -15,9 +16,10 @@ export const maxDuration = 300;
  * Only our clock may call it: it sends `Authorization: Bearer <CRON_SECRET>`. Each run is recorded (counts only).
  */
 export async function GET(request: Request) {
-  const secret = process.env.CRON_SECRET?.trim();
-  if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) {
-    logEvent("warn", "cron.refused", { configured: Boolean(secret) });
+  // Compared in constant time (P4 of the pre-launch review).
+  const cron = cronAuthorization(request);
+  if (!cron.ok) {
+    logEvent("warn", "cron.refused", { configured: cron.configured });
     return Response.json({ error: "forbidden" }, { status: 403 });
   }
   const started = performance.now();

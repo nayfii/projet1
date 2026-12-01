@@ -3,6 +3,50 @@
 Newest first. One entry per significant piece of work: what, why, files, tests, performance, problems, next.
 Details stay in the domain docs and docs/STATUS.md; this is the chronological trail.
 
+## 2026-12-01 — Mission 29: pre-launch hardening (proposals P1, P2, P4, P5, P6 of the security review)
+- **Why**: the lead engineer decided five of the six proposals of the pre-launch review (docs/SECURITY.md "Pre-launch
+  review", "Proposals"); P3 (a one-off on production) stays open.
+- **Done** (commits `4d71eb7` and `e08e3b9`, migration `20261201200001_prelaunch_hardening.sql`, safe on production:
+  bucket settings, one function replaced with the same signature, execute rights narrowed; no row written or removed):
+  - **P1**: `chat-attachments`, `memory-documents` and `scale-files` accept the app's own types only (from
+    `ATTACHMENT_TYPES`, the new `GENERATED_IMAGE_TYPES`, `DOCUMENT_EXTENSIONS`, the new `STUDIO_IMAGE_TYPES`), never SVG
+    or HTML; size limits restated unchanged. Found on the way: the storage client keeps a `File`'s own browser type and
+    ignores its `contentType` option, so the meeting import and the video upload now send `file.slice(0, size, type)`,
+    the meeting import's type from `storedMediaType` (always on the bucket's list, `MEETING_MEDIA_TYPES`). Every uploader
+    of ours (routes, generated images, Studio, avatars, exports, worker, browser uploads) checked against its bucket.
+  - **P2**: `take_rate_limit` accepts the names of `RATE_LIMITS` only (`unknown_rate_bucket` otherwise); the limiter logs
+    `rate_limit.unknown_bucket` (error) and still lets the request through; a unit test compares both lists.
+  - **P4**: `src/lib/auth/secrets.ts` (`sameSecret`, `cronAuthorization`) for the clock's route and the webhooks.
+  - **P5**: execute revoked from signed-in people on `private.init_client_memory`, `init_company_memory`,
+    `quota_status`, `video_quota_status` (proved unused by policies, views, defaults and caller-rights functions).
+  - **P6**: `src/lib/upload-size.ts` (`refuseUploadSize`) before every `.formData()` of a route (attachments, memory
+    documents, knowledge import, and the four routes that had the check inline: meeting parts, transcript import, avatar,
+    dictation); a body without `content-length` is refused (411). The knowledge import's extraction is rate-limited
+    (`knowledge_import`, 60 / 10 min) before the file is read; the import page says "too many requests".
+- **Problem met**: the migration was applied to the shared local database while another branch ran its integration
+  tests; its copies of `chat`, `memory`, `collaboration` and `studio` tests upload `new Blob([...])` without a type
+  (stored as `application/octet-stream`) and are now refused. Test code only (checked: no uploader of the app sends an
+  untyped file); fixed here, the other branch needs the same change (or this merge first).
+- **Investigated, not fixed**: Vercel's ~4.5 MB request body limit breaks chat attachments (4.5–10 MB) and memory
+  documents (4.5–20 MB) once hosted there; Studio images above 1 MB fail everywhere (server action default). Plan in
+  docs/DEPLOY.md "Taille des envois" and docs/DEPENDENCIES_AND_BLOCKERS.md #16: direct-to-storage uploads with a signed
+  upload URL and a confirm step, as videos and meeting imports already do.
+- **Tests**: `tests/unit/prelaunch-hardening.test.ts` (14: bucket lists and sizes against the app's, the meeting
+  import's stored types, rate-limit names, constant-time comparison and its single use, upload-size verdicts and their
+  use in every form route); `tests/integration/prelaunch-hardening.test.ts` (15: every writable bucket has a safe list,
+  SVG/HTML/untyped uploads refused through the storage API while the app's types, our routes, the generated image,
+  Studio's upload and the avatar still pass, every uploader's types on its bucket's list, an SVG declared PNG is served as
+  PNG, rate-limit names, the four helpers' rights and callers, everything that used them still works, 411/413 before the
+  body is read, the import's limit). The P1 and P5 tests failed on the settings before the migration. Updated: tests that
+  build form requests now declare their length (`tests/helpers/http.ts`), tests that uploaded untyped blobs give the
+  app's type. Typecheck and lint clean; unit 1,282 passed; integration 622 passed / 6 skipped (50 files); build clean; e2e of every spec that uploads a file (agents, avatars, chat, hide, knowledge-import, launch, meetings, memory, study-blocks, video) 80 passed, 1 skipped by design (the meeting video import waits for the render worker), on port 4000 before the merge of part 1. After merging part 1 (3e35234): typecheck and lint clean; unit 1,285; integration 623 passed / 6 skipped; build clean; the same specs plus scenario-a and scenario-o: 79 passed, 1 skipped by design, 1 failed once (launch step 6, the model picker timed out; the rest of that serial spec did not run), then launch.spec alone 14/14.
+- **Performance**: one header read per upload, one array lookup in `take_rate_limit`; nothing on the chat's path.
+- **Docs**: SECURITY.md (§1 attachments, documents, rate limits; the definer table; the proposals with their status;
+  "Hardening done"), ARCHITECTURE.md (A1.4, rate limits row), OBSERVABILITY.md (`rate_limit.unknown_bucket`), DEPLOY.md,
+  DEPENDENCIES_AND_BLOCKERS.md #16.
+- **Next**: P3 when production is updated; the direct-to-storage uploads (#16); decide on `private.can_see_workflow`
+  (no caller) and `private.user_in_category` (definer caller only), which fit P5's rule but were not in the decision.
+
 ## 2026-12-01 — Mission 29 part 2: pre-launch security review (documented, never claimed)
 - **Why**: MASTER_PLAN §29: before real customer data, a review of the whole application against the product's hard
   rules (no content a member may not access by any door, isolation between companies, the group intersection, our team

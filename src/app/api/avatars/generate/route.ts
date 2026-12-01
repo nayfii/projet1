@@ -1,4 +1,5 @@
 import { memberOrNull } from "@/lib/auth/guards";
+import { refuseUploadSize } from "@/lib/upload-size";
 import { getMyQuota } from "@/modules/usage/server/quota";
 import { logBlockedRequest, recordUsage } from "@/modules/usage/server/record";
 import { AVATAR_DAILY_LIMIT, AVATAR_PHOTO_MAX_BYTES, sniffPhotoType, type AvatarError } from "@/modules/avatars/files";
@@ -22,7 +23,8 @@ export async function POST(request: Request) {
   const userId = member.user.id;
   const companyId = member.active.companyId;
 
-  if (Number(request.headers.get("content-length") ?? 0) > AVATAR_PHOTO_MAX_BYTES + 64 * 1024) return fail("too_large", 413);
+  const tooLarge = refuseUploadSize(request, AVATAR_PHOTO_MAX_BYTES, "too_large", { ok: false });
+  if (tooLarge) return tooLarge;
   const form = await request.formData().catch(() => null);
   const file = form?.get("photo");
   if (!(file instanceof File)) return fail("invalid_photo", 400);

@@ -50,6 +50,11 @@ export function ImportFlow({ onboarding = false }: { onboarding?: boolean }) {
         const form = new FormData();
         form.set("file", new File([new Uint8Array(binary.data)], binary.name));
         const res = await fetch("/api/knowledge-import/extract", { method: "POST", body: form }).catch(() => null);
+        // Too many files read in a short time: said as such, not as files that could not be read.
+        if (res?.status === 429) {
+          setPhase({ kind: "error", code: "rate_limited" });
+          return;
+        }
         const body = res?.ok ? ((await res.json()) as { text?: string }) : null;
         if (body?.text && body.text.length >= IMPORT_LIMITS.minChars) {
           items.push({ ref: shortHash(`${parsed.source}:document:${binary.name}:${binary.data.length}`), kind: "document", title: binary.name.replace(/\.[a-z]+$/i, ""), date: null, text: clip(body.text) });

@@ -41,6 +41,7 @@ import { block, MENU_TYPES, newBlockId, type Block, type BlockType } from "../lo
 import { docToken, hasMarks, parseInline, wrapSelection, type Wrap } from "../logic/inline";
 import { rank } from "../logic/search";
 import * as server from "../server/actions";
+import { STUDIO_IMAGE_TYPES } from "../types";
 import { DocumentPicker } from "./pickers";
 import { useStudio } from "./store";
 
@@ -76,6 +77,7 @@ const SHORTCUTS: [RegExp, BlockType][] = [
 ];
 const CONTINUES: BlockType[] = ["bullet", "numbered", "check"];
 const DOC_LINK = "doclink" as const;
+const IMAGE_ACCEPT = Object.keys(STUDIO_IMAGE_TYPES).join(",");
 type MenuChoice = BlockType | typeof DOC_LINK;
 
 export const imageUrl = (path: string) => `/api/studio/image?path=${encodeURIComponent(path)}`;
@@ -214,7 +216,7 @@ export function BlockEditor({ documentId, blocks, onChange }: { documentId: stri
       <input
         ref={fileInput}
         type="file"
-        accept="image/png,image/jpeg,image/gif,image/webp"
+        accept={IMAGE_ACCEPT}
         className="hidden"
         aria-hidden
         tabIndex={-1}

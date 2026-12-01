@@ -1,6 +1,6 @@
 "use client";
 
-import { extensionOf, importKind, MEETING_LIMITS } from "../rules";
+import { extensionOf, importKind, MEETING_LIMITS, storedMediaType } from "../rules";
 import { createMeetingAction, deleteMeetingAction } from "../server/actions";
 
 /**
@@ -32,14 +32,6 @@ function mediaDuration(file: File): Promise<number | null> {
   });
 }
 
-/** The type the private bucket accepts for this file (its extension decides when the browser gives none). */
-function storedType(file: File, kind: "audio" | "video"): string {
-  const ext = extensionOf(file.name);
-  const known: Record<string, string> = { mp3: "audio/mpeg", m4a: "audio/mp4", mp4a: "audio/mp4", aac: "audio/aac", wav: "audio/wav", ogg: "audio/ogg", oga: "audio/ogg", opus: "audio/ogg", mp4: "video/mp4", mov: "video/quicktime" };
-  if (ext === "webm") return kind === "video" ? "video/webm" : "audio/webm";
-  return known[ext] ?? (file.type || (kind === "video" ? "video/mp4" : "audio/mpeg"));
-}
-
 export async function importMeetingFile(file: File): Promise<{ ok: true; id: string } | { ok: false; error: ImportFailure }> {
   const kind = importKind(file.name, file.type);
   if (!kind) return { ok: false, error: "unsupported" };
@@ -64,7 +56,10 @@ export async function importMeetingFile(file: File): Promise<{ ok: true; id: str
     const path = `${id}/source/${crypto.randomUUID()}.${extensionOf(file.name) || (kind === "video" ? "mp4" : "mp3")}`;
     // Loaded when a file is imported, not with the page.
     const { createBrowserSupabase } = await import("@/lib/supabase/client");
-    const { error } = await createBrowserSupabase().storage.from("meeting-media").upload(path, file, { contentType: storedType(file, kind), upsert: false });
+    // A file is stored with its own type (the `contentType` option applies to raw bytes only): sent with ours, one the
+    // bucket accepts, not the browser's guess, which can be empty or a name the bucket's list does not hold.
+    const typed = file.slice(0, file.size, storedMediaType(file.name, file.type, kind));
+    const { error } = await createBrowserSupabase().storage.from("meeting-media").upload(path, typed, { upsert: false });
     if (error) return fail("upload_failed");
     response = await fetch(`/api/meetings/${id}/import`, {
       method: "POST",

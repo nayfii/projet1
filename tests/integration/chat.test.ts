@@ -190,7 +190,7 @@ describe("attachments", () => {
 
   it("stores files in a private bucket readable only by the conversation's participants", async () => {
     path = `${olivierConversation}/notes.txt`;
-    const upload = await olivier.client.storage.from("chat-attachments").upload(path, new Blob(["Budget 2027"]), { contentType: "text/plain" });
+    const upload = await olivier.client.storage.from("chat-attachments").upload(path, new Blob(["Budget 2027"], { type: "text/plain" }));
     expect(upload.error).toBeNull();
     const row = await olivier.client
       .from("conversation_attachments")
@@ -208,7 +208,7 @@ describe("attachments", () => {
   });
 
   it("refuses uploads into someone else's conversation", async () => {
-    const upload = await nathalie.client.storage.from("chat-attachments").upload(`${olivierConversation}/intrusion.txt`, new Blob(["x"]));
+    const upload = await nathalie.client.storage.from("chat-attachments").upload(`${olivierConversation}/intrusion.txt`, new Blob(["x"], { type: "text/plain" }));
     expect(upload.error).not.toBeNull();
     const row = await nathalie.client.from("conversation_attachments").insert({
       conversation_id: olivierConversation,

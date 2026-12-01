@@ -39,6 +39,7 @@ cannot call it. Nobody signed in can read `platform_heartbeats`; only our server
 | `integration.call` | info / warn | provider, capability, kind, outcome, ms |
 | `rate_limit.refused` | info | bucket, user (the first refusal of a window; also in the company's activity log as a blocked request) |
 | `rate_limit.unavailable` | warn | bucket, code (the counter could not be read; the request went on) |
+| `rate_limit.unknown_bucket` | error | bucket (the database does not know this kind of request: `RATE_LIMITS` changed without its migration; the request went on unlimited — fix at once) |
 | `health.database_down` | error | ms |
 | `ai.call` | info / warn (error) | feature, provider, model (catalogue id), status (`ok`, `error`, `aborted`, `refused` for a credit budget), code (provider error code, `timeout`, `budget_exceeded`), stream_ms, first_token_ms, in_tokens, out_tokens, cached_tokens, cache_write_tokens (Anthropic, when reported), estimated, searches — one line per model call through the engine (`providers/server/call-model.ts`), **one per attempt** when a failover tried several models (Mission 09); media calls (speech, images) add `kind` and have no token counts |
 | `chat.summary` | info | status (`saved`, `skipped`), messages, through_seq, chars — a conversation's summary refreshed after an answer (Mission 10) |

@@ -74,6 +74,49 @@ export function extensionOf(name: string): string {
   return dot >= 0 ? name.slice(dot + 1).toLowerCase() : "";
 }
 
+/**
+ * The types the `meeting-media` bucket accepts (migration 20261129700001; tests/integration/prelaunch-hardening.test.ts
+ * compares this list with the bucket's). Every file our code stores there has one of them.
+ */
+export const MEETING_MEDIA_TYPES = [
+  "audio/webm",
+  "audio/ogg",
+  "audio/mp4",
+  "audio/mpeg",
+  "audio/wav",
+  "audio/x-wav",
+  "audio/aac",
+  "audio/x-m4a",
+  "video/mp4",
+  "video/quicktime",
+  "video/webm",
+] as const;
+const STORED_BY_EXTENSION: Record<string, (typeof MEETING_MEDIA_TYPES)[number]> = {
+  mp3: "audio/mpeg",
+  m4a: "audio/mp4",
+  mp4a: "audio/mp4",
+  aac: "audio/aac",
+  wav: "audio/wav",
+  ogg: "audio/ogg",
+  oga: "audio/ogg",
+  opus: "audio/ogg",
+  mp4: "video/mp4",
+  mov: "video/quicktime",
+  // Matroska: the container WebM is made of; our server and FFmpeg read it as such.
+  mkv: "video/webm",
+};
+
+/**
+ * The type an imported audio or video file is stored with: from its extension, else the browser's type when the bucket
+ * accepts it, else the kind's default. Never a type the bucket refuses (our server checks the file's first bytes anyway).
+ */
+export function storedMediaType(name: string, browserType: string, kind: "audio" | "video"): (typeof MEETING_MEDIA_TYPES)[number] {
+  const ext = extensionOf(name);
+  if (ext === "webm") return kind === "video" ? "video/webm" : "audio/webm";
+  const known = STORED_BY_EXTENSION[ext] ?? MEETING_MEDIA_TYPES.find((t) => t === browserType);
+  return known ?? (kind === "video" ? "video/mp4" : "audio/mpeg");
+}
+
 /** What an imported file is, from its name and type (the server checks its first bytes). */
 export function importKind(name: string, type: string): "audio" | "video" | "transcript" | null {
   const ext = extensionOf(name);

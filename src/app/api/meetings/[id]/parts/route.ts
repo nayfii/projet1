@@ -1,6 +1,7 @@
 import { after } from "next/server";
 import { memberOrNull } from "@/lib/auth/guards";
 import { createClient } from "@/lib/supabase/server";
+import { refuseUploadSize } from "@/lib/upload-size";
 import { sniffAudioType } from "@/modules/dictation/files";
 import { MEETING_LIMITS } from "@/modules/meetings/rules";
 import { partError, partExtension } from "@/modules/meetings/server/http";
@@ -23,7 +24,8 @@ export async function POST(request: Request, ctx: RouteContext<"/api/meetings/[i
   if (!member) return json({ ok: false, error: "forbidden" }, 403);
   const { id } = await ctx.params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) return json({ ok: false, error: "not_found" }, 404);
-  if (Number(request.headers.get("content-length") ?? 0) > MEETING_LIMITS.partMaxBytes + 64 * 1024) return json({ ok: false, error: "too_large" }, 413);
+  const tooLarge = refuseUploadSize(request, MEETING_LIMITS.partMaxBytes, "too_large", { ok: false });
+  if (tooLarge) return tooLarge;
 
   const supabase = await createClient();
   const [form, limit] = await Promise.all([

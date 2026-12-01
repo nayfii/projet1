@@ -1,5 +1,6 @@
 import "server-only";
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
+import { sameSecret } from "@/lib/auth/secrets";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { WfGraph } from "../graph";
 
@@ -68,9 +69,7 @@ export async function rotateWebhookSecret(workflowId: string): Promise<string> {
 export async function webhookTarget(workflowId: string, secret: string) {
   const { data } = await createAdminClient().from("workflows").select("id, company_id, status, active_version_id, webhook_secret_hash").eq("id", workflowId).maybeSingle();
   if (!data?.webhook_secret_hash || !secret) return null;
-  const a = Buffer.from(data.webhook_secret_hash, "hex");
-  const b = Buffer.from(hashSecret(secret), "hex");
-  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+  if (!sameSecret(hashSecret(secret), data.webhook_secret_hash)) return null;
   return data;
 }
 

@@ -18,7 +18,10 @@ export async function takeRateLimit(bucket: RateBucket, who: { companyId: string
   const { data, error } = await client.rpc("take_rate_limit", { p_bucket: bucket, p_max: limit.max, p_window_seconds: limit.windowSeconds });
   const row = data?.[0];
   if (error || !row) {
-    logEvent("warn", "rate_limit.unavailable", { bucket, code: error?.code ?? null });
+    // A name the database does not know (RATE_LIMITS changed without its migration): an error, not an outage. Still let
+    // through like any failure of the counter; the unit test that compares both lists should have stopped this first.
+    if (error?.message === "unknown_rate_bucket") logEvent("error", "rate_limit.unknown_bucket", { bucket });
+    else logEvent("warn", "rate_limit.unavailable", { bucket, code: error?.code ?? null });
     return { ok: true };
   }
   if (row.allowed) return { ok: true };

@@ -1,4 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { formRequest } from "../helpers/http";
 import { addMember, createClientRecord, createCompany, createUser, makePlatformAdmin, serviceClient, sql, type TestUser } from "../helpers/supabase";
 import type { MemberContext } from "@/lib/auth/guards";
 import type { ChatStreamEvent } from "@/modules/conversations/stream-events";
@@ -89,7 +90,7 @@ function partRequest(meetingId: string, seq: number, durationMs = 60_000) {
   form.append("seq", String(seq));
   form.append("durationMs", String(durationMs));
   form.append("audio", new Blob([webm(seq)], { type: "audio/webm" }), `part-${seq}.webm`);
-  return new Request(`http://localhost/api/meetings/${meetingId}/parts`, { method: "POST", body: form });
+  return formRequest(`http://localhost/api/meetings/${meetingId}/parts`, form);
 }
 const meetingRow = async (id: string) =>
   (await sql<{ status: string; error_code: string | null; duration_ms: number; simulated: boolean; report: Record<string, unknown> | null }>("select status, error_code, duration_ms, simulated, report from public.meetings where id = $1", [id]))[0];
@@ -103,7 +104,7 @@ async function importTranscript(user: TestUser, name: string, text: string | Uin
   const id = await newMeeting(user, "transcript", title);
   const form = new FormData();
   form.append("file", new Blob([text]), name);
-  const response = await postImport(new Request(`http://localhost/api/meetings/${id}/import`, { method: "POST", body: form }), params(id));
+  const response = await postImport(await formRequest(`http://localhost/api/meetings/${id}/import`, form), params(id));
   return { id, response };
 }
 /** Runs one chat turn to its end; returns its events. */
@@ -162,7 +163,7 @@ describe("a 60-minute recording through a network that drops (scenario F)", () =
         tries.set(part.seq, n);
         if (part.seq === 20 && offline-- > 0) throw new TypeError("Failed to fetch");
         if (part.seq % 7 === 3 && n === 1) throw new TypeError("Failed to fetch");
-        const response = await postPart(partRequest(meeting, part.seq), params(meeting));
+        const response = await postPart(await partRequest(meeting, part.seq), params(meeting));
         if (part.seq % 5 === 1 && n === 1) throw new TypeError("network connection was lost");
         if (response.ok) return { ok: true };
         return response.status >= 500 ? { ok: false, retry: true } : { ok: false, retry: false, code: String(response.status) };
@@ -179,7 +180,7 @@ describe("a 60-minute recording through a network that drops (scenario F)", () =
     expect(Number(files)).toBe(PARTS);
     expect((await meetingRow(meeting)).duration_ms).toBe(PARTS * 60_000);
     // A part sent again is acknowledged as already there.
-    const again = await (await postPart(partRequest(meeting, 7), params(meeting))).json();
+    const again = await (await postPart(await partRequest(meeting, 7), params(meeting))).json();
     expect(again).toMatchObject({ ok: true, duplicate: true });
     await settle();
   }, 180_000);
@@ -405,7 +406,7 @@ describe("deletion, the clock and honest status", () => {
     // An audio part too, to see its file go.
     const recorded = await newMeeting(olivier, "recording", "Audio à supprimer");
     as(olivier);
-    expect((await postPart(partRequest(recorded, 0), params(recorded))).status).toBe(200);
+    expect((await postPart(await partRequest(recorded, 0), params(recorded))).status).toBe(200);
     await settle();
 
     as(olivier);
@@ -434,7 +435,7 @@ describe("deletion, the clock and honest status", () => {
     // The server stops before its after() runs: the part is stored, nobody transcribes it.
     state.dropAfter = true;
     try {
-      expect((await postPart(partRequest(meeting, 0), params(meeting))).status).toBe(200);
+      expect((await postPart(await partRequest(meeting, 0), params(meeting))).status).toBe(200);
       expect((await postFinish(new Request("http://localhost"), params(meeting))).status).toBe(200);
     } finally {
       state.dropAfter = false;
@@ -460,7 +461,7 @@ describe("deletion, the clock and honest status", () => {
     vi.stubEnv("AI_FAKE_PROVIDER", "false");
     vi.stubEnv("OPENAI_API_KEY", "");
     try {
-      expect((await postPart(partRequest(meeting, 0), params(meeting))).status).toBe(200);
+      expect((await postPart(await partRequest(meeting, 0), params(meeting))).status).toBe(200);
       await settle();
       expect((await postFinish(new Request("http://localhost"), params(meeting))).status).toBe(200);
       await settle();

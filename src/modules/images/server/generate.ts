@@ -5,8 +5,9 @@ import { chatImageModel, fakeProviderEnabled } from "@/lib/env";
 import { callMedia } from "@/modules/providers/server/call-model";
 import { imageModel } from "@/modules/providers/server/registry";
 import type { ProviderError } from "@/modules/providers/types";
+import type { GeneratedImageType } from "../types";
 
-export type ChatImage = { bytes: Uint8Array; mediaType: "image/png" | "image/jpeg" | "image/webp"; model: string; test: boolean };
+export type ChatImage = { bytes: Uint8Array; mediaType: GeneratedImageType; model: string; test: boolean };
 
 /**
  * One image for the chat, made by ChatGPT's image model at OpenAI: from a description, or by

@@ -9,6 +9,10 @@
  * docs/SECURITY.md. One request = one call of the route or action, whatever it costs in credits.
  * Avatars keep their own daily limit (`AVATAR_DAILY_LIMIT`); deferred work our server starts by itself
  * (learning, titles, workflow schedules) is not counted against the person.
+ *
+ * The database accepts these names only (`take_rate_limit` refuses any other: docs/SECURITY.md "Pre-launch review", P2).
+ * A new kind needs a migration that adds its name there too; `tests/unit/prelaunch-hardening.test.ts` fails until it
+ * does (the limiter lets a request through when the counter answers an error, so a missing name would stop limiting).
  */
 export const RATE_LIMITS = {
   /** `/api/chat`: a message, Regenerate, an app run, "@Albert", an image, a Confronter run. */
@@ -53,6 +57,11 @@ export const RATE_LIMITS = {
   data_export: { max: 5, windowSeconds: 3600 },
   /** Deleting one's account, scheduling or cancelling the company's deletion (each attempt checks an e-mail or a name, and a code). */
   data_deletion: { max: 10, windowSeconds: 3600 },
+  /**
+   * Knowledge import: each PDF or Word file of an export read on our server (`/api/knowledge-import/extract`: CPU, no
+   * AI). An export sends at most `IMPORT_LIMITS.binaries` (20) such files: three whole imports in ten minutes still pass.
+   */
+  knowledge_import: { max: 60, windowSeconds: 600 },
 } as const satisfies Record<string, { max: number; windowSeconds: number }>;
 
 export type RateBucket = keyof typeof RATE_LIMITS;
