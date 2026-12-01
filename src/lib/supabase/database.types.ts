@@ -2705,6 +2705,20 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"upload_tickets": {
+                  Row: {
+                    "bucket": string,"claimed_at": string | null,"confirmed_at": string | null,"content_type": string,"created_at": string,"filename": string,"id": string,"path": string,"size_bytes": number,"target_id": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "bucket": string,"claimed_at"?: string | null,"confirmed_at"?: string | null,"content_type": string,"created_at"?: string,"filename": string,"id"?: string,"path": string,"size_bytes": number,"target_id": string,"user_id": string
+                  }
+                  Update: {
+                    "bucket"?: string,"claimed_at"?: string | null,"confirmed_at"?: string | null,"content_type"?: string,"created_at"?: string,"filename"?: string,"id"?: string,"path"?: string,"size_bytes"?: number,"target_id"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"usage_events": {
                   Row: {
                     "api_model_id": string | null,"auto_routed": boolean,"cached_input_tokens": number,"company_id": string,"conversation_id": string | null,"created_at": string,"credit_pool": string,"credits": number,"error_code": string | null,"estimated_cost_usd": number,"feature": string,"first_token_ms": number | null,"id": number,"input_tokens": number,"latency_ms": number | null,"message_id": string | null,"model_id": string | null,"output_tokens": number,"provider": Database["public"]['Enums']["ai_provider"] | null,"stages": Json | null,"status": string,"tokens_estimated": boolean,"user_id": string | null,"web_searches": number

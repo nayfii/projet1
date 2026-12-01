@@ -392,26 +392,29 @@ export const ChatComposer = React.memo(function ChatComposer({
     if (valid.length === 0) return;
     const id = await ensureConversation();
     if (!id) return;
+    // Files go straight to storage, then our server checks them (no size limit of the hosting on the way). Loaded when
+    // a file is added, not with the chat.
+    const direct = await import("@/modules/uploads/ui/direct-upload").catch(() => null);
 
     await Promise.all(
       valid.map(async (file) => {
         const key = `${file.name}-${crypto.randomUUID()}`;
         const kind = ATTACHMENT_TYPES[extensionOf(file.name)!].kind;
         setAttachments((current) => [...current, { key, filename: file.name, kind, uploading: true }]);
-        const form = new FormData();
-        form.append("file", file);
-        const response = await fetch(`/api/conversations/${id}/attachments`, { method: "POST", body: form }).catch(() => null);
-        const body = (await response?.json().catch(() => null)) as
-          | { id: string; filename: string; kind: "image" | "document"; truncated: boolean; hasText: boolean; text?: string; spans?: Span[]; error?: undefined }
-          | { error: string }
-          | null;
-        if (!response?.ok || !body || "error" in body) {
+        const sent = direct
+          ? await direct.uploadThrough<{ id: string; filename: string; kind: "image" | "document"; truncated: boolean; hasText: boolean; text?: string; spans?: Span[] }>(
+              `/api/conversations/${id}/attachments`,
+              file,
+            )
+          : null;
+        if (!sent?.ok) {
           setAttachments((current) => current.filter((a) => a.key !== key));
-          const code = body && "error" in body ? body.error : "upload_failed";
-          const known = ["attachment_type", "attachment_too_large", "attachment_unreadable", "upload_failed"].includes(code ?? "") ? code : "upload_failed";
+          const code = sent?.error ?? "upload_failed";
+          const known = ["attachment_type", "attachment_too_large", "attachment_unreadable", "upload_failed"].includes(code) ? code : "upload_failed";
           toast.error(t(`attachErrors.${known as "upload_failed"}`, { name: file.name }));
           return;
         }
+        const body = sent.data;
         if (!body.hasText) toast.warning(t("noTextFound", { name: file.name }));
         setAttachments((current) =>
           current.map((a) => (a.key === key ? { ...a, id: body.id, truncated: body.truncated, uploading: false, text: body.text, spans: body.spans } : a)),

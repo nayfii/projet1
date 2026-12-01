@@ -66,12 +66,11 @@ export function MemorySpaceView({
   const router = useRouter();
   // A document read from a connected app goes in like an uploaded one (same rights, quota and indexing).
   const addFromApp = async (spaceId: string, file: { name: string; text: string }) => {
-    const form = new FormData();
-    form.set("file", new File([file.text], `${file.name.replace(/[\\/:*?"<>|]/g, " ").slice(0, 200)}.md`, { type: "text/markdown" }));
-    const response = await fetch(`/api/memory/${spaceId}/documents`, { method: "POST", body: form }).catch(() => null);
-    if (!response?.ok) {
-      const body = (await response?.json().catch(() => null)) as { error?: string } | null;
-      toast.error(tErrors((body?.error ?? "upload_failed") as "unknown"));
+    const document = new File([file.text], `${file.name.replace(/[\\/:*?"<>|]/g, " ").slice(0, 200)}.md`, { type: "text/markdown" });
+    const { uploadThrough } = await import("@/modules/uploads/ui/direct-upload");
+    const sent = await uploadThrough(`/api/memory/${spaceId}/documents`, document);
+    if (!sent.ok) {
+      toast.error(tErrors(sent.error as "unknown"));
       return false;
     }
     toast.success(t("documentAdded"));

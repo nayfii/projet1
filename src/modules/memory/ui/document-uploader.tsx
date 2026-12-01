@@ -37,12 +37,13 @@ export function DocumentUploader({
         toast.error(t("uploadErrors.document_too_large", { name: file.name }));
         continue;
       }
-      const form = new FormData();
-      form.append("file", file);
-      const response = await fetch(`/api/memory/${spaceId}/documents`, { method: "POST", body: form }).catch(() => null);
-      if (!response?.ok) {
-        const body = (await response?.json().catch(() => null)) as { error?: string } | null;
-        const code = (KNOWN_ERRORS as readonly string[]).includes(body?.error ?? "") ? (body!.error as (typeof KNOWN_ERRORS)[number]) : "upload_failed";
+      // Straight to storage, then checked, read and indexed by our server (no size limit of the hosting on the way).
+      // Loaded when a document is added, not with the pages that show this button.
+      const sent = await import("@/modules/uploads/ui/direct-upload")
+        .then(({ uploadThrough }) => uploadThrough(`/api/memory/${spaceId}/documents`, file))
+        .catch(() => ({ ok: false as const, status: 0, error: "upload_failed" }));
+      if (!sent.ok) {
+        const code = (KNOWN_ERRORS as readonly string[]).includes(sent.error) ? (sent.error as (typeof KNOWN_ERRORS)[number]) : "upload_failed";
         toast.error(t(`uploadErrors.${code}`, { name: file.name }));
         continue;
       }

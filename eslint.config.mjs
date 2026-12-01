@@ -43,6 +43,9 @@ const eslintConfig = defineConfig([
       "src/modules/lifecycle/server/erasure.ts",
       // Cendr Meeting (Mission 24): the background work's data door, bound to one meeting and its creator.
       "src/modules/meetings/server/job-data.ts",
+      // Direct uploads (2026-12-01): upload tickets (a table people cannot reach), the removal of a refused object at
+      // its ticket's own path, and the clock's sweep of objects never confirmed.
+      "src/modules/uploads/server/tickets.ts",
     ],
     rules: {
       "no-restricted-imports": [

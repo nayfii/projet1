@@ -86,6 +86,18 @@ export const STUDIO_IMAGE_TYPES = { "image/png": "png", "image/jpeg": "jpg", "im
 export type StudioImageType = keyof typeof STUDIO_IMAGE_TYPES;
 export const STUDIO_IMAGE_MAX_BYTES = 8 * 1024 * 1024;
 
+const STUDIO_IMAGE_EXTENSIONS: Record<string, StudioImageType> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
+
+/**
+ * The type a Studio image is sent with (direct upload: `startImageUpload`), from its name's extension, else from the
+ * type the browser gives when it is one of ours; null otherwise. Its first bytes must then say the same (`confirmImageUpload`).
+ */
+export function studioImageType(name: string, claimed: string): StudioImageType | null {
+  const ext = name.includes(".") ? name.slice(name.lastIndexOf(".") + 1).toLowerCase() : "";
+  if (Object.hasOwn(STUDIO_IMAGE_EXTENSIONS, ext)) return STUDIO_IMAGE_EXTENSIONS[ext];
+  return Object.hasOwn(STUDIO_IMAGE_TYPES, claimed) ? (claimed as StudioImageType) : null;
+}
+
 /** What the side panel shows (`?open=task:<id>`). */
 export const PANEL_KINDS = ["task", "milestone"] as const;
 export type PanelKind = (typeof PANEL_KINDS)[number];

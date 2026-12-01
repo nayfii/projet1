@@ -10,6 +10,7 @@ import { embeddingsConfig } from "@/lib/env";
 import { PENDING_DAYS } from "@/modules/knowledge-import/server/queries";
 import { STATE_TTL_MS } from "@/modules/integrations/server/store";
 import { sweepMeetings } from "@/modules/meetings/server/job-data";
+import { sweepUploads } from "@/modules/uploads/server/tickets";
 import { drainStoragePurge, purgeDeletedCompanies, sweepDataExports } from "./erasure";
 import {
   DOCUMENT_LEASE_MINUTES,
@@ -52,6 +53,8 @@ export type MaintenanceResult = {
   meetingFiles: number;
   /** Meeting imports whose file never arrived, marked failed. */
   meetingUploads: number;
+  /** Files sent straight to storage (attachments, memory documents, Studio images) but never confirmed, removed. */
+  uploads: number;
   /** Consciousness: facts past their "valid until" date, now history. */
   factsExpired: number;
   /** Consciousness: flags closed because one of their entries is no longer current. */
@@ -286,7 +289,7 @@ export async function runMaintenance(): Promise<MaintenanceResult> {
     const reindexed = await settle(() => reindexMemory(), 0);
     return { factsExpired: expiry.expired, flagsClosed: expiry.closed, entriesCompared: scanned.compared, flagsRaised: scanned.flagged, reindexed };
   })();
-  const [answers, proposals, oauthStates, memoryResult, meetings, exports] = await Promise.all([
+  const [answers, proposals, oauthStates, memoryResult, meetings, exports, uploads] = await Promise.all([
     settle(() => sweep("lifecycle_stop_interrupted_answers", { p_minutes: INTERRUPTED_ANSWER_MINUTES, p_limit: SWEEP_BATCH }), 0),
     settle(() => sweep("lifecycle_purge_import_proposals", { p_days: PENDING_DAYS, p_limit: SWEEP_BATCH }), 0),
     settle(() => sweep("lifecycle_purge_oauth_states", { p_minutes: STATE_TTL_MS / 60_000, p_limit: SWEEP_BATCH }), 0),
@@ -295,6 +298,8 @@ export async function runMaintenance(): Promise<MaintenanceResult> {
     settle(() => sweepMeetings(), { orphanFiles: 0, abandoned: 0 }),
     // Mission 07 part 2: exports interrupted or expired.
     settle(() => sweepDataExports(), 0),
+    // Direct uploads (2026-12-01): files sent with a ticket a day ago or more and never registered.
+    settle(() => sweepUploads(), 0),
   ]);
   const documents = await settle(() => recoverStuckDocuments({ limit: 3 }), 0);
   // Companies past their grace period, a bounded share of this pass; then the files their rows left queued.
@@ -308,6 +313,7 @@ export async function runMaintenance(): Promise<MaintenanceResult> {
     ...memoryResult,
     meetingFiles: meetings.orphanFiles,
     meetingUploads: meetings.abandoned,
+    uploads,
     exports,
     companiesDeleted: purged.companies,
     accountsDeleted: purged.accounts,

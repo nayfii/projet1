@@ -28,7 +28,12 @@ import {
   type StudioImageType,
   type StudioSnapshot,
   type Task,
+  studioImageType,
 } from "../types";
+import type { UserClient } from "@/lib/supabase/server";
+import { storedFilename, type UploadTicket } from "@/modules/uploads/rules";
+import { inspectUpload } from "@/modules/uploads/server/stored";
+import { claimUpload, confirmUpload, discardUpload, openUpload } from "@/modules/uploads/server/tickets";
 import { getStudioSnapshot } from "./queries";
 
 /**
@@ -359,7 +364,69 @@ function sniffImage(bytes: Uint8Array): StudioImageType | null {
   return null;
 }
 
-/** An image added to a document: stored in our private bucket, under the document. */
+/**
+ * Step 1 of adding an image to a document (direct upload, docs/SECURITY.md "Direct uploads"): our team only, the document
+ * must exist, the image's type (from its name, else the browser's when it is one of ours) and announced size within
+ * Studio's limits; then a ticket and a signed upload URL, made with the team member's own session (the bucket's policy:
+ * our team, with two-step sign-in), for one object at `doc/<document>/<uuid>.<ext>`. The image never comes here.
+ */
+export async function startImageUpload(input: { documentId: string; name: string; size: number; type: string }): Promise<StudioResult<UploadTicket>> {
+  const t = await team();
+  if (!t) return fail("forbidden");
+  const parsed = z
+    .object({ documentId: id, name: z.string().min(1).max(1000), size: z.number().int().min(1).max(STUDIO_IMAGE_MAX_BYTES), type: z.string().max(200) })
+    .safeParse(input);
+  if (!parsed.success) return fail("validation");
+  const type = studioImageType(parsed.data.name, parsed.data.type);
+  if (!type) return fail("validation");
+  const { data: doc } = await t.db.from("scale_documents").select("id").eq("id", parsed.data.documentId).maybeSingle();
+  if (!doc) return fail("not_found");
+  const opened = await openUpload(t.db as unknown as UserClient, {
+    bucket: "scale-files",
+    targetId: parsed.data.documentId,
+    userId: t.userId,
+    path: `doc/${parsed.data.documentId}/${crypto.randomUUID()}.${STUDIO_IMAGE_TYPES[type]}`,
+    filename: storedFilename(parsed.data.name, `image.${STUDIO_IMAGE_TYPES[type]}`),
+    size: parsed.data.size,
+    contentType: type,
+  });
+  // Too many images in an hour, or the storage could not sign: the editor says the image could not be added.
+  if (!opened.ok) return fail(opened.error === "forbidden" ? "forbidden" : "unknown");
+  return { ok: true, data: opened.ticket };
+}
+
+/**
+ * Step 3, once the browser has sent the image straight to the bucket: the ticket claimed once by the team member who
+ * opened it, for this document; still our team and the document still there; the stored object of the announced size
+ * and type, within the limit, its first bytes an image of that type. Any refusal removes it. Returns its path for the
+ * document's block (as `uploadImage` did).
+ */
+export async function confirmImageUpload(input: { documentId: string; uploadId: string }): Promise<StudioResult<{ path: string }>> {
+  const t = await team();
+  if (!t) return fail("forbidden");
+  const parsed = z.object({ documentId: id, uploadId: id }).safeParse(input);
+  if (!parsed.success) return fail("validation");
+  const upload = await claimUpload({ id: parsed.data.uploadId, userId: t.userId, bucket: "scale-files", targetId: parsed.data.documentId });
+  if (!upload) return fail("not_found");
+  const refuse = async (error: StudioError, reason: string) => {
+    await discardUpload(upload, reason);
+    return fail<{ path: string }>(error);
+  };
+  const { data: doc } = await t.db.from("scale_documents").select("id").eq("id", parsed.data.documentId).maybeSingle();
+  if (!doc || !upload.path.startsWith(`doc/${parsed.data.documentId}/`)) return refuse("not_found", "not_found");
+  const stored = await inspectUpload(t.db as unknown as UserClient, upload, STUDIO_IMAGE_MAX_BYTES);
+  if (!stored.ok) return refuse("validation", stored.error);
+  const type = sniffImage(stored.head);
+  if (!type || type !== upload.contentType || STUDIO_IMAGE_TYPES[type] !== upload.ext) return refuse("validation", "type");
+  await confirmUpload(upload);
+  return { ok: true, data: { path: upload.path } };
+}
+
+/**
+ * FORMER DOOR, kept one version for tabs opened before the direct upload (2026-12-01; the editor now uses
+ * `startImageUpload` and `confirmImageUpload`): a server action receives at most 1 MB. Remove with the next version.
+ * An image added to a document: stored in our private bucket, under the document.
+ */
 export async function uploadImage(form: FormData): Promise<StudioResult<{ path: string }>> {
   const t = await team();
   if (!t) return fail("forbidden");

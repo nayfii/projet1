@@ -151,11 +151,14 @@ test("auto-protect off: everything arrives red, a click protects, and red items 
 });
 
 test("files: the chip says what is protected; the preview works with the same click", async () => {
+  // The file's text and what Hide sees in it come back from the confirmation of the direct upload.
+  const confirmed = page.waitForResponse((r) => /\/attachments\/confirm$/.test(new URL(r.url()).pathname) && r.request().method() === "POST");
   await page.locator('input[type="file"]').setInputFiles({
     name: "rib-fournisseur.txt",
     mimeType: "text/plain",
     buffer: Buffer.from("Coordonnées bancaires : DE89 3704 0044 0532 0130 00\nContact : paul.martin@exemple.fr"),
   });
+  expect((await confirmed).status()).toBe(200);
   await expect(page.getByRole("button", { name: /rib-fournisseur\.txt.*2 protégés/ })).toBeVisible();
   await page.getByRole("button", { name: /^rib-fournisseur\.txt/ }).click();
   const preview = page.getByRole("dialog", { name: "rib-fournisseur.txt" });

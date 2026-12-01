@@ -69,7 +69,10 @@ test("onboarding: the first document goes into the company memory", async () => 
 
   await openSetup(page, "document");
   await expect(page.getByRole("heading", { name: "Votre premier document" })).toBeVisible();
+  // Sent straight to storage, then confirmed by our server (docs/SECURITY.md "Direct uploads").
+  const confirmed = page.waitForResponse((r) => /\/documents\/confirm$/.test(new URL(r.url()).pathname) && r.request().method() === "POST");
   await page.getByTestId("memory-document-input").first().setInputFiles({ name: "procedure-devis.txt", mimeType: "text/plain", buffer: Buffer.from(PROCEDURE) });
+  expect((await confirmed).status()).toBe(200);
   await expect(page.getByText("Document ajouté. Il est en cours de lecture")).toBeVisible();
   await shot(page, "30-onboarding-document");
   await page.getByRole("button", { name: "Continuer" }).click();
@@ -89,7 +92,9 @@ test("a document added to Client A's memory is read and split into passages", as
   await expect(page).toHaveURL(/\/memory\/[0-9a-f-]{36}$/);
   clientSpaceUrl = page.url();
   await page.getByRole("tab", { name: /Documents/ }).click();
+  const confirmed = page.waitForResponse((r) => /\/documents\/confirm$/.test(new URL(r.url()).pathname) && r.request().method() === "POST");
   await page.getByTestId("memory-document-input").first().setInputFiles({ name: "contrat-client-a.txt", mimeType: "text/plain", buffer: Buffer.from(CONTRACT) });
+  expect((await confirmed).status()).toBe(200);
   await expect(page.getByText("« contrat-client-a.txt » ajouté. Lecture en cours…")).toBeVisible();
   await expect(page.getByText("contrat-client-a.txt")).toBeVisible();
   await expect(page.getByText(/Prêt · 1 passage/)).toBeVisible({ timeout: 20_000 });
