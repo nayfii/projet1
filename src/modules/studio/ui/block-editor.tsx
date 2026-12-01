@@ -139,10 +139,14 @@ export function BlockEditor({ documentId, blocks, onChange }: { documentId: stri
 
   async function upload(id: string, file: File) {
     setUploading(id);
-    const form = new FormData();
-    form.append("document_id", documentId);
-    form.append("file", file);
-    const res = await server.uploadImage(form).catch(() => null);
+    // Straight to our private bucket with a ticket, then checked by our server (no 1 MB limit of a server action).
+    const res = await (async () => {
+      const started = await server.startImageUpload({ documentId, name: file.name, size: file.size, type: file.type });
+      if (!started.ok) return started;
+      const { sendToStorage } = await import("@/modules/uploads/ui/direct-upload");
+      if (!(await sendToStorage(file, started.data))) return null;
+      return server.confirmImageUpload({ documentId, uploadId: started.data.uploadId });
+    })().catch(() => null);
     setUploading(null);
     if (!res?.ok) return toast.error(t("imageFailed"));
     onChange(blocksRef.current.map((b) => (b.id === id ? { ...b, type: "image", path: res.data.path } : b)));

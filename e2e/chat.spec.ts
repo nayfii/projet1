@@ -106,11 +106,14 @@ test("a provider failure is explained, with a way out", async () => {
 });
 
 test("attachments are read on the server and sent with the message", async () => {
+  // Sent straight to storage, then confirmed by our server (docs/SECURITY.md "Direct uploads").
+  const confirmed = page.waitForResponse((r) => /\/attachments\/confirm$/.test(new URL(r.url()).pathname) && r.request().method() === "POST");
   await page.locator('input[type="file"]').setInputFiles({
     name: "notes-reunion.txt",
     mimeType: "text/plain",
     buffer: Buffer.from("Compte rendu : budget 2027 validé à 12 000 €, livraison en mars."),
   });
+  expect((await confirmed).status()).toBe(200);
   await expect(page.getByText("notes-reunion.txt")).toBeVisible();
   await send("Résume ce document en une phrase");
   await expect(page.getByRole("link", { name: /notes-reunion\.txt/ })).toBeVisible();

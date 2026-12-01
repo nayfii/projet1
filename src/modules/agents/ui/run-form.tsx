@@ -96,12 +96,16 @@ export function RunForm({
           else toast.error(t("fileFailed", { name: file.name }));
           continue;
         }
-        const form = new FormData();
-        form.append("file", file);
-        const response = await fetch(`/api/conversations/${id}/attachments`, { method: "POST", body: form }).catch(() => null);
-        const body = (await response?.json().catch(() => null)) as (PendingRun["attachments"][number] & { error?: string }) | null;
-        if (!response?.ok || !body || body.error) toast.error(t("fileFailed", { name: file.name }));
-        else uploaded.push({ id: body.id, filename: body.filename, kind: body.kind, truncated: body.truncated, text: body.text, spans: body.spans });
+        // Straight to storage, then checked and read by our server (the same checks and Hide as the chat); loaded when
+        // a file is sent.
+        const sent = await import("@/modules/uploads/ui/direct-upload")
+          .then(({ uploadThrough }) => uploadThrough<PendingRun["attachments"][number]>(`/api/conversations/${id}/attachments`, file))
+          .catch(() => ({ ok: false as const, status: 0, error: "upload_failed" }));
+        if (!sent.ok) toast.error(t("fileFailed", { name: file.name }));
+        else {
+          const body = sent.data;
+          uploaded.push({ id: body.id, filename: body.filename, kind: body.kind, truncated: body.truncated, text: body.text, spans: body.spans });
+        }
       }
       setSending(null);
       try {

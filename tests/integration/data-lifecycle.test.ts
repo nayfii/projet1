@@ -403,13 +403,13 @@ describe("a document whose reading was interrupted (R3)", () => {
     expect(response.status).toBe(200);
     const body = (await response.json()) as { lifecycle: Record<string, number> };
     // Counts only; Consciousness 2.0 (Mission 12) added the memory sweeps on the same clock, Cendr Meeting (24) its files and uploads, data rights (07 part 2) exports, company deletions and files.
-    expect(Object.keys(body.lifecycle).sort()).toEqual(["accountsDeleted", "answers", "companiesDeleted", "documents", "entriesCompared", "exports", "factsExpired", "filesRemoved", "flagsClosed", "flagsRaised", "meetingFiles", "meetingUploads", "oauthStates", "proposals", "reindexed"]);
+    expect(Object.keys(body.lifecycle).sort()).toEqual(["accountsDeleted", "answers", "companiesDeleted", "documents", "entriesCompared", "exports", "factsExpired", "filesRemoved", "flagsClosed", "flagsRaised", "meetingFiles", "meetingUploads", "oauthStates", "proposals", "reindexed", "uploads"]);
     expect(Object.values(body.lifecycle).every((n) => typeof n === "number")).toBe(true);
     // Other tests' documents may be in the batch: run until ours is done (each pass is bounded).
     for (let i = 0; i < 5 && (await doc(stale)).status === "processing"; i++) await runMaintenance();
     expect(await doc(stale)).toMatchObject({ status: "ready" });
     const [beat] = await sql<{ detail: Record<string, number> }>("select detail from public.platform_heartbeats where name = 'lifecycle.sweep'");
-    expect(Object.keys(beat.detail).sort()).toEqual(["accountsDeleted", "answers", "companiesDeleted", "documents", "entriesCompared", "exports", "factsExpired", "filesRemoved", "flagsClosed", "flagsRaised", "meetingFiles", "meetingUploads", "ms", "oauthStates", "proposals", "reindexed"]);
+    expect(Object.keys(beat.detail).sort()).toEqual(["accountsDeleted", "answers", "companiesDeleted", "documents", "entriesCompared", "exports", "factsExpired", "filesRemoved", "flagsClosed", "flagsRaised", "meetingFiles", "meetingUploads", "ms", "oauthStates", "proposals", "reindexed", "uploads"]);
   });
 });
 

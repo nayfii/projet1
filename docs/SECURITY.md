@@ -257,6 +257,65 @@ docs/ARCHITECTURE.md §A1.12). Nothing they return is more than the requests the
   intersection; another company and our team get nothing), `tests/unit/agent-engine.test.ts`,
   `tests/unit/engine.test.ts` (the budget stop), `e2e/agent-engine.spec.ts`.
 
+### Direct uploads (2026-12-01)
+
+Chat attachments (also an app's run form), memory documents and Studio images no longer pass through our functions
+(Vercel refuses a request body above about 4.5 MB; a server action takes 1 MB): the browser sends the file straight to
+its private bucket, the way meeting imports and video clips already did, and our server checks it there. One shared
+module, `src/modules/uploads` (`rules.ts`, `server/tickets.ts` — audited service-role module —, `server/stored.ts`,
+`server/http.ts`, `ui/direct-upload.ts`); migration `20261201300001_direct_uploads.sql`.
+
+- **1. The URL.** `POST /api/conversations/[id]/attachments/upload-url`, `POST /api/memory/[spaceId]/documents/upload-url`,
+  Studio's action `startImageUpload`. The right is checked with the person's own session, as the former routes did:
+  a participant of the conversation, in their active company, who may post (a reader gets 403; not a participant, or
+  another company: 404); a memory of theirs they may write in, with their quota not used up (402); our team (two-step
+  sign-in) and an existing Studio document. The name's extension against the app's list (415) and the announced size
+  against the app's limit (413: 10 MB, 20 MB, 8 MB). Our server chooses the path (`<conversation|memory>/<uuid>.<ext>`,
+  Studio `doc/<document>/<uuid>.<ext>`: the name only gives the extension) and the type (from the app's list for that
+  extension), records a **ticket** (`upload_tickets`: bucket, path, target, person, name, size, type; RLS on, no policy,
+  no grant to `anon` or `authenticated` — our server's key only) and asks the storage for a **signed upload URL with the
+  person's own session**, so the bucket's storage policy is checked again before signing: a refusal there is a 403 and
+  the ticket is deleted. At most 200 tickets per person per hour (429 with the seconds to wait).
+- **2. The file.** The browser sends `file.slice(0, size, type)` with `uploadToSignedUrl`: that token writes that one
+  object only (another path: "Invalid signature"; the same path twice: refused, `upsert` false), and the bucket's own
+  list of types and size limit apply (P1). The object's owner is the person who asked (the token carries it). Nothing
+  of the file reaches our functions.
+- **3. The confirmation.** `…/confirm` and `confirmImageUpload` take only the ticket's id. The ticket is **claimed once**,
+  atomically, only by the person who opened it, for the same bucket and target, within 150 minutes (the signed URL
+  lives 2 hours); otherwise 404 and nothing is touched (another person's object is not this request's to remove). Then:
+  the right checked **again** (they may have lost it meanwhile: 403/404); the object read **with the person's session**:
+  present, stored size equal to the announced size and within the app's limit (a bigger file than announced: 400, above
+  the limit: 413), stored type equal to the type our server chose (415); its first kilobyte read by a `Range` request
+  and checked against the extension (`contentMatchesExtension`; Studio: `sniffImage` must give the ticket's type) —
+  never the client's claims; a document's text read on our server from storage (`downloadUpload`, length checked
+  again; no request body to limit), the same extraction, row (with the person's session: RLS checks again), Hide
+  detection and answer as the former routes (`conversations/server/attachment-upload.ts`,
+  `memory/server/document-upload.ts`, shared with them). **Any refusal removes the object** with our key at the
+  ticket's own path (a participant who is not the conversation's owner may not remove objects there with their
+  session). Logs: bucket and a reason code only.
+- **4. The sweep.** `sweepUploads` (in `runMaintenance`, our clock): tickets older than a day; each one's object is
+  removed unless something registered it (an attachment or document row at that path; Studio: a confirmed ticket whose
+  document still exists), then the ticket is deleted. This also removes a file sent again with a still-valid signed
+  URL after a refusal or after the person removed a pending attachment (whose own removal may fail for a participant
+  who is not the owner). Tickets have no foreign keys on purpose: after an account or a company is deleted they still
+  lead the sweep to what may be left; they hold an id, a file name and a size for a day at most.
+- **Storage policy narrowed.** Writing into a conversation's folder of `chat-attachments` now needs the right to post
+  (`private.can_post_in_conversation`), as the attachment's row already did: a reader can no longer put files there
+  through the storage API, and the signed URL is refused to them.
+- **Kept one version** for tabs opened before: `POST /api/conversations/[id]/attachments`, `POST /api/memory/[spaceId]/documents`
+  (same helpers, same checks) and Studio's `uploadImage`. To remove with the next version; the storage write policies
+  of `chat-attachments` and `memory-documents` can then be narrowed further, since only signed URLs will write there.
+- Tests: `tests/integration/direct-uploads.test.ts` (26: no right no URL — signed out, not a participant, a reader, the
+  Owner, another company, and the storage itself refusing to sign for them; extension and size limits; the token writes
+  one path once and the bucket's types; the happy path equal to the former route — row, text, Hide spans, stored bytes,
+  a memory document's passages; someone else's ticket refused and their file left; confirmed once; a larger file than
+  announced, above the limit, an HTML page named `.pdf`, another type, an SVG named `.png`, nothing sent, an unreadable
+  PDF — refused and removed; a reader or a removed participant, a writer who lost the client, a used-up quota between
+  the two steps — refused and removed; an expired ticket; Studio for our team only, above 1 MB; the rate limit; the
+  sweep, also of a backlog larger than one batch; tickets unreachable through the API), `tests/unit/direct-uploads.test.ts` (no page posts a file to the former
+  routes again), `e2e/large-uploads.spec.ts` (6 MB in the chat and in a memory, a 2 MB Studio image, with the former
+  routes answering 413 as Vercel would), the upload steps of `e2e/chat`, `memory`, `hide` and `agents` specs.
+
 ## 2. Data sent to AI providers
 
 Every AI call is built by our server. Providers receive one self-contained request and are not asked to keep anything (no assistants, threads, files or vector stores on their side).
@@ -354,6 +413,7 @@ Every AI call is built by our server. Providers receive one self-contained reque
 | Participants | `conversation_participants` | Who takes part, their role and the first message they may see |
 | Tools and agents | `agents`, `company_agent_settings` | Instructions and forms written by employees (or drafted by the AI from a conversation and reviewed); deleted with the company. Built-in agents hold no company data |
 | Agent runs | `messages`, `conversation_attachments`, `chat-attachments` bucket | A run is a conversation: the form, its files and the answers are stored like any conversation. Exported files are not stored (built on each download) |
+| Upload tickets (direct uploads, 2026-12-01) | `upload_tickets` (**no access for signed-in people**: our server's key only) | One row per signed upload URL: bucket, path, target (conversation, memory or Studio document), the person's id, the file's name, size and type, when it was claimed and confirmed. No content. Deleted by the clock's sweep a day after it was opened, together with the object if nothing registered it (§1 "Direct uploads") |
 | Video clips | Storage bucket `render-media` (private), `conversation_attachments` (kind `video`) | Readable by the conversation's participants; deleted with the conversation |
 | Rendered videos | Storage bucket `render-outputs` (private), `render_jobs` (status, progress, formats, credits, the composition or the plan, output paths) | Readable by the people who can see the answer; deleted with the conversation |
 | Confrontations | `messages.confrontation` | Each model's answer and critique and the synthesis, with real values restored; readable like the conversation's messages |
@@ -575,7 +635,7 @@ Total: 236; without search_path: 0; executable by anon: 0
 | P3 | One-off on production before the first customer: make existing people's messages inert (`update public.messages set content = regexp_replace(…) where author_type = 'user' and content ~ '\[(IBAN|…)_[0-9]{1,4}\]'`). | The trigger of M29-3 covers new messages; older rows written through the API before it (none expected: test data only) would keep a live placeholder. | one statement, run once by us | **open** |
 | P4 | Constant-time comparison for `CRON_SECRET` (`timingSafeEqual`, as the webhooks do). | Plain `!==` today; remote timing extraction of a long random secret is impractical, so this is hygiene. | a few lines | **done** `4d71eb7` |
 | P5 | Revoke execute from `authenticated` on the private helpers that no policy or invoker function calls (`private.init_client_memory`, `private.init_company_memory`, `private.quota_status`, `private.video_quota_status`). | They have no caller check of their own; not reachable through the API today. Each needs a check that no policy or invoker function uses it (four helpers of the same list are used by policies and must keep it). | small, with a test | **done** `4d71eb7` |
-| P6 | Read the request's size before parsing a multipart body in `/api/memory/[spaceId]/documents`, `/api/conversations/[id]/attachments`, `/api/knowledge-import/extract` (as `/api/meetings/[id]/parts` does), and rate-limit the import's extraction. | The whole body is read before the size check (bounded by the host's body limit), and PDF/Word parsing is CPU on our functions (risk 3). Also check on the hosting that the 10 MB / 20 MB limits are reachable at all (Vercel functions accept about 4.5 MB of body: not verified here). | small | **done** `4d71eb7`; the hosting's body limit: investigated, not fixed (below) |
+| P6 | Read the request's size before parsing a multipart body in `/api/memory/[spaceId]/documents`, `/api/conversations/[id]/attachments`, `/api/knowledge-import/extract` (as `/api/meetings/[id]/parts` does), and rate-limit the import's extraction. | The whole body is read before the size check (bounded by the host's body limit), and PDF/Word parsing is CPU on our functions (risk 3). Also check on the hosting that the 10 MB / 20 MB limits are reachable at all (Vercel functions accept about 4.5 MB of body: not verified here). | small | **done** `4d71eb7`; the hosting's body limit: fixed by direct uploads (§1 "Direct uploads") |
 
 #### Hardening done (2026-12-01: P1, P2, P4, P5, P6)
 
@@ -634,7 +694,7 @@ of ours checked against its bucket's list.
   (`knowledge_import`, 60 per 10 minutes) before the file is read; the import page says "too many requests" instead of
   "file not supported" when refused.
 
-**Hosting body limit (investigated, not fixed).** Vercel functions accept about 4.5 MB of request body; above it the
+**Hosting body limit (investigated; fixed the same day by direct uploads, "Direct uploads" in §1).** Vercel functions accept about 4.5 MB of request body; above it the
 platform answers 413 itself, before our code, with a body that is not our JSON (the browser then shows "upload failed",
 not "file too large"). Affected: **chat attachments** between 4.5 and 10 MB (`/api/conversations/[id]/attachments`,
 also the app run form), **memory documents** between 4.5 and 20 MB (`/api/memory/[spaceId]/documents`), and **Studio
@@ -644,12 +704,10 @@ and above 4.5 MB on Vercel even if raised. Within the limit by design or in prac
 dictation parts (cut at pauses, a few hundred KB), the avatar photo (cropped to 1024 px JPEG in the browser first), chat
 messages (JSON text). Not affected: meeting audio/video imports and video clips, which already go straight from the
 browser to storage and are then confirmed by our server (Supabase's plan limit applies instead: 50 MB per file on Free).
-Plan (docs/DEPLOY.md, docs/DEPENDENCIES_AND_BLOCKERS.md #16): the same direct-to-storage pattern for attachments, memory
-documents and Studio images — our server checks the right, the extension and the size and returns a signed upload URL for
-a path it chooses; the browser uploads the typed file straight to the bucket (P1's types and size limit apply there);
-a confirm route checks the object (folder, stored size, first bytes), reads the text on our server from storage, writes
-the row and removes the object on any refusal; a lifecycle sweep removes uploads never confirmed. Until it ships, the
-honest interim is to lower `MAX_ATTACHMENT_BYTES` and `MAX_DOCUMENT_BYTES` to 4 MB on Vercel (decision for us).
+Done 2026-12-01 (docs/DEPLOY.md, docs/DEPENDENCIES_AND_BLOCKERS.md #16): the same direct-to-storage pattern for
+attachments, memory documents and Studio images, with a ticket per signed upload URL, a confirmation that checks the
+stored object and removes it on any refusal, and a sweep of uploads never confirmed ("Direct uploads" in §1). Still to
+see on the Vercel preview.
 
 #### Not confirmed, or accepted risk
 

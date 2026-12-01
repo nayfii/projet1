@@ -117,12 +117,20 @@ test("Invoice Intake: files in the form, a table, Excel and CSV exports, the dra
   ]);
   await expect(page.getByText("facture-bureau.txt")).toBeVisible();
   await shot(page, "83-invoice-form");
+  // Each file goes straight to storage once the run starts, then is confirmed by our server.
+  const confirmations: number[] = [];
+  const onResponse = (r: import("@playwright/test").Response) => {
+    if (/\/attachments\/confirm$/.test(new URL(r.url()).pathname) && r.request().method() === "POST") confirmations.push(r.status());
+  };
+  page.on("response", onResponse);
   await page.getByRole("button", { name: "Lancer", exact: true }).click();
   const answer = await waitForAnswer();
   await expect(answer).toContainText("Tool instructions received: Invoice Intake");
   await expect(answer.locator("table")).toBeVisible();
   // The files went with the first message, read and protected on our servers.
   await expect(page.getByRole("link", { name: "facture-ovh.txt", exact: true })).toBeVisible();
+  page.off("response", onResponse);
+  expect(confirmations).toEqual([200, 200]);
   await expect(page.getByText("Brouillon à vérifier par une personne")).toBeVisible();
 
   const xlsx = await download(answer, "Tableau Excel (.xlsx)");

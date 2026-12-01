@@ -2,6 +2,7 @@ import { z } from "zod";
 import { memberOrNull } from "@/lib/auth/guards";
 import { createClient } from "@/lib/supabase/server";
 import { MAX_VIDEO_BYTES, VIDEO_TYPES, videoContentMatches, videoExtensionOf } from "@/modules/render/formats";
+import { readObjectHead } from "@/modules/uploads/server/stored";
 
 const bodySchema = z.object({
   path: z.string().max(200),
@@ -41,10 +42,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/conversatio
     await remove();
     return Response.json({ error: "upload_failed" }, { status: 400 });
   }
-  const { data: signed } = await supabase.storage.from("render-media").createSignedUrl(path, 60);
-  const head = signed?.signedUrl
-    ? new Uint8Array(await (await fetch(signed.signedUrl, { headers: { Range: "bytes=0-15" } })).arrayBuffer().catch(() => new ArrayBuffer(0)))
-    : new Uint8Array();
+  const head = (await readObjectHead(supabase, "render-media", path, 16)) ?? new Uint8Array();
   if (!videoContentMatches(head, ext)) {
     await remove();
     return Response.json({ error: "attachment_type" }, { status: 415 });

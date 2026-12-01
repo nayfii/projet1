@@ -7,6 +7,7 @@ import { sniffAudioType } from "@/modules/dictation/files";
 import { extensionOf, MEETING_LIMITS, sniffVideoType, TRANSCRIPT_EXTENSIONS, type TranscriptExtension } from "@/modules/meetings/rules";
 import { partError, readTranscriptFile } from "@/modules/meetings/server/http";
 import { runMeetingJobs } from "@/modules/meetings/server/jobs";
+import { readObjectHead } from "@/modules/uploads/server/stored";
 import { rateLimitedResponse, takeRateLimit } from "@/modules/usage/server/rate-limit";
 
 export const maxDuration = 300;
@@ -69,10 +70,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/meetings/[i
   const { data: meeting } = await supabase.from("meetings").select("source, status").eq("id", id).maybeSingle();
   if (!meeting || meeting.status !== "uploading" || (meeting.source !== "audio" && meeting.source !== "video")) return json({ ok: false, error: "not_found" }, 404);
   // The file's first bytes, read with the person's session (their own folder): never its name or claimed type.
-  const { data: signed } = await bucket.createSignedUrl(path, 60);
-  const head = signed?.signedUrl
-    ? new Uint8Array(await (await fetch(signed.signedUrl, { headers: { Range: "bytes=0-31" } })).arrayBuffer().catch(() => new ArrayBuffer(0)))
-    : new Uint8Array();
+  const head = (await readObjectHead(supabase, "meeting-media", path, 32)) ?? new Uint8Array();
   const audio = sniffAudioType(head);
   const video = sniffVideoType(head);
   if (!audio && !video) {
