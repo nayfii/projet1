@@ -47,6 +47,17 @@ Details stay in the domain docs and docs/STATUS.md; this is the chronological tr
 - **Next**: P3 when production is updated; the direct-to-storage uploads (#16); decide on `private.can_see_workflow`
   (no caller) and `private.user_in_category` (definer caller only), which fit P5's rule but were not in the decision.
 
+## 2026-12-01 — Mission 29 merged; the « Bientôt » app card at full contrast
+- **What**: Mission 29 part 1 (scenarios), part 2 (security review) and the hardening merged into the preview branch.
+- **Found while verifying**: a full e2e run failed two specs because the integration suite ran at the same time on the
+  shared database (`step13.test.ts` sets `video_apps_enabled = false`): the video apps turned « Bientôt » mid-run.
+  Not a product fault, but it showed one: a « Bientôt » card was faded to 60 %, its description and badge at 3.2:1 in
+  Sombre (WCAG 1.4.3), and « Bientôt » is the video apps' launch state (CLAUDE.md §11).
+- **Fix**: `apps-browser.tsx` — the card keeps its text at full strength; « Bientôt » is said by its badge, a dashed
+  outline and a faded department icon. `e2e/accessibility.spec.ts` now also audits /apps with the video apps « Bientôt »
+  (the switch is put back right after).
+- **Rule**: never run the integration suite and e2e at the same time on the shared local database.
+
 ## 2026-12-01 — Mission 29 part 2: pre-launch security review (documented, never claimed)
 - **Why**: MASTER_PLAN §29: before real customer data, a review of the whole application against the product's hard
   rules (no content a member may not access by any door, isolation between companies, the group intersection, our team

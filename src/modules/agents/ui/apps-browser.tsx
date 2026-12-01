@@ -62,8 +62,10 @@ export function AppsBrowser({ apps, departments, recent }: { apps: BrowserApp[];
 
   const card = (a: BrowserApp) => {
     const body = (
-      <div className={cn("flex h-full items-start gap-3 glass-standard rounded-2xl border p-4 transition-colors", a.soon ? "opacity-60" : "hover:border-foreground/20 hover:bg-accent/40")}>
-        <DepartmentIcon department={a.department} />
+      // "Bientôt" is said by its badge and a dashed outline; the text keeps its full contrast (a faded card's description
+      // fell to 3.2:1 in Sombre, WCAG 1.4.3). Only the department's icon is faded.
+      <div className={cn("flex h-full items-start gap-3 glass-standard rounded-2xl border p-4 transition-colors", a.soon ? "border-dashed" : "hover:border-foreground/20 hover:bg-accent/40")}>
+        <DepartmentIcon department={a.department} className={a.soon ? "opacity-60" : undefined} />
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium">{a.name}</p>
           {a.description ? <p className="mt-0.5 line-clamp-2 text-[13px] text-muted-foreground">{a.description}</p> : null}

@@ -1,6 +1,7 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { audit, focused, setScheme, type Scheme } from "./a11y-helpers";
 import { openSetup, signIn, skipAvatarStep, TEAM } from "./helpers";
+import { db } from "./home-seed";
 
 /**
  * Accessibility of the key pages (Mission 27b, docs/ACCESSIBILITY.md; FEATURE_MATRIX DES-10): axe-core's WCAG 2.2 A
@@ -159,6 +160,17 @@ test("clients, Conscience, workflows, apps, profile", async () => {
     await expect(p.getByTestId("workflow-editor")).toBeVisible();
   });
   await bothSchemes(page, "/apps", "apps");
+  // At launch the video apps show « Bientôt » (CLAUDE.md §11) until the render worker is hosted: audited in that state
+  // too (a faded card's text fell to 3.2:1). The switch is put back at once, as global-setup left it.
+  const [{ video }] = await db<{ video: boolean }>("select video_apps_enabled as video from public.platform_settings where id");
+  await db("update public.platform_settings set video_apps_enabled = false where id");
+  try {
+    await bothSchemes(page, "/apps", "apps, video apps coming soon", async (p) => {
+      await expect(p.getByText("Bientôt").first()).toBeVisible();
+    });
+  } finally {
+    await db("update public.platform_settings set video_apps_enabled = $1 where id", [video]);
+  }
   await bothSchemes(page, "/profile", "profile and appearance");
 });
 
