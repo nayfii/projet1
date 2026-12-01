@@ -304,12 +304,18 @@ describe("the cost estimate per run (Mission 22)", () => {
     const input = COST_ASSUMPTIONS.systemTokens + Math.ceil("Résume les ventes de la semaine".length / COST_ASSUMPTIONS.charsPerToken);
     expect(step.credits).toBeCloseTo(computeCharge(pricing, { inputTokens: input, outputTokens: COST_ASSUMPTIONS.outputTokens["ai.generate"], cachedInputTokens: 0 }).credits, 4);
     expect(result.data!.max).toBeCloseTo(computeCharge(pricing, { inputTokens: input, outputTokens: COST_ASSUMPTIONS.outputTokensMax, cachedInputTokens: 0 }).credits, 4);
-    // A price changed in our console changes the estimate: nothing is written in the code.
+    // A price changed in our console changes the estimate: nothing is written in the code. The step names that model
+    // here: with Auto, doubling its price may rightly make Auto choose another one (it depends on the catalogue's state).
+    const pinned = scheduledTaskGraph({ schedule: WEEKLY, request: "Résume les ventes de la semaine", model: step.model, conversationId: "7f1c1b8e-2a4d-4c3e-9a51-0d1e2f3a4b5c" });
+    const before = await actions.estimateRunAction({ graph: pinned });
+    if (!before.ok) throw new Error(before.error);
+    expect(before.data!.max).toBeCloseTo(result.data!.max, 4);
     await sql("update public.ai_models set output_credits_per_mtok = output_credits_per_mtok * 2 where id = $1", [step.model]);
     try {
-      const again = await actions.estimateRunAction({ graph });
+      const again = await actions.estimateRunAction({ graph: pinned });
       if (!again.ok) throw new Error(again.error);
-      expect(again.data!.max).toBeGreaterThan(result.data!.max * 1.5);
+      expect(again.data!.steps.find((s) => s.id === "n2")!.model).toBe(step.model);
+      expect(again.data!.max).toBeGreaterThan(before.data!.max * 1.5);
     } finally {
       await sql("update public.ai_models set output_credits_per_mtok = output_credits_per_mtok / 2 where id = $1", [step.model]);
     }
