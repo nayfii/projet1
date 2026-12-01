@@ -311,9 +311,11 @@ test("12. Olivier runs the Proposal Writer, then Motion Design: an MP4 is render
   await waitForAnswers(olivierPage, 1);
   const answer = answers(olivierPage).last();
   await expect(answer.getByText("Préparation de l'aperçu…")).toHaveCount(0, { timeout: 30_000 });
-  test.skip(NO_RENDER_WORKER, NO_RENDER_WORKER_REASON);
   await answer.getByRole("button", { name: "Fabriquer la vidéo" }).click();
   const job = answer.getByTestId("render-job").first();
+  // Asked (and in the activity log, step 15) without a worker too; only the MP4 itself needs one.
+  await expect(job).toHaveAttribute("data-status", /queued|running|succeeded/);
+  test.skip(NO_RENDER_WORKER, NO_RENDER_WORKER_REASON);
   await expect(job).toHaveAttribute("data-status", "succeeded", { timeout: 200_000 });
   await expect(job.locator("video")).toHaveCount(1);
   await shot(olivierPage, "L12-motion-mp4");
