@@ -184,6 +184,9 @@ export function ChatView(props: Props) {
   const anchoredToEnd = !props.handover;
   const scroll = useTimelineScroll({ conversationId, messages, anchoredToEnd });
   const creating = React.useRef<Promise<string | null> | null>(null);
+  // « Privé » chosen in the header before the first message (a new conversation from a client's page): the
+  // conversation is created with it, so its first answer already feeds no memory (scenario K).
+  const feedMemoryDraft = React.useRef(true);
   // A click on "Envoyer" while Hide checks the text (a fraction of a second) is ignored.
   const checking = React.useRef(false);
 
@@ -249,7 +252,7 @@ export function ChatView(props: Props) {
       creating.current = (async () => {
         let result: Awaited<ReturnType<typeof createConversationAction>>;
         try {
-          result = await createConversationAction({ clientId, modelChoice });
+          result = await createConversationAction({ clientId, modelChoice, feedMemory: feedMemoryDraft.current });
         } catch (error) {
           creating.current = null;
           if (!isNetworkError(error)) throw error;
@@ -984,6 +987,9 @@ export function ChatView(props: Props) {
   const onStop = useStableCallback(stopAnswer);
   const onModelChange = useStableCallback(changeModel);
   const onAddPeople = React.useCallback(() => setAdding([]), []);
+  const onFeedMemoryDraft = React.useCallback((feed: boolean) => {
+    feedMemoryDraft.current = feed;
+  }, []);
   const onParticipantsChanged = useStableCallback(() => void refreshParticipants());
   const onClientChange = useStableCallback(changeClient);
   const onClientCreated = useStableCallback((id: string, name: string) => {
@@ -1034,6 +1040,7 @@ export function ChatView(props: Props) {
         composerText={composerText}
         lastUserText={lastUserText}
         initialFeedMemory={props.conversation?.feedMemory ?? true}
+        onFeedMemoryDraft={onFeedMemoryDraft}
         hasMessages={messages.length > 0}
         hasAnswer={messages.some((m) => m.role === "assistant" && m.status === "complete")}
         toolEditor={props.toolEditor}

@@ -794,3 +794,34 @@ describe("a filled form is the person's next message: masked by Hide, answered b
     }
   });
 });
+
+describe("scenario K: « Privé » chosen before the first message (Mission 29)", () => {
+  it("the conversation is created private: its first answer queues no learning; created without the choice, it learns", async () => {
+    const { createConversationAction } = await import("@/modules/conversations/server/actions");
+    state.member = {
+      user: { id: ownerA.id, email: ownerA.email },
+      active: { companyId: companyA, companyName: "Chat Co A", role: "owner", adminScopes: [] },
+      profile: { fullName: "Owner A" },
+    };
+    state.client = ownerA.client;
+    const ctx = state.member as unknown as MemberContext;
+
+    const kept = await createConversationAction({ clientId: clientA, modelChoice: "claude-sonnet-5-5", feedMemory: false });
+    const fed = await createConversationAction({ clientId: clientA, modelChoice: "claude-sonnet-5-5" });
+    if (!kept.ok || !fed.ok) throw new Error(`not created: ${JSON.stringify([kept, fed])}`);
+    const rows = await sql<{ id: string; feed_memory: boolean }>("select id, feed_memory from public.conversations where id = any($1)", [[kept.data!.id, fed.data!.id]]);
+    expect(Object.fromEntries(rows.map((r) => [r.id, r.feed_memory]))).toEqual({ [kept.data!.id]: false, [fed.data!.id]: true });
+
+    const say = async (conversationId: string) => {
+      const prepared = await prepareChatTurn(ctx, chatRequestSchema.parse({ conversationId, message: { content: "Pour Client A : le budget est de 25 000 €.", attachmentIds: [] } }));
+      if (!prepared.ok) throw new Error(`refused: ${prepared.error}`);
+      const events: ChatStreamEvent[] = [];
+      for await (const event of prepared.run()) events.push(event);
+      return events.find((e) => e.type === "done") as Extract<ChatStreamEvent, { type: "done" }> | undefined;
+    };
+    expect((await say(kept.data!.id))?.learningJobId ?? null).toBeNull();
+    expect((await say(fed.data!.id))?.learningJobId).toEqual(expect.any(String));
+    const jobs = await sql<{ conversation_id: string }>("select conversation_id from public.memory_jobs where conversation_id = any($1)", [[kept.data!.id, fed.data!.id]]);
+    expect(jobs.map((j) => j.conversation_id)).toEqual([fed.data!.id]);
+  });
+});

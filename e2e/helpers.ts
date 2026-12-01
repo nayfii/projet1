@@ -83,6 +83,50 @@ export async function passTwoStep(page: Page, email: string) {
   await page.waitForURL((url) => !url.pathname.startsWith("/auth/two-step"));
 }
 
+/**
+ * A new Owner with their own company (the scenario stories): sign-in, name and company, the avatar skipped; the page
+ * is left on "Présentez votre entreprise", whose steps are optional.
+ */
+export async function startCompany(page: Page, email: string, person: string, company: string) {
+  await signIn(page, email);
+  await page.getByLabel("Votre nom").fill(person);
+  await page.getByLabel("Nom de l'entreprise").fill(company);
+  await page.getByRole("button", { name: "Créer l'espace" }).click();
+  await skipAvatarStep(page);
+  await expect(page.getByRole("heading", { name: "Présentez votre entreprise" })).toBeVisible();
+}
+
+/** The answers drawn in the page (inside <main>: a streamed page can hold a hidden copy of its content for a moment). */
+export const answersIn = (page: Page) => page.getByRole("main").locator("article");
+
+/** Sends a message from the chat's box and waits until its answer is completely written; returns that answer. */
+export async function sendMessage(page: Page, text: string) {
+  const before = await answersIn(page).count();
+  await page.getByRole("textbox", { name: "Écrivez votre message…" }).fill(text);
+  await page.getByRole("button", { name: "Envoyer" }).click();
+  await expect(answersIn(page)).toHaveCount(before + 1, { timeout: 20_000 });
+  await expect(page.locator('article[aria-busy="true"]')).toHaveCount(0, { timeout: 30_000 });
+  return answersIn(page).last();
+}
+
+/** Picks a model in the conversation's model picker (`item`: the menu item's name, e.g. /^Sonnet 5\.5/). */
+export async function chooseModel(page: Page, item: RegExp) {
+  await page.getByRole("button", { name: "Choisir le modèle" }).click();
+  await page.getByRole("menuitem", { name: item }).click();
+}
+
+/** A query on the local database (checks that nothing was stored where it must not be, in the stories). */
+export async function localQuery<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
+  const status = JSON.parse(execSync("supabase status -o json", { stdio: ["ignore", "pipe", "ignore"] }).toString()) as { DB_URL: string };
+  const client = new pg.Client({ connectionString: status.DB_URL });
+  await client.connect();
+  try {
+    return (await client.query(sql, params)).rows as T[];
+  } finally {
+    await client.end();
+  }
+}
+
 /** Onboarding: the avatar step comes right after the company is created; most specs skip it. */
 export async function skipAvatarStep(page: Page) {
   await expect(page.getByRole("heading", { name: "Créez votre avatar" })).toBeVisible();
