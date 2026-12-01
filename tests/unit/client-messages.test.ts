@@ -3,14 +3,16 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import fr from "../../messages/fr.json";
 import en from "../../messages/en.json";
-import { CLIENT_NAMESPACES, pickMessages, type ClientArea } from "@/i18n/client-namespaces";
+import { CLIENT_NAMESPACES, parentArea, pickMessages, type ClientArea } from "@/i18n/client-namespaces";
 
 /**
  * Each part of the app gives its client components only the message namespaces they use
  * (src/i18n/client-namespaces.ts, PERFORMANCE_BASELINE §4 item 7). A static check, so that nothing
  * shows a missing translation: from every page and layout, follow the imports (static and `import()`),
  * note the namespaces of `useTranslations("…")` in client code ("use client" modules and what they
- * import; server actions are not followed), and compare with what the part gives.
+ * import; server actions are not followed), and compare with what the part gives. A part of the member app
+ * ("member/home", "member/memory", "member/profile") adds its namespaces to the member layout's: its pages may use
+ * both, its own list is used by its pages and never repeats the layout's (PERFORMANCE_BASELINE §7.25).
  */
 
 const ROOT = path.resolve(__dirname, "../..");
@@ -25,6 +27,10 @@ const AREAS: Record<ClientArea, { provider: string; routes: string[]; via?: stri
   root: { provider: "src/app/layout.tsx", routes: ["src/app/layout.tsx", "src/app/error.tsx", "src/app/not-found.tsx"] },
   auth: { provider: "src/app/(auth)/layout.tsx", routes: ["src/app/(auth)/", "src/app/auth/", "src/app/suspended/", "src/app/invite/"], via: "@/app/(auth)/layout" },
   member: { provider: "src/app/(member)/layout.tsx", routes: ["src/app/(member)/"] },
+  // Parts of the member app that add their own messages to the member layout's (the most specific route wins).
+  "member/home": { provider: "src/app/(member)/page.tsx", routes: ["src/app/(member)/page.tsx"] },
+  "member/memory": { provider: "src/app/(member)/memory/layout.tsx", routes: ["src/app/(member)/memory/"] },
+  "member/profile": { provider: "src/app/(member)/profile/layout.tsx", routes: ["src/app/(member)/profile/"] },
   // The layout sits at the route group, above the `admin` segment (its loading shape is for entering it).
   admin: { provider: "src/app/(administration)/layout.tsx", routes: ["src/app/(administration)/"] },
   onboarding: { provider: "src/app/onboarding/layout.tsx", routes: ["src/app/onboarding/"] },
@@ -97,8 +103,13 @@ const routeFiles = walk(APP)
   .filter((f) => /\/(page|layout|loading|error|not-found|template|default|global-error)\.tsx$/.test(f))
   .map((f) => path.relative(ROOT, f));
 
-const areaOf = (file: string): ClientArea[] =>
-  (Object.keys(AREAS) as ClientArea[]).filter((area) => AREAS[area].routes.some((r) => (r.endsWith("/") ? file.startsWith(r) : file === r)));
+/** The part a route file belongs to: the one whose route matches it most closely (a part inside a part wins). */
+const areaOf = (file: string): ClientArea[] => {
+  const match = (r: string) => (r.endsWith("/") ? file.startsWith(r) : file === r) ? (r.endsWith("/") ? r.length : Infinity) : -1;
+  const scored = (Object.keys(AREAS) as ClientArea[]).map((area) => [area, Math.max(...AREAS[area].routes.map(match))] as const).filter(([, s]) => s >= 0);
+  const best = Math.max(...scored.map(([, s]) => s));
+  return scored.filter(([, s]) => s === best).map(([area]) => area);
+};
 const covers = (given: readonly string[], ns: string) => given.some((g) => ns === g || ns.startsWith(`${g}.`));
 const lookup = (messages: object, dotted: string) => dotted.split(".").reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], messages);
 
@@ -110,6 +121,8 @@ describe("client messages per part of the app", () => {
   it("gives each part's messages from its layout, around the whole page", () => {
     for (const [area, { provider, routes, via }] of Object.entries(AREAS) as [ClientArea, (typeof AREAS)[ClientArea]][]) {
       expect(read(path.join(ROOT, provider)).text, provider).toContain(`clientMessages("${area}")`);
+      // A part of the member app adds to its frame's messages (a replacing provider would drop the frame's).
+      if (parentArea(area)) expect(read(path.join(ROOT, provider)).text, provider).toContain("<MessagesScope");
       // A screen outside the provider's folder renders the provider's layout itself.
       const folder = path.dirname(provider) + "/";
       for (const file of routeFiles.filter((f) => areaOf(f)[0] === area && !f.startsWith(folder) && routes.some((r) => r.endsWith("/")))) {
@@ -125,11 +138,17 @@ describe("client messages per part of the app", () => {
     it(`${area}: every namespace a client component uses is given, and nothing more`, () => {
       const entries = routeFiles.filter((f) => areaOf(f)[0] === area).map((f) => path.join(ROOT, f));
       const used = clientNamespaces(entries);
-      const given = CLIENT_NAMESPACES[area];
+      const own: readonly string[] = CLIENT_NAMESPACES[area];
+      const parent = parentArea(area);
+      const frame: readonly string[] = parent ? CLIENT_NAMESPACES[parent] : [];
+      const given = [...frame, ...own];
       const missing = [...used].filter(([ns]) => !covers(given, ns)).map(([ns, file]) => `${ns} (${file})`);
-      expect(missing, `add to CLIENT_NAMESPACES.${area}`).toEqual([]);
-      const unused = given.filter((g) => ![...used.keys()].some((ns) => covers([g], ns)));
-      expect(unused, `remove from CLIENT_NAMESPACES.${area} (no client component uses it)`).toEqual([]);
+      expect(missing, `add to CLIENT_NAMESPACES["${area}"]`).toEqual([]);
+      const unused = own.filter((g) => ![...used.keys()].some((ns) => covers([g], ns)));
+      expect(unused, `remove from CLIENT_NAMESPACES["${area}"] (no client component uses it)`).toEqual([]);
+      // The part's messages are added on top of the frame's, namespace by namespace: never the same one twice.
+      const top = (ns: string) => ns.split(".")[0];
+      expect(own.filter((g) => frame.some((f) => top(f) === top(g))), `already in CLIENT_NAMESPACES.${parent}`).toEqual([]);
       for (const g of given) {
         expect(lookup(fr, g), `messages/fr.json: ${g}`).toBeTypeOf("object");
         expect(lookup(en, g), `messages/en.json: ${g}`).toBeTypeOf("object");
