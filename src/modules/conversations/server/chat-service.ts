@@ -19,7 +19,7 @@ import { postedResult, RESULT_KEY, RESULT_LIMITS, RESULT_OF, RESULT_STATE } from
 import { FORM_RESULT } from "../blocks/form";
 import { buildChatContext, contextBudget, IMAGE_LOOKBACK_MESSAGES, type HistoryAttachment, type HistoryMessage } from "../context";
 import { HISTORY_MAX_CHARS, modelChars, readNewestFirst, type HistoryWindow, type PageQuery } from "../history-window";
-import { buildSystemPrompt, buildTurnContext } from "../system-prompt";
+import { buildSystemPrompt, buildTurnContext, PLACEHOLDER_EXAMPLE_RULES, shownPlaceholders as placeholdersShownIn } from "../system-prompt";
 import type { ChatRequestError, ChatStreamEvent, RoutingInfo, StreamModel } from "../stream-events";
 import { usableSummary, type ConversationSummary } from "../summary";
 import {
@@ -38,7 +38,7 @@ import { meetingKnowledge, readMeetingLink, type MeetingLink } from "@/modules/m
 import { enqueueLearning, runPendingLearning } from "@/modules/memory/server/learning";
 import { citedPositions, toSourceProofs } from "@/modules/memory/citations";
 import type { KnowledgePassage } from "@/modules/memory/types";
-import { HIDE_MODES, isHideMode, MAX_BLUR_CHARS, PLACEHOLDER_PATTERN, totalCount, type HideMode } from "@/modules/hide/categories";
+import { HIDE_MODES, isHideMode, MAX_BLUR_CHARS, totalCount, type HideMode } from "@/modules/hide/categories";
 import { autoSpans, neutralizePlaceholders, type StreamRestorer } from "@/modules/hide/mask";
 import { hideConfigured } from "@/modules/hide/server/crypto";
 import { createConversationMasker, getHideSettings, loadDetectionLists, type Masker } from "@/modules/hide/server/masker";
@@ -58,7 +58,7 @@ import { generateChatImage } from "@/modules/images/server/generate";
 import { chatImageModel } from "@/lib/env";
 import { agentRunRate, imageRate } from "@/modules/usage/server/record";
 import { assistantMention } from "@/modules/agents/named-assistants";
-import { appendTurnSection, planChatPlugins, readChatConnections, type ChatConnection, type ChatPluginTurn } from "@/modules/integrations/server/chat-tools";
+import { APP_RULES, appendTurnSection, planChatPlugins, readChatConnections, type ChatConnection, type ChatPluginTurn } from "@/modules/integrations/server/chat-tools";
 import type { AppActivity, PluginSource } from "@/modules/integrations/chat";
 import type { AutoCategory } from "@/modules/hide/categories";
 import { MAX_PASSAGE_CHARS, withSelection } from "@/modules/artifacts/edit";
@@ -1621,9 +1621,10 @@ async function countOlder(supabase: UserClient, conversationId: string, seq: num
   return data ?? 0;
 }
 
+/** The placeholders the model was shown in this turn's context, without the examples of our own rules (`shownPlaceholders`). */
 function contextPlaceholders(context: ReturnType<typeof buildChatContext>): Set<string> {
   const texts = [context.system, ...context.messages.flatMap((m) => m.content.flatMap((part) => (part.type === "text" ? [part.text] : [])))];
-  return new Set(texts.flatMap((text) => [...text.matchAll(PLACEHOLDER_PATTERN)].map((m) => m[0])));
+  return placeholdersShownIn(texts, [...PLACEHOLDER_EXAMPLE_RULES, APP_RULES]);
 }
 
 /** The model an answer was meant for, when another stood in (failover): shown under the answer. */

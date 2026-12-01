@@ -1,6 +1,7 @@
 import type { KnowledgePassage } from "@/modules/memory/types";
 import { asData, DATA_RULE, dataLabel } from "@/modules/providers/untrusted";
 import { formatClock } from "@/modules/meetings/rules";
+import { PLACEHOLDER_PATTERN } from "@/modules/hide/categories";
 
 /**
  * The platform's prompt, identical for every model (ChatGPT, Claude, Gemini), in two parts (Mission 10, R7):
@@ -122,6 +123,25 @@ export const PROTECTED_VALUES_RULES = [
   "- Some values were replaced by placeholders such as [CLIENT_1], [PERSON_2] or [IBAN_1] to protect sensitive data. When you refer to these values, write the placeholders exactly as they are: the user will see the real values.",
   "- Never guess, reconstruct or ask for the real values behind placeholders, and do not comment on the placeholders themselves.",
 ].join("\n");
+
+/** Our own rules of the chat's prompt that show the model what a placeholder looks like ("such as [CLIENT_1]…"). */
+export const PLACEHOLDER_EXAMPLE_RULES: readonly string[] = [PROTECTED_VALUES_RULES, WEB_SEARCH_RULES];
+
+/**
+ * The placeholders a model was shown in these texts: in a group conversation, an answer puts back only these (Hide),
+ * so that nobody gets a value from history they cannot see. The examples written in our own rules (`rules`: the
+ * instruction texts, left out before reading) are not values the model was shown — counted, they made "[CLIENT_1]",
+ * "[PERSON_2]" and "[IBAN_1]" shown in every group conversation with Hide on, and an answer writing one of them put back
+ * a value said before a colleague arrived (Mission 29, docs/SECURITY.md M29-3).
+ */
+export function shownPlaceholders(texts: readonly string[], rules: readonly string[] = PLACEHOLDER_EXAMPLE_RULES): Set<string> {
+  const shown = new Set<string>();
+  for (const text of texts) {
+    const own = rules.reduce((rest, rule) => (rule && rest.includes(rule) ? rest.split(rule).join("\n") : rest), text);
+    for (const m of own.matchAll(PLACEHOLDER_PATTERN)) shown.add(m[0]);
+  }
+  return shown;
+}
 
 export const KNOWLEDGE_RULES = [
   "- The numbered passages below come from the company's memory and documents that this user is allowed to see. They are the company's knowledge, shared across all AI models: use them when they are relevant, without asking the person to repeat what they contain.",
