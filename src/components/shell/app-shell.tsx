@@ -161,7 +161,7 @@ export function AppShell(props: ShellProps) {
       <div className="flex min-h-dvh">
         {/* Desktop: a floating panel (a widget) along the left; collapsed, a narrow rail of icons (widths in
             appearance.css). The small round arrow on its edge folds and unfolds it. */}
-        <aside ref={asideRef} data-shell-sidebar aria-label={props.labels.sidebar} className="shell-sidebar sticky top-0 hidden h-dvh shrink-0 md:block">
+        <aside ref={asideRef} data-shell-sidebar data-rail={collapsed ? "" : undefined} aria-label={props.labels.sidebar} className="shell-sidebar sticky top-0 hidden h-dvh shrink-0 md:block">
           <div className="shell-panel-frame">
             <LiquidGlass material="panel" reach={56} className="shell-panel flex h-full flex-col overflow-hidden rounded-[22px]">
               <SidebarBody {...props} rail={collapsed} />
@@ -175,7 +175,7 @@ export function AppShell(props: ShellProps) {
               aria-expanded={!collapsed}
               className="absolute -right-3 top-[34px] z-10 flex size-6 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-[0_4px_14px_-4px_var(--glass-shadow-color)] transition-transform duration-[var(--dur-micro)] active:scale-[var(--press-scale)] active:duration-[var(--dur-instant)]"
             >
-              <ChevronLeftIcon className={cn("size-3.5 transition-transform duration-[var(--dur-layout)]", collapsed && "rotate-180")} />
+              <ChevronLeftIcon className="size-3.5 transition-transform duration-[var(--dur-layout)] rail:rotate-180" />
             </button>
           </div>
         </aside>
@@ -222,7 +222,8 @@ function SidebarBody({
   // The page shown, or the one a clicked link opens: the current row and the lens move at once.
   const pathname = useShownPathname();
   const navRef = React.useRef<HTMLElement>(null);
-  const lens = useSelectionLens(navRef, `${pathname}|${rail}`);
+  const lensRef = React.useRef<HTMLDivElement>(null);
+  useSelectionLens(navRef, lensRef, `${pathname}|${rail}`);
   return (
     <div className="flex h-full min-h-0 w-full flex-col">
       <div className="flex h-14 shrink-0 items-center px-4 rail:justify-center rail:px-0">
@@ -236,24 +237,19 @@ function SidebarBody({
 
       <nav
         ref={navRef}
-        data-lens-ready={lens ? "" : undefined}
         className="shell-nav relative min-h-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden px-2.5 py-2 rail:px-0"
         aria-label={labels.navigation}
       >
         {/* Under the mouse, a light glass pill glides from row to row (below the page's own lens). */}
         <HoverPill rows=".glass-interactive" />
-        {/* A drop of Liquid Glass that slides to the page you are on, under the row (the label stays crisp). */}
+        {/* A drop of Liquid Glass that slides to the page you are on, under the row (the label stays crisp).
+            Placed by useSelectionLens directly (its box, `data-lifted`), not by React. */}
         <LiquidGlass
+          ref={lensRef}
           aria-hidden
           material="lens"
           reach={8}
-          data-lifted={lens?.lifted ? "" : undefined}
           className="shell-lens pointer-events-none absolute left-0 top-0 z-0 !m-0 rounded-[10px]"
-          style={
-            lens
-              ? { transform: `translate(${lens.x}px, ${lens.y}px) scale(${lens.lifted ? 1.045 : 1})`, width: lens.w, height: lens.h }
-              : { opacity: 0, width: 36, height: 36 }
-          }
         />
         {sections.map((section, i) => (
           <div key={i} className="space-y-0.5">
@@ -335,37 +331,66 @@ function NavLink({ item, pathname, soonLabel, rail }: { item: NavItem; pathname:
  * hold: press a row and the lens lifts onto it; keep pressing and slide across rows, and it follows;
  * let go and it settles there while the page opens. Follows route changes, the rail, lists that load
  * later, and size changes.
+ *
+ * The lens is placed on the element itself (its transform and size, `data-lifted`; `data-lens-ready` on
+ * the navigation once it is placed), not through React state: while the menu folds, its rows change size
+ * on every frame and the lens follows them, which redrew the whole menu each frame (PERFORMANCE_BASELINE §7.25).
  */
-function useSelectionLens(navRef: React.RefObject<HTMLElement | null>, key: string) {
-  const [box, setBox] = React.useState<{ x: number; y: number; w: number; h: number; lifted: boolean } | null>(null);
+function useSelectionLens(navRef: React.RefObject<HTMLElement | null>, lensRef: React.RefObject<HTMLElement | null>, key: string) {
   React.useLayoutEffect(() => {
     const nav = navRef.current;
-    if (!nav) return;
+    const lens = lensRef.current;
+    if (!nav || !lens) return;
     let frame = 0;
     let pressed = false;
     // The row the lens was let go on, kept until the page it opens marks it current (or 1.5 s).
     let pinned: HTMLElement | null = null;
     let pinTimer = 0;
+    let shown = "";
 
-    const place = (el: HTMLElement | null, lifted: boolean) => {
-      if (!el) return setBox(null);
+    type Box = { x: number; y: number; w: number; h: number; lifted: boolean } | null;
+    /** Where a row is, inside the scrolling navigation (null: no row, the lens hides). */
+    const boxOf = (el: HTMLElement | null, lifted: boolean): Box => {
+      if (!el) return null;
       const a = nav.getBoundingClientRect();
       const b = el.getBoundingClientRect();
-      const next = { x: b.left - a.left + nav.scrollLeft, y: b.top - a.top + nav.scrollTop, w: b.width, h: b.height, lifted };
-      setBox((prev) =>
-        prev && prev.x === next.x && prev.y === next.y && prev.w === next.w && prev.h === next.h && prev.lifted === next.lifted ? prev : next,
-      );
+      return { x: b.left - a.left + nav.scrollLeft, y: b.top - a.top + nav.scrollTop, w: b.width, h: b.height, lifted };
     };
+    const draw = (box: Box) => {
+      if (!box) {
+        shown = "";
+        nav.removeAttribute("data-lens-ready");
+        return;
+      }
+      const next = `${box.x}|${box.y}|${box.w}|${box.h}|${box.lifted}`;
+      if (next === shown) return;
+      shown = next;
+      lens.style.transform = `translate(${box.x}px, ${box.y}px) scale(${box.lifted ? 1.045 : 1})`;
+      lens.style.width = `${box.w}px`;
+      lens.style.height = `${box.h}px`;
+      lens.toggleAttribute("data-lifted", box.lifted);
+      if (!nav.hasAttribute("data-lens-ready")) nav.setAttribute("data-lens-ready", "");
+    };
+    const place = (el: HTMLElement | null, lifted: boolean) => draw(boxOf(el, lifted));
     const current = () => [...nav.querySelectorAll<HTMLElement>('[aria-current="page"]')].find((el) => el.offsetParent !== null) ?? null;
+    const target = () => {
+      const now = current();
+      if (pinned && now !== pinned && pinned.isConnected) return pinned;
+      pinned = null;
+      return now;
+    };
     const measure = () => {
       if (pressed) return;
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        const now = current();
-        if (pinned && now !== pinned && pinned.isConnected) return place(pinned, false);
-        pinned = null;
-        place(now, false);
-      });
+      frame = requestAnimationFrame(() => place(target(), false));
+    };
+    // A size change (the menu folding: on every frame) is seen after the frame's layout, where positions cost
+    // nothing to read; the lens is drawn at the next frame's start, inside the layout that frame does anyway.
+    const resized = () => {
+      if (pressed) return;
+      cancelAnimationFrame(frame);
+      const box = boxOf(target(), false);
+      frame = requestAnimationFrame(() => draw(box));
     };
     const rowAt = (target: EventTarget | null) => {
       const row = (target as Element | null)?.closest?.<HTMLElement>(".glass-interactive");
@@ -408,7 +433,7 @@ function useSelectionLens(navRef: React.RefObject<HTMLElement | null>, key: stri
     };
 
     measure();
-    const resize = new ResizeObserver(measure);
+    const resize = new ResizeObserver(resized);
     resize.observe(nav);
     const mutations = new MutationObserver(measure);
     mutations.observe(nav, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-current"] });
@@ -432,8 +457,7 @@ function useSelectionLens(navRef: React.RefObject<HTMLElement | null>, key: stri
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
     };
-  }, [navRef, key]);
-  return box;
+  }, [navRef, lensRef, key]);
 }
 
 function UserMenu({

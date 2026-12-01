@@ -66,8 +66,8 @@ export function AppearanceProvider({ initial, children }: { initial: Appearance;
         keep(MOTION_COOKIE, motion);
       },
       setSidebar(sidebar) {
-        // A layout preference only: kept in a cookie without asking the server to redraw the page.
-        root().dataset.sidebar = sidebar;
+        // A layout preference only: kept in a cookie without asking the server to redraw the page. The menu
+        // shows it with its own attribute (`data-rail`, components/shell/use-sidebar-fold.ts), not one on <html>.
         keep(SIDEBAR_COOKIE, sidebar);
         setState((s) => ({ ...s, sidebar }));
       },

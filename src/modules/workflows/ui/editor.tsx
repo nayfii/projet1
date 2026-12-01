@@ -50,6 +50,7 @@ import { useRunEstimate } from "./estimate";
 import { taskName } from "../chat-task";
 import { RunSettingsPanel, SettingsPanel, type EditorContext } from "./settings-panel";
 import { CanvasActions, nodeKey, StepEdge, StepNode, type LinkData, type StepData } from "./step-node";
+import { itemCache, structureCache } from "./canvas-items";
 import { useActionTransition, runAction } from "@/lib/action-client";
 
 const NODE_TYPES = { step: StepNode };
@@ -117,6 +118,9 @@ function EditorInner({ workflow, context, canEdit, start: opened = null }: { wor
   // ─── The graph, with undo / redo ───
   const [history, dispatch] = React.useReducer(historyReducer, workflow.graph, initialHistory);
   const graph = history.graph;
+  // The steps, links and settings alone: the same object while a step is only being moved (canvas-items.ts).
+  const [structureOf] = React.useState(structureCache);
+  const structure = structureOf(graph);
   const latest = React.useRef(graph);
   React.useLayoutEffect(() => {
     latest.current = graph;
@@ -135,11 +139,12 @@ function EditorInner({ workflow, context, canEdit, start: opened = null }: { wor
   const [panel, setPanel] = React.useState({ wide: true, narrow: false });
   const [library, setLibrary] = React.useState<{ open: boolean; anchor: Anchor | null }>({ open: false, anchor: null });
 
-  const openPanel = (next: Tab) => {
+  // The same function on every drawing (the canvas's handlers use it).
+  const [openPanel] = React.useState(() => (next: Tab) => {
     setTab(next);
     setPanel({ wide: true, narrow: true });
     if (!isWide()) setLibrary((l) => ({ ...l, open: false }));
-  };
+  });
   const closePanel = () => setPanel({ wide: false, narrow: false });
   const togglePanel = () => ((isWide() ? panel.wide : panel.narrow) ? closePanel() : openPanel(shownTab));
   const openLibrary = (anchor: Anchor | null) => {
@@ -199,10 +204,15 @@ function EditorInner({ workflow, context, canEdit, start: opened = null }: { wor
   const [issuesOpen, setIssuesOpen] = React.useState(false);
   const conversationOk = React.useCallback((id: string) => context.conversations.some((c) => c.id === id), [context.conversations]);
   const issues = React.useMemo(() => {
-    const local = validateGraph(graph, connectionOk, conversationOk);
-    const extra = serverIssues.filter((i) => !local.some((l) => l.node === i.node && l.code === i.code && l.field === i.field) && (!i.node || graph.nodes.some((n) => n.id === i.node)));
+    const local = validateGraph(structure, connectionOk, conversationOk);
+    const extra = serverIssues.filter((i) => !local.some((l) => l.node === i.node && l.code === i.code && l.field === i.field) && (!i.node || structure.nodes.some((n) => n.id === i.node)));
     return [...local, ...extra];
-  }, [graph, connectionOk, conversationOk, serverIssues]);
+  }, [structure, connectionOk, conversationOk, serverIssues]);
+  const issueCount = React.useMemo(() => {
+    const count = new Map<string, number>();
+    for (const i of issues) if (i.node) count.set(i.node, (count.get(i.node) ?? 0) + 1);
+    return count;
+  }, [issues]);
   const stepName = (id: string) => {
     const node = graph.nodes.find((n) => n.id === id);
     return node ? t(`node.${nodeKey(node.type)}` as "node.trigger_manual") : id;
@@ -360,94 +370,141 @@ function EditorInner({ workflow, context, canEdit, start: opened = null }: { wor
     commit((g) => removeItems(g, selectedNodes, selection.edges));
     setSelection({ nodes: [], edges: [] });
   };
-  const applyCopilot = (ops: GraphOp[]) => {
-    const result = applyOps(latest.current, ops);
-    if (result.applied > 0) {
-      commit(result.graph);
-      fitSoon();
-    }
-    return { applied: result.applied, rejected: result.rejected };
-  };
+  const applyCopilot = React.useCallback(
+    (ops: GraphOp[]) => {
+      const result = applyOps(latest.current, ops);
+      if (result.applied > 0) {
+        commit(result.graph);
+        window.setTimeout(() => void flow.fitView({ padding: 0.25, maxZoom: 1, duration: motionMs() }), 60);
+      }
+      return { applied: result.applied, rejected: result.rejected };
+    },
+    [commit, flow],
+  );
+  const getGraph = React.useCallback(() => latest.current, []);
   const organise = () => {
     commit((g) => arrange(g));
     fitSoon();
   };
 
-  const updateSelection = (kind: "nodes" | "edges", changes: Map<string, boolean>) =>
-    setSelection((s) => {
-      const list = s[kind].filter((id) => changes.get(id) !== false);
-      for (const [id, on] of changes) if (on && !list.includes(id)) list.push(id);
-      return { ...s, [kind]: list };
-    });
-  const onNodesChange = (changes: NodeChange[]) => {
-    let next = graph;
-    let dragEnd = false;
-    const select = new Map<string, boolean>();
-    const dims: Record<string, { width: number; height: number }> = {};
-    for (const c of changes) {
-      if (c.type === "position") {
-        const p = c.position;
-        if (p) next = { ...next, nodes: next.nodes.map((n) => (n.id === c.id ? { ...n, position: { x: Math.round(p.x), y: Math.round(p.y) } } : n)) };
-        if (c.dragging === false) dragEnd = true;
-      } else if (c.type === "select") select.set(c.id, c.selected);
-      else if (c.type === "dimensions" && c.dimensions) dims[c.id] = c.dimensions;
-      // Removals arrive through onDelete, as one change.
-    }
-    if (Object.keys(dims).length) setMeasured((m) => ({ ...m, ...dims }));
-    if (select.size) {
-      updateSelection("nodes", select);
-      if ([...select.values()].some(Boolean)) openPanel("settings");
-    }
-    if (dragEnd) {
-      dispatch({ type: "commit", graph: next, before: dragStart.current ?? undefined });
-      dragStart.current = null;
-    } else if (next !== graph) dispatch({ type: "preview", graph: next });
-  };
-  const onEdgesChange = (changes: EdgeChange[]) => {
-    const select = new Map<string, boolean>();
-    for (const c of changes) if (c.type === "select") select.set(c.id, c.selected);
-    if (select.size) updateSelection("edges", select);
-  };
-  const onDelete: OnDelete = ({ nodes: gone, edges: cut }) => {
-    if (readOnly) return;
-    // The links of a removed step go with it (its neighbours are joined); other links were chosen.
-    const ids = new Set(gone.map((n) => n.id));
-    commit((g) => removeItems(g, ids, cut.filter((e) => !ids.has(e.source) && !ids.has(e.target)).map((e) => e.id)));
-  };
-  const onConnect = (c: Connection) => {
-    if (readOnly) return;
-    const result = applyOps(latest.current, [{ op: "connect", source: c.source, target: c.target, handle: c.sourceHandle ?? "out" }]);
-    if (result.applied) commit(result.graph);
-  };
-  const isValidConnection = (c: Connection | Edge) => !readOnly && linkAllowed(graph, c.source, c.target, c.sourceHandle ?? "out");
+  // The canvas's handlers keep their identity from one drawing to the next (each new one was written into React
+  // Flow's store, which asked every step and link whether it changed, on every move and key).
+  const updateSelection = React.useCallback(
+    (kind: "nodes" | "edges", changes: Map<string, boolean>) =>
+      setSelection((s) => {
+        const list = s[kind].filter((id) => changes.get(id) !== false);
+        for (const [id, on] of changes) if (on && !list.includes(id)) list.push(id);
+        return { ...s, [kind]: list };
+      }),
+    [],
+  );
+  const onNodesChange = React.useCallback(
+    (changes: NodeChange[]) => {
+      const moved = new Map<string, { x: number; y: number }>();
+      let dragEnd = false;
+      const select = new Map<string, boolean>();
+      const dims: Record<string, { width: number; height: number }> = {};
+      for (const c of changes) {
+        if (c.type === "position") {
+          const p = c.position;
+          if (p) moved.set(c.id, { x: Math.round(p.x), y: Math.round(p.y) });
+          if (c.dragging === false) dragEnd = true;
+        } else if (c.type === "select") select.set(c.id, c.selected);
+        else if (c.type === "dimensions" && c.dimensions) dims[c.id] = c.dimensions;
+        // Removals arrive through onDelete, as one change.
+      }
+      if (Object.keys(dims).length) setMeasured((m) => ({ ...m, ...dims }));
+      if (select.size) {
+        updateSelection("nodes", select);
+        if ([...select.values()].some(Boolean)) openPanel("settings");
+      }
+      // Only the moved steps are new objects; the others stay as they were (their canvas items are kept).
+      const move = (g: WfGraph) => (moved.size ? { ...g, nodes: g.nodes.map((n) => moved.get(n.id) ? { ...n, position: moved.get(n.id)! } : n) } : g);
+      if (dragEnd) {
+        dispatch({ type: "commit", graph: move, before: dragStart.current ?? undefined });
+        dragStart.current = null;
+      } else if (moved.size) dispatch({ type: "preview", graph: move });
+    },
+    [openPanel, updateSelection],
+  );
+  const onEdgesChange = React.useCallback(
+    (changes: EdgeChange[]) => {
+      const select = new Map<string, boolean>();
+      for (const c of changes) if (c.type === "select") select.set(c.id, c.selected);
+      if (select.size) updateSelection("edges", select);
+    },
+    [updateSelection],
+  );
+  const onDelete: OnDelete = React.useCallback(
+    ({ nodes: gone, edges: cut }) => {
+      if (readOnly) return;
+      // The links of a removed step go with it (its neighbours are joined); other links were chosen.
+      const ids = new Set(gone.map((n) => n.id));
+      commit((g) => removeItems(g, ids, cut.filter((e) => !ids.has(e.source) && !ids.has(e.target)).map((e) => e.id)));
+    },
+    [readOnly, commit],
+  );
+  const onConnect = React.useCallback(
+    (c: Connection) => {
+      if (readOnly) return;
+      const result = applyOps(latest.current, [{ op: "connect", source: c.source, target: c.target, handle: c.sourceHandle ?? "out" }]);
+      if (result.applied) commit(result.graph);
+    },
+    [readOnly, commit],
+  );
+  const isValidConnection = React.useCallback(
+    (c: Connection | Edge) => !readOnly && linkAllowed(latest.current, c.source, c.target, c.sourceHandle ?? "out"),
+    [readOnly],
+  );
+  const onNodeDragStart = React.useCallback(() => {
+    dragStart.current = latest.current;
+  }, []);
+  const onPaneClick = React.useCallback(() => setSelection({ nodes: [], edges: [] }), []);
 
+  // Each step and link on the canvas is the same object while nothing about it changed (canvas-items.ts).
+  const [nodeItems] = React.useState(() => itemCache<Node>());
+  const [edgeItems] = React.useState(() => itemCache<Edge>());
   const selectedKey = selectedNodes.join(",");
   const nodes: Node[] = React.useMemo(() => {
     const selected = new Set(selectedKey.split(","));
-    return graph.nodes.map((n) => ({
-      id: n.id,
-      type: "step",
-      position: n.position,
-      selected: selected.has(n.id),
-      data: { type: n.type, config: n.config, issues: issues.filter((i) => i.node === n.id).length, run: stepStatus.get(n.id) } satisfies StepData as unknown as Record<string, unknown>,
-      deletable: !readOnly && !isTrigger(n),
-      ...(measured[n.id] ? { measured: measured[n.id] } : {}),
-    }));
-  }, [graph.nodes, selectedKey, issues, stepStatus, readOnly, measured]);
+    const list = graph.nodes.map((n) => {
+      const on = selected.has(n.id);
+      const count = issueCount.get(n.id) ?? 0;
+      const run = stepStatus.get(n.id);
+      const size = measured[n.id];
+      const deletable = !readOnly && !isTrigger(n);
+      return nodeItems.get(n.id, [n, on, count, run, size, deletable], () => ({
+        id: n.id,
+        type: "step",
+        position: n.position,
+        selected: on,
+        data: { type: n.type, config: n.config, issues: count, run } satisfies StepData as unknown as Record<string, unknown>,
+        deletable,
+        ...(size ? { measured: size } : {}),
+      }));
+    });
+    nodeItems.done();
+    return list;
+  }, [graph.nodes, selectedKey, issueCount, stepStatus, readOnly, measured, nodeItems]);
   const edgeKey = selection.edges.join(",");
   const edges: Edge[] = React.useMemo(() => {
     const selected = new Set(edgeKey.split(","));
-    return graph.edges.map((e) => ({
-      id: e.id,
-      type: "step",
-      source: e.source,
-      target: e.target,
-      sourceHandle: e.handle,
-      selected: selected.has(e.id),
-      deletable: !readOnly,
-      data: { label: e.handle === "out" ? undefined : t(`handle.${e.handle}` as "handle.true") } satisfies LinkData,
-    }));
-  }, [graph.edges, edgeKey, readOnly, t]);
+    const list = graph.edges.map((e) => {
+      const on = selected.has(e.id);
+      return edgeItems.get(e.id, [e, on, readOnly], () => ({
+        id: e.id,
+        type: "step",
+        source: e.source,
+        target: e.target,
+        sourceHandle: e.handle,
+        selected: on,
+        deletable: !readOnly,
+        data: { label: e.handle === "out" ? undefined : t(`handle.${e.handle}` as "handle.true") } satisfies LinkData,
+      }));
+    });
+    edgeItems.done();
+    return list;
+  }, [graph.edges, edgeKey, readOnly, t, edgeItems]);
 
   const canvasActions = React.useMemo(
     () => ({
@@ -495,7 +552,10 @@ function EditorInner({ workflow, context, canEdit, start: opened = null }: { wor
   const [webhook, setWebhook] = React.useState<string | null>(null);
   const [deleting, setDeleting] = React.useState(false);
   const active = workflow.status === "active";
-  const draftChanged = active && workflow.activeGraph !== null && !sameSteps(graph, workflow.activeGraph);
+  const draftChanged = React.useMemo(
+    () => active && workflow.activeGraph !== null && !sameSteps(structure, workflow.activeGraph),
+    [active, structure, workflow.activeGraph],
+  );
 
   const play = (confirmed = false, next?: WfGraph) =>
     start(async () => {
@@ -562,9 +622,12 @@ function EditorInner({ workflow, context, canEdit, start: opened = null }: { wor
   // The Play dialog's own choice (each sensitive action waits for a yes), from the workflow's setting.
 
   const tabLabel: Record<Tab, string> = { settings: t("tab.settings"), copilot: t("tab.copilot"), runs: t("tab.runs") };
+  // Made from a conversation: a reload does not ask again (the address forgets where it came from).
+  const onCopilotStarted = React.useCallback(() => window.history.replaceState(null, "", `/workflows/${workflow.id}`), [workflow.id]);
+  const onFirstSentence = React.useCallback((text: string) => setName((current) => (current === workflow.name ? taskName(text) : current)), [workflow.name]);
   // Mission 22: guided mode, and the cost of one run — asked of our server only while it is shown.
   const guided = opening?.kind === "guided";
-  const estimate = useRunEstimate(graph, !readOnly && (guided || (shownTab === "runs" && (panel.wide || panel.narrow))));
+  const estimate = useRunEstimate(structure, !readOnly && (guided || (shownTab === "runs" && (panel.wide || panel.narrow))));
 
   return (
     <CanvasActions.Provider value={canvasActions}>
@@ -718,10 +781,8 @@ function EditorInner({ workflow, context, canEdit, start: opened = null }: { wor
               onDelete={onDelete}
               onConnect={onConnect}
               isValidConnection={isValidConnection}
-              onNodeDragStart={() => {
-                dragStart.current = latest.current;
-              }}
-              onPaneClick={() => setSelection({ nodes: [], edges: [] })}
+              onNodeDragStart={onNodeDragStart}
+              onPaneClick={onPaneClick}
               nodesDraggable={!readOnly}
               nodesConnectable={!readOnly}
               selectNodesOnDrag={false}
@@ -855,7 +916,7 @@ function EditorInner({ workflow, context, canEdit, start: opened = null }: { wor
                 {primary ? (
                   <SettingsPanel
                     key={primary.id}
-                    graph={graph}
+                    graph={structure}
                     node={primary}
                     context={context}
                     issues={issues}
@@ -893,16 +954,13 @@ function EditorInner({ workflow, context, canEdit, start: opened = null }: { wor
               <div role="tabpanel" id="wf-tabpanel-copilot" aria-labelledby="wf-tab-copilot" hidden={shownTab !== "copilot"} className="h-full">
                 <CopilotPanel
                   workflowId={workflow.id}
-                  graph={graph}
+                  getGraph={getGraph}
                   selected={primary?.id ?? null}
                   readOnly={readOnly}
                   onApply={applyCopilot}
                   start={opening}
-                  // Made from a conversation: a reload does not ask again (the address forgets where it came from).
-                  onStarted={() => window.history.replaceState(null, "", `/workflows/${workflow.id}`)}
-                  onFirstSentence={(text) => {
-                    if (name === workflow.name) setName(taskName(text));
-                  }}
+                  onStarted={onCopilotStarted}
+                  onFirstSentence={onFirstSentence}
                   checklist={
                     guided ? (
                       <GuidedChecklist

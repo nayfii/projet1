@@ -119,7 +119,7 @@ export function StudioShell({ children }: { children: React.ReactNode }) {
         <SkipLink label={t("skipToContent")} target="studio-main" />
         {/* The same glass frame as our console: the theme's background shows through. */}
         <div className="flex min-h-dvh overflow-x-clip" data-space="studio">
-          <aside ref={asideRef} data-shell-sidebar aria-label={t("sidebar")} className="shell-sidebar sticky top-0 hidden h-dvh shrink-0 md:block">
+          <aside ref={asideRef} data-shell-sidebar data-rail={collapsed ? "" : undefined} aria-label={t("sidebar")} className="shell-sidebar sticky top-0 hidden h-dvh shrink-0 md:block">
             <div className="shell-panel-frame">
               <LiquidGlass material="panel" reach={56} className="flex h-full flex-col overflow-hidden rounded-[22px]">
                 <SidebarBody collapsed={collapsed} onToggle={toggleSidebar} />

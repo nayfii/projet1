@@ -3,6 +3,44 @@
 Newest first. One entry per significant piece of work: what, why, files, tests, performance, problems, next.
 Details stay in the domain docs and docs/STATUS.md; this is the chronological trail.
 
+## 2026-12-01 — Mission 28 pass 5: the sidebar fold, the workflow editor, low-end first visits, member messages
+- **Why**: the fluidity items left open after pass 4 (HANDOFF "28 leftovers"; PERFORMANCE_BASELINE §4 hotspots 8 and 10,
+  §7.8's low-end first visits, §7.21's ≈ 160 KB of member messages). Details and every number: PERFORMANCE_BASELINE §7.25.
+- **Sidebar fold (hotspot 8)**: the fold is `data-rail` on the menu's `<aside>` instead of `data-sidebar` on `<html>` (a
+  fold restyled ≈ 1,600 elements, 27 ms of the click at CPU 4×; now 130–230 elements); the page's new place is read in
+  the next frame, not right after the change; the selection lens is placed on its element (box read where a size change
+  is reported, written at the next frame's start) instead of React state, which redrew the whole menu on every frame of
+  an unfold; the chevron turns with `rail:rotate-180`. Files: `components/shell/{use-sidebar-fold.ts,app-shell.tsx}`,
+  `modules/studio/ui/shell.tsx`, `app/{appearance.css,globals.css,layout.tsx}`, `components/appearance/appearance-provider.tsx`.
+  CPU 4×: click → next frame 75–79 → 46–54 ms (84–110 → 53–68 ms once the menu listed ≈ 20 more conversations), worst
+  frame 63–100 → 35–58 ms, no long animation frame; spec low-end fold Event Timing 72–80 → 56 ms. Motion tokens and timing unchanged; one small visible difference to confirm with
+  the founder: while the menu unfolds, the selection lens widens with its row instead of waiting for the menu to open
+  (MOTION.md §8).
+  Tried and dropped: React's transition for the menu's redraw (the unfold's worst frame got longer).
+- **Workflow editor at CPU 4× (hotspot 10)**: steps and links on the canvas are kept as the same objects while unchanged
+  (`workflows/ui/canvas-items.ts`), the checks and estimate work from the steps alone (unchanged by a move), the canvas
+  handlers are stable, Cendr AI's panel is memoised and reads the graph when it sends, `setStepConfig` keeps the links.
+  Drag: frames over 16.7 ms 37–46 → 5–11 %, script 832–932 → 372–401 ms; typing in a step's panel: key → next frame
+  35–43 → 19–22 ms (median), script per key 30–37 → 11–14 ms. Opening unchanged (React Flow mounts, measures and redraws;
+  no script stands out). Unit test `tests/unit/workflow-canvas-items.test.ts`.
+- **Low-end first visits**: measured on both builds (651–782 ms; was 764–886 ms in pass 1's build): a Fast 3G round trip
+  for the payload, then 65–134 ms of React render and commit at 4×. No new cause; not changed.
+- **Member messages**: grew 109 → 162 KB since pass 1 (meetings, integrations, chat, workflows, dataRights…). A split per
+  part (25 KB frame) was measured and dropped: entering the chat from another part then carried 112 KB of its messages
+  each time (low-end +28 %). Kept: the member layout keeps what the chat uses (137.5 KB), and the home, Conscience and the
+  profile add theirs with `MessagesScope` (`src/i18n/messages-scope.tsx`; `(member)/memory/layout.tsx`,
+  `(member)/profile/layout.tsx`, the home page). HTML −5 to −8 KB transferred on every member page; payloads into those
+  three parts +1–4 KB; the static check (`tests/unit/client-messages.test.ts`) knows parts that add to their layout.
+- **Spec**: `e2e/perf-baseline.spec.ts` found the model picker by its old name (renamed in 27b; the interactions part
+  stopped there) and now records each navigation's own payload size.
+- **Over budget, reported (not changed)**: member home low-end usable 5.5 s ("Agenda et e-mails" asked after the script
+  runs); cold JavaScript of Conscience 455 KB and Workflows home 460 KB (budget 425), editor 477.6 KB (475), conversations
+  620.5 KB (590); new chat low-end TBT 125 ms (100). All as before this pass.
+- **Checks**: typecheck, lint, unit 1,302, integration 649 / 6 skipped (run alone), build; e2e on this build (:4200):
+  chat, chat-ux, home, workflows, studio, consoles, motion, visual (no snapshot changed), accessibility 83/83; memory,
+  knowledge-import, data-rights, workflows-chat, avatars, long-pages, password, two-step 42/42 (password and two-step
+  follow e-mail links to localhost:3000: run with Chromium's `--host-resolver-rules` mapping it to :4200).
+
 ## 2026-12-01 — Direct uploads: attachments, memory documents and Studio images straight to storage
 - **Why**: Vercel functions refuse a request body above about 4.5 MB (and a server action takes 1 MB), so chat
   attachments of 4.5–10 MB, memory documents of 4.5–20 MB and Studio images above 1 MB would fail in production

@@ -435,26 +435,32 @@ async function navigate(tab: Tab, link: Locator, path: string, ready: string[], 
   ).jsonValue()) as { click: number; visible: number; sawSkeleton: boolean; reload: boolean };
   await tab.quiet(500, profile === "lowend" ? 60_000 : 20_000);
   const after = await page.evaluate(
-    ([click]) => {
+    ([click, p]) => {
       const res = (performance.getEntriesByType("resource") as PerformanceResourceTiming[]).filter((x) => x.startTime >= click);
       // The page's server payload (React Server Components): when its first byte came, when it ended.
       const rsc = res.filter((x) => x.name.includes("_rsc=") && x.initiatorType === "fetch").sort((a, b) => b.responseEnd - b.startTime - (a.responseEnd - a.startTime))[0];
+      // The new page's own payload (its address), its size on the wire and once unzipped.
+      const own = res.find((x) => x.name.includes("_rsc=") && x.initiatorType === "fetch" && new URL(x.name).pathname === p);
       return {
         rscFirstByteMs: rsc ? rsc.responseStart - click : NaN,
         rscEndMs: rsc ? rsc.responseEnd - click : NaN,
+        rscKb: own ? own.transferSize / 1024 : NaN,
+        rscDecodedKb: own ? own.decodedBodySize / 1024 : NaN,
         lastResponseEnd: Math.max(0, ...res.map((x) => x.responseEnd)),
         requests: res.length,
         jsKb: res.filter((x) => /\.js$/.test(new URL(x.name).pathname)).reduce((s, x) => s + x.transferSize, 0) / 1024,
         nav: performance.getEntriesByType("navigation").length + ":" + performance.timeOrigin,
       };
     },
-    [r.click] as const,
+    [r.click, path] as const,
   );
   if (process.env.PERF_DEBUG) console.log("nav", path, Math.round(r.visible), Math.round(after.lastResponseEnd - r.click), r.reload, [...tab.net.longLived].join(" "));
   return {
     visibleMs: r.visible,
     rscFirstByteMs: after.rscFirstByteMs,
     rscEndMs: after.rscEndMs,
+    rscKb: after.rscKb,
+    rscDecodedKb: after.rscDecodedKb,
     networkQuietMs: r.reload ? NaN : Math.max(r.visible, after.lastResponseEnd - r.click),
     requests: after.requests,
     jsKb: after.jsKb,
@@ -823,7 +829,7 @@ for (const profile of PROFILES) {
     await page.waitForTimeout(1000);
     await measure(
       "Model picker (open)",
-      () => open(page, page.locator('main button[aria-label="Choisir le modèle"]').filter({ visible: true }).first(), "menu"),
+      () => open(page, page.locator('main button[aria-label$="choisir le modèle"]').filter({ visible: true }).first(), "menu"),
       () => close(page, "menu"),
     );
     await measure("“+” menu (open)", () => open(page, page.getByRole("button", { name: "Ajouter des fichiers et plus" }), "menu"), () => close(page, "menu"));

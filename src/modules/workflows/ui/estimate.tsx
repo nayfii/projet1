@@ -12,9 +12,14 @@ import { estimateRunAction } from "../server/actions";
  */
 export function useRunEstimate(graph: WfGraph, enabled: boolean): RunEstimate | null {
   const [estimate, setEstimate] = React.useState<RunEstimate | null>(null);
-  const key = enabled
-    ? JSON.stringify({ nodes: graph.nodes.map((n) => ({ id: n.id, type: n.type, position: { x: 0, y: 0 }, config: n.config })), edges: graph.edges, settings: graph.settings })
-    : null;
+  // Written once per change of the graph given (the editor gives its steps alone: the same object while a step moves).
+  const key = React.useMemo(
+    () =>
+      enabled
+        ? JSON.stringify({ nodes: graph.nodes.map((n) => ({ id: n.id, type: n.type, position: { x: 0, y: 0 }, config: n.config })), edges: graph.edges, settings: graph.settings })
+        : null,
+    [graph, enabled],
+  );
   React.useEffect(() => {
     if (!key) return;
     let stale = false;

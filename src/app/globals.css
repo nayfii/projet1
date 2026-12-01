@@ -9,7 +9,7 @@
 @import "./appearance.css";
 
 /* Inside the desktop sidebar while it is a narrow rail (components/shell/app-shell.tsx). */
-@custom-variant rail (&:where(:root[data-sidebar="collapsed"] [data-shell-sidebar] *));
+@custom-variant rail (&:where([data-shell-sidebar][data-rail] *));
 
 @theme inline {
   --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Helvetica Neue", sans-serif;

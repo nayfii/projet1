@@ -1657,3 +1657,163 @@ On the wire, a file now makes three requests instead of one (two small JSON requ
 storage). Not measured: the time from choosing a file to its confirmed chip (no before/after timing was taken; on
 Vercel it adds one round trip to our server per file). `e2e/large-uploads.spec.ts` checks that a 6 MB file reaches
 storage in one request and that the former routes, answered there with Vercel's 413, are never called.
+
+### 7.25 Mission 28 pass 5: the sidebar fold, the workflow editor, low-end first visits, the member messages (2026-12-01)
+
+*Method*: production builds of the starting tree (`71a2976`, `next start` on :4201, its own worktree) and of this pass
+(:4200), `AI_FAKE_PROVIDER=true`, on this 4-vCPU machine with no other agent running (1-minute load average beside each
+block; Chromium's own drawing raises it to 1–3.6 during the throttled runs). `e2e/perf-baseline.spec.ts` with the same
+accounts for both builds (`PERF_STATE_DIR` / `PERF_REUSE_STATE`), each pair run back to back and the next pair in the
+other order. Probes kept outside the repository (deleted at the end): **the fold** (a conversation of 30 messages, 5
+folds and 5 unfolds after a warm-up, CPU 4× or not: every frame's interval and main-thread work for 600 ms after the
+click, the click → next frame, Long Animation Frames with their forced style and layout, DOM mutations, CDP time by
+kind, and one traced fold and unfold with every style recalculation's element count); **the workflow editor** (the
+spec's 50-step workflow, its draft put back before each run: opening it with the code cached, dragging a step 240 px
+in 30 moves, typing 37 characters in that step's panel; CPU 4×); **low-end first visits** (Home → Conscience, Applis,
+Plugins, Clients at CPU 4× + Fast 3G, 5 rounds: click → content, the page's payload, Long Animation Frames). Fixed in
+the spec on the way: the model picker's name changed in Mission 27b (`…, choisir le modèle`), so the "interactions"
+part stopped at its first step; the navigation part now also records the new page's own payload (`rscKb`,
+`rscDecodedKb`).
+
+**1. The sidebar fold (hotspot 8).** *What it cost* (trace, CPU 4×, start): the click handler set `data-sidebar` on
+`<html>`, which every `rail:` style and `--sidebar-w` read (`:root[data-sidebar=collapsed] …`): one style
+recalculation of **1,551–1,646 elements (27 ms)**, then it read the page's new place at once (a forced layout), then
+React drew the menu again (12–19 ms); during an unfold, the selection lens followed the growing row through React state
+— the whole menu was drawn again on every frame (≈ 2 ms each at 4×). The panel's own width transition costs ≈ 1 ms of
+layout (≈ 10 boxes) and 1–4 ms of paint a frame: not the problem. *Change* (`use-sidebar-fold.ts`, `app-shell.tsx`,
+Studio's `shell.tsx`, `appearance.css`, `globals.css`, the root layout): the fold is `data-rail` on the menu's own
+`<aside>` (rendered from the same cookie for the first paint, set in the click for the frame), read by the `rail:`
+variant and `.shell-sidebar[data-rail]`; `<html>` no longer carries it. The page's new place is read in the next frame
+(`requestAnimationFrame`, inside the layout that frame does anyway), then the page slides as before. The lens is placed
+on its element, not through React state: its box is read where a size change is reported (after the frame's layout,
+free) and written at the next frame's start. The chevron turns with `rail:rotate-180` (same moment). A transition for
+the menu's React part (tooltips, the resize handle) was tried and dropped: it shortened the fold's click frame by
+≈ 5 ms but lengthened the unfold's worst frame by ≈ 8–10 ms. Same timing and tokens; one small visible difference
+(sampled every frame on both builds): while the menu unfolds, the lens now widens with its row (42 → 242 px between
+60 and 610 ms), as it already narrowed with it while folding, where it used to keep the rail's 40 px until ≈ 360 ms
+and widen afterwards (until ≈ 660 ms) — its state updates came too late for each frame. The panel's width transition
+stays: transforms would distort its rounded corners.
+
+| Fold probe, CPU 4× (5 folds + 5 unfolds; two alternated pairs, load 0.9–1.5; the change's first build, lens written in its frame) | Start | After |
+|---|---:|---:|
+| Click → next frame: fold · unfold | 75–77 · 74–79 ms | **46–52 · 50–54 ms** |
+| Worst frame: fold · unfold | 63–65 · 64–66 ms | **35–41 · 36–42 ms** |
+| Long animation frames (≥ 50 ms) · their forced style + layout | 1 · 27–35 ms | **0 · 0** |
+| Style recalculation (CDP, per fold · unfold) | 38–39 · 47–53 ms | **15 · 28 ms** |
+| Script (per fold · unfold) | 29–30 · 62–65 ms | 24–26 · 28–30 ms |
+| Elements restyled by the click (trace; later, with ≈ 20 more conversations in the menu: 2,051 → 633 for an unfold) | 1,551 · 1,646 | **127 · 228** |
+| Same, final build, menu with ≈ 20 more conversations (two pairs, load 1.2–1.5): click → frame fold · unfold | 84–92 · 92–109 ms | **53–55 · 67–68 ms** |
+| … worst frame fold · unfold · frames > 16.7 ms in an unfold | 74–83 · 82–97 ms · 9–16 % | **42–43 · 56 ms · 7–10 %** |
+
+| The spec (`interactions`, `frame budget`), three pairs; the last one on the final build (load 0.6–1.8) | Start | After |
+|---|---:|---:|
+| Low-end, sidebar fold: Event Timing · input → next frame · long frames | 72 · 80 · 80 ms · 77 · 88 · 92 ms · 1 | **56 · 56 · 56 ms · 57 · 57 · 57 ms · 0** |
+| Low-end, fold / unfold frames: worst · busy > 8.33 ms · busy > 16.7 ms · missed vsync | 76–82 ms · 13–16 % · 5–9 % · 2.4–5 % | **43–54 ms · 7–11 % · 2–5 % · 2.4 %** |
+| … style · script during the 5 + 5 folds | 45–56 · 43–51 ms | **18–20 · 28–32 ms** |
+| Desktop, fold / unfold frames: busy > 8.33 ms · worst · style · script (last pair) | 0 % · 6.5 · 15 · 23 ms | 0 % · 4.4 · 4 · 8 ms |
+| Other interactions (menus, search, typing, tab switch, theme), both profiles | — | within one 8 ms step of the start in each pair (either way), or better |
+
+The unfold's share of frames over 8.33 ms stays at 42–50 % on both builds in the last pair: with the longer list of
+conversations, each frame of an unfold lays out and paints the growing panel and its rows (≈ 3–4 ms of layout,
+1–4 ms of paint at 4×). Desktop (5 + 5, four pairs): click → frame 17–20 ms on both (the 60 Hz floor), worst frame
+5.5–16 → 5–9 ms, style 8–14 → 3.5–9 ms, no frame over 16.7 ms on either.
+
+**2. The workflow editor at CPU 4× (hotspot 10).** *What it cost*: every move of a dragged step and every key typed in a
+step's panel built all 50 canvas items again (new objects, so React Flow took every step and link in again and drew all
+50 steps), checked the whole graph again (`validateGraph`, also on a pure move), counted each step's problems by
+filtering the whole list per step, gave React Flow new handlers (each one written into its store, which asked every step
+and link whether it changed) and drew Cendr AI's panel again (it was given the graph). Changing a step's settings also
+made a new list of links each time. *Change* (`editor.tsx`, `canvas-items.ts`, `panels.tsx`, `estimate.tsx`,
+`editing.ts`): each step and link on the canvas stays the same object while what it is made from is the same
+(`itemCache`), so a drag draws one step and typing draws the edited one; the problems, the variables, the run estimate
+and "the draft differs from the running version" are worked out from the steps alone (`structureCache`: the same object
+while only positions change); problems are counted once; the canvas handlers keep their identity; a drag's moves update
+the graph through the reducer (`preview`, unchanged undo); Cendr AI's panel is memoised and reads the graph when it
+sends (`getGraph`); `setStepConfig` keeps the list of links when none goes. Same behaviour, same undo/redo, same saves
+(`tests/unit/workflow-canvas-items.test.ts`, e2e `workflows`).
+
+| Workflow editor, 50 steps, CPU 4× (3 runs each, medians; two alternated pairs per build, load 0.8–1.6) | Start | After |
+|---|---:|---:|
+| Dragging a step: frames busy > 16.7 ms | 37–46 % | **5–11 %** |
+| … frames busy > 8.33 ms · busiest 10 % of frames | 66–73 % · 31–39 ms | 42–55 % · **15–20 ms** |
+| … worst frame · script during the drag | 60–65 ms · 832–932 ms | 29–47 ms · **372–401 ms** |
+| … move → next frame (median · p90) · release → next frame | 21–24 · 30–36 ms · 38–45 ms | 15.5–17 · 28–32 ms · **23–29 ms** |
+| Typing in the step's panel: key → next frame (median · p90 · worst) | 35–43 · 42–55 · 52–66 ms | **19–22 · 22–35 · 27–41 ms** |
+| … frames busy > 16.7 ms · script per key | 25–29 % · 30–37 ms | **6–15 % · 11–14 ms** |
+| Opening, code cached (7 runs, three alternated pairs): content · TBT · longest task | 742–802 · 201–218 · 184–203 ms | 679–846 · 179–227 · 182–204 ms |
+
+Opening is unchanged (within its 650–1,050 ms spread on both builds): the steps appear after React Flow has mounted
+them hidden, measured them and drawn them again (two passes; no script stands out in a CPU profile), and on the low-end
+profile the editor's code arrives over Fast 3G first (cold, usable 5.95–6.08 s → 6.01–6.19 s, TBT 137–293 → 115–244 ms,
+one pair, load 0.9–3.6; budget 7.5 s). Not done: a still picture of the steps drawn by our server before the canvas is
+ready (hotspot 10's other idea) — it would show steps that cannot be moved yet and needs the canvas size on the server.
+The spec's canvas pan and zoom (50 steps) is unchanged (no step moves): frames over 8.33 ms 41–44 % on both builds at 4×.
+
+**3. Low-end first visits to the fast member pages (§7.8: +6 to +13 % after pass 1's loading files went).** Measured with
+the spec's low-end profile (CPU 4× + Fast 3G, first visits from the member home, two pairs) and the probe above. Today
+both builds take **651–782 ms** (Conscience 774 → 782, Applis 727 → 720, Plugins 699 → 685, Workflows 685 → 685, Clients
+667 → 651, new chat 721 → 716 ms; load 1.2–2.9), against 764–886 ms for the same steps in §7.8's pass-1 build and
+677–916 ms for the build before it. Where the time goes (probe, 5 rounds per page, both builds): the page's payload
+arrives 596–665 ms after the click — one Fast 3G round trip (562 ms) and 2.5–11.5 KB — and the content shows 65–134 ms
+later: React's rendering and commit of the new page in one task of 47–78 ms at 4×, then its frame. No new cause: what
+pass 1 described (without a loading file, the new page's frame is committed with the page when it arrives) is that
+65–134 ms, and putting loading files back would bring back the 300 ms wait on every desktop first visit (§7.3). Not
+changed.
+
+**4. The member pages' client messages.** *Which namespaces grew* (the member list, characters of JSON in `fr.json`,
+pass 1 → start): 109,351 → **162,125** (each namespace's own size below); new in the list: `meetings` +14,087 (Cendr Meeting: its pages and the chat's
+meeting banner), `dataRights` +4,416 (the profile's export and deletion), `research` +2,646, `home.today` +1,236,
+`home.apps` +799; grown: `integrations` +6,512, `chat` +6,455, `workflows` +5,094, `tools` +3,247, `consciousness`
++2,658, `artifacts` +2,500, `errors` +1,400, `sources` +1,324. *First attempt, measured and dropped*: each part of the
+member app with its own messages added to a small frame's (chat, clients, search: 25 KB) — cold loads lost 39–40 KB of
+HTML on the lighter pages (home 75 → 36 KB transferred, 320 → 185 KB decoded) but each visit from one part to another
+carried that part's messages again, and the chat's are most of the catalogue: entering the new chat sent 38.5 KB
+instead of 3.2 KB of payload and took **721 → 920 ms (+28 %)** on the low-end profile (Workflows +13 %, Conscience
++7 %; load 1.8–3.6). *Change kept* (`client-namespaces.ts`, `messages-scope.tsx`, `(member)/memory/layout.tsx`,
+`(member)/profile/layout.tsx`, the home page; the static check `tests/unit/client-messages.test.ts` extended): the
+member layout keeps every namespace the chat uses (the chat is entered from everywhere; its messages are sent once per
+visit to the app), and the three parts that use namespaces the chat does not add them with `MessagesScope` (a client
+provider that adds to the layout's messages, the time zone and formats inherited): the home (`home.apps`,
+`home.today`), Conscience (`knowledgeImport`), the profile (`appearance`, `auth`, `avatar`, `dataRights`, `password`,
+`personalMemory`, `profile`, `shell`, `twoStep`). The check now assigns each route file to its most specific part,
+allows a part's pages the layout's namespaces plus its own, and fails when a part repeats one of the layout's (the
+messages are added namespace by namespace) or a part's provider does not use `MessagesScope`. One mechanism: the same
+table, `clientMessages()` and check.
+
+| Member pages, client messages (JSON characters) | Start | After |
+|---|---:|---:|
+| Every member page (the layout) | 162,125 | **137,518** |
+| + the home · Conscience · the profile (their part) | — | + 2,062 · + 8,879 · + 13,669 |
+
+| Cold load, desktop (median of 5, one pair; then 7 runs, two more pairs for three pages; load 0.8–2.5) | Start | After |
+|---|---:|---:|
+| HTML transferred: member home · new chat · conversations (30 · 600) | 75.5 · 69.3 · 74.9 · 77.5 KB | **68.0 · 61.5 · 67.2 · 69.9 KB** |
+| … Conscience · Clients · Applis · Plugins · Workflows · editors | 72.4 · 68.1 · 74.0 · 71.6 · 68.5 · 70.6–71.4 KB | **67.8 · 60.2 · 66.0 · 63.7 · 60.6 · 62.8–63.7 KB** |
+| HTML decoded (every member page) | 271–498 KB | −20 to −30 KB each |
+| FCP = LCP: member home · conversation (30) · Conscience (7 runs, two pairs) | 116–128 · 172–176 · 120–136 ms | 116–128 · 172–176 · 124–128 ms |
+| TBT · CLS (every member page) | 0 · 0 | 0 · 0 |
+
+| Navigation (median of 5, two pairs) | Start | After |
+|---|---:|---:|
+| Low-end, first visit: Home → Conscience (payload) | 765–774 ms (7.7 KB) | 782 ms (11.5 KB) |
+| … → Home (payload) | 764–765 ms (9.6–9.8 KB) | 768 ms (10.9 KB) |
+| … → new chat · Applis · Plugins · Workflows · Clients (payloads unchanged) | 661–727 ms | 651–720 ms |
+| Desktop, first visit, every step · revisits | 36–152 ms · 31–72 ms | the same within 10 ms |
+
+The first-load JavaScript of the routes moves by bytes (build, gzip): `/memory` and `/profile` +300 B (the scope),
+`/workflows/[id]` +443 B (the canvas caches), `/` +101 B, the others ±13 B; the shared chunks unchanged.
+The low-end FCP does not move (1.60–1.67 s on both builds: three Fast 3G round trips, §7.7).
+
+**5. Over budget on the way (§5), not changed here.**
+- *Member home, low-end usable 5.54–5.61 s* (budget 2.2 s; both builds, every run): the page's content is painted at
+  1.6 s, but "Agenda et e-mails" (Mission 26) is asked by the browser once the page's script has run — 4.8 s on Fast 3G —
+  and shows its loading shape until ≈ 5.5 s. By design (a slow mailbox never holds the page); a server-drawn "no
+  connected app" state for people without one would end it at the first paint. To decide with the home's owner.
+- *JavaScript transferred on a cold load* (budget: member pages ≤ 425 KB, workflow editor ≤ 475 KB, chat ≤ 590 KB):
+  Conscience 455 KB, Workflows home 460 KB, the workflow editor 477.2 → 477.6 KB, conversations 620.5 KB — all over
+  before this pass by the same amounts.
+- *Low-end TBT* (budget ≤ 100 ms): the new chat 125 ms on both builds.
+Everything else measured here is within §5: desktop FCP = LCP 96–184 ms, TBT 0, CLS 0 on every member page; low-end
+LCP ≤ 1.7 s on the pages measured; interactions ≤ 40 ms desktop, ≤ 136 ms low-end; fold, entrance, canvas and number
+frames ≤ 5 % over 8.33 ms on desktop and ≤ 5 % over 16.7 ms at low end.
+

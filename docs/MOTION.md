@@ -181,6 +181,21 @@ Use motion/react only for what CSS cannot do: exits, layout moves, springs, a se
   Measured CLS on the console home, usage, Studio, member home, Conscience, admin overview, usage and quotas: 0.
 - Layout animations (`layout`) only on short lists that do not filter as people type and are not drag-and-drop
   surfaces.
+- **The state a motion starts from lives on the smallest element that needs it** (2026-12-01). An attribute that CSS
+  reads restyles everything under the element that carries it: the menu's fold used to be `data-sidebar` on `<html>`,
+  and each fold restyled the whole page (≈ 1,600–2,050 elements, 27–34 ms of the click at CPU 4×); it is now
+  `data-rail` on the menu's `<aside>` (the menu only: 130–630 elements as its lists grow, 5–15 ms). The `rail:` variant
+  and `.shell-sidebar[data-rail]` read it.
+- **Read layout once, in the frame that draws it.** A handler that writes, then reads a position, makes the browser lay
+  the page out twice; the fold now reads the page's new place in the next `requestAnimationFrame` (the layout that
+  frame does anyway), then starts the slide. Something that follows a moving element on every frame (the menu's
+  selection lens) writes its style directly, not through React state, so the frame does not redraw the component.
+  One visible difference came with it (small, for the founder to confirm): while the menu unfolds, the lens now widens
+  with its row, as it already narrowed with it while folding; before, it kept the rail's size until the menu had
+  opened, then widened (same tokens, it settles ≈ 50 ms sooner).
+- The menu's own width is the one remaining width transition (`.shell-panel-frame`, 300 ms): its layout stays inside
+  the panel (≈ 10 boxes a frame, ≈ 1 ms at CPU 4×); turning it into transforms would distort the panel's rounded
+  corners, so it stays (PERFORMANCE_BASELINE §7.25).
 
 ## 9. Pitfalls
 

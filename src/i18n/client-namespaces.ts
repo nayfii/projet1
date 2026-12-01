@@ -5,6 +5,13 @@
  * page before). A nested provider replaces its parent's messages, it does not add to them: each list holds
  * everything the components below that layout need.
  *
+ * Except a few parts of the member app ("member/home", "member/memory", "member/profile"; PERFORMANCE_BASELINE
+ * §7.25): they add their own namespaces to the member layout's (`MessagesScope`, src/i18n/messages-scope.tsx, in
+ * the part's layout; the home's in its page) instead of the layout carrying them on every page. Only namespaces the
+ * chat does not use are split off this way: a part's messages travel again with each visit to that part from
+ * another one, and the chat (entered from everywhere, with the largest list) keeps its messages in the frame, sent
+ * once. A part's list never repeats its frame's namespaces.
+ *
  * A dotted name gives one part of a namespace ("studio.spaces"). `tests/unit/client-messages.test.ts`
  * follows every page's imports and fails when a client component uses a namespace its part does not
  * give (it would show a missing translation), or when a part gives one nobody uses.
@@ -14,44 +21,37 @@ export const CLIENT_NAMESPACES = {
   root: ["system"],
   /** Sign-in, password, invitation, two-step and "suspended" screens (the sign-in frame). */
   auth: ["auth", "errors", "invite", "password", "shell", "twoStep"],
-  /** The member app (chat, clients, Conscience, Réunions, Applis, Plugins, Workflows, profile). */
+  /** The member app (its menu, chat, clients, Réunions, Applis, Plugins, Workflows), except what the parts below add. */
   member: [
-    "appearance",
     "apps",
     "artifacts",
-    "auth",
-    "avatar",
     "chat",
     "clients",
     "collaboration",
     "common",
     "confronter",
     "consciousness",
-    "dataRights",
     "dictation",
     "errors",
     "exports",
     "hide",
-    // The home page's "Aujourd'hui" and "Agenda et e-mails" (its other sections are server components).
-    "home.apps",
-    "home.today",
     "integrations",
-    "knowledgeImport",
     "meetings",
     "memory",
-    "password",
-    "personalMemory",
-    "profile",
     "quota",
     "render",
     // Deep research's dialog and progress (CHAT_PARITY 17.4), loaded with them.
     "research",
-    "shell",
     "sources",
     "tools",
-    "twoStep",
     "workflows",
   ],
+  /** The home page's "Aujourd'hui" and "Agenda et e-mails" (its other sections are server components). */
+  "member/home": ["home.apps", "home.today"],
+  /** Conscience: the knowledge import ("Enrichir mes connaissances"). */
+  "member/memory": ["knowledgeImport"],
+  /** The profile: appearance, avatar, password, two-step sign-in, personal memory, the person's data. */
+  "member/profile": ["appearance", "auth", "avatar", "dataRights", "password", "personalMemory", "profile", "shell", "twoStep"],
   /** The company administration. */
   admin: [
     "activity",
@@ -104,6 +104,9 @@ export const CLIENT_NAMESPACES = {
 } as const satisfies Record<string, readonly string[]>;
 
 export type ClientArea = keyof typeof CLIENT_NAMESPACES;
+
+/** The part whose messages a part adds to ("member/home" → "member"), or none for a part with its own provider. */
+export const parentArea = (area: ClientArea): ClientArea | null => (area.includes("/") ? (area.split("/")[0] as ClientArea) : null);
 
 type Messages = { [key: string]: string | Messages };
 
