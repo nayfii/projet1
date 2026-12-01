@@ -1,6 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
+import { logEvent } from "@/lib/log";
 import type { Database } from "@/lib/supabase/database.types";
 import { isAdminScope, type AdminScope, type CompanyRole } from "@/modules/organizations/scopes";
 
@@ -71,6 +72,9 @@ export const getAppContext = cache(async (): Promise<AppContext | null> => {
       twoStep: "challenge",
     };
   }
+  // Never silent: a database behind the code (a migration not applied where the site runs) made everyone look like a
+  // stranger without a company, with nothing in the logs (DEPLOY.md « Si le site dit « Cendr est sur invitation » »).
+  if (error) logEvent("error", "auth.session_context_failed", { code: error.code ?? null, missingFunction: error.code === "PGRST202" });
   const passedTwoStep = claims.aal === "aal2";
   // A failed read gives what three failed requests gave before: no profile, no membership, not our team.
   const session = (error ? null : data) as SessionRows | null;
