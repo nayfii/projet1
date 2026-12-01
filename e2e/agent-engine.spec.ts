@@ -195,8 +195,13 @@ test("scenario H: the app prepares an e-mail; nothing is sent until the person c
 
   await page.goto(conversation);
   const kept = answers().last().getByTestId("app-action");
-  await kept.getByTestId("app-action-confirm").click();
-  await expect(kept).toHaveAttribute("data-status", "done");
+  // Right after the page opens, a click can land before its script runs (lost under a loaded full run): clicked again
+  // only while the card still waits and its button is enabled (a click in flight disables it), so it is sent once.
+  const confirm = kept.getByTestId("app-action-confirm");
+  await expect(async () => {
+    if ((await kept.getAttribute("data-status")) === "pending" && (await confirm.isEnabled())) await confirm.click();
+    await expect(kept).toHaveAttribute("data-status", "done", { timeout: 3_000 });
+  }).toPass({ timeout: 30_000 });
   await expect(kept.getByTestId("app-action-status")).toHaveText("Fait");
   // The run's report reads the same after a reload.
   await page.reload();
