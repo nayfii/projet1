@@ -1,6 +1,6 @@
 # Compliance readiness dossier (working file)
 
-Status: **2026-11-13, Cendr V1.1 in progress.** This is a working file to prepare future ISO/IEC 27001:2022
+Status: **2026-11-13, Cendr V1.1 in progress; enterprise questionnaire (§16) added 2026-12-01 (Mission 29).** This is a working file to prepare future ISO/IEC 27001:2022
 and SOC 2 Type II audits and a GDPR (RGPD) analysis. **Cendr is not certified and does not claim to be
 compliant.** Certification needs an accredited auditor (ISO 27001), an independent CPA firm over an
 observation period (SOC 2 Type II), and legal and organisational work (GDPR) that code cannot replace.
@@ -234,7 +234,9 @@ Status: **MISSING** (durations to be decided by the founder with legal advice, t
 | Integration (real local database, real users, RLS) | 302 pass (23 files), incl. isolation, MFA, imports, integrations, workflows, dictation endpoint, operations indicators | V1.1 lot 8 |
 | End to end (browser, simulated AI) | full suite, see `docs/STATUS.md` (V1.1, lot 8) | V1.1 lot 8 |
 | Security reviews | Step 10 (16 findings), 2026-11-11 audit (findings 17–21), V1.1: the front gate blocked the workflows' clock and webhooks (fixed) | `docs/SECURITY.md` §5, `docs/STATUS.md` |
+| Pre-launch review (Mission 29) | 3 confirmed findings, all fixed with tests (1 high: Hide in group conversations; 1 low: per-person rate limit; 1 informational: definer grants); 236 SECURITY DEFINER functions inventoried with a verdict; 6 proposals | 2026-12-01, `docs/SECURITY.md` "Pre-launch review (Mission 29)" |
 | Dependency audit | 2 moderate (fflate: fixed version applied; uuid via exceljs: the affected functions are not called), 0 high, 0 critical; now checked on every push (`.github/workflows/ci.yml`, fails on high or critical) | V1.1 lot 8 |
+| Dependency audit (app and render worker) | app: 0 high/critical, 5 moderate, 2 low (uuid via exceljs; hono via a HyperFrames package the app never runs; katex via mermaid); worker (`npm audit --prefix worker --omit=dev`, **not in CI**): 2 moderate (hono, @hono/node-server in the renderer's local file server) | 2026-12-01 |
 
 ## 14. Evidence available
 
@@ -250,7 +252,8 @@ release history in our console (Versions), this dossier.
 3. Dependency scanning in CI (**IMPL**, `.github/workflows/ci.yml`); secret scanning (**MISSING**: GitHub
    secret scanning on a private repository needs a paid plan, or a third-party scanner to choose).
 4. Retention durations decided and purge jobs (**MISSING**).
-5. Account export and deletion for individuals (**MISSING**).
+5. Account export and deletion for individuals: built and tested since Mission 07 part 2 (**IMPL+TEST**, §12);
+   legal review and the founder's decisions (DEPENDENCIES #14) still open.
 6. Signed DPAs with all sub-processors; customer DPA template (**LEGAL/EXT**).
 7. Records of processing (Art. 30) and an impact assessment (Art. 35) (**LEGAL/EXT**).
 8. Written policies: information security, access review, incident, supplier, acceptable use (**HUMAN**).
@@ -259,3 +262,42 @@ release history in our console (Versions), this dossier.
 11. Recovery of a lost second factor: today done by the founder in the Supabase dashboard (Authentication
     → Users → the user → remove factor), after checking the person's identity; record each reset
     (**HUMAN**).
+12. Render worker: its dependencies audited in CI (`npm audit --prefix worker --omit=dev`), and a host that accepts no
+    inbound connection (the renderer's local file server listens on every interface of the container) (**MISSING**,
+    `docs/SECURITY.md` "Pre-launch review (Mission 29)").
+13. The six proposals of the Mission 29 review (P1–P6: bucket MIME lists, rate-limit buckets, a one-off on production
+    messages, constant-time clock secret, narrower helper grants, body size before parsing) (**to decide**).
+14. Key management: a written rotation procedure for `HIDE_ENCRYPTION_KEY`, `INTEGRATIONS_ENCRYPTION_KEY`, the Supabase
+    secret key and the provider keys, and who holds them (**HUMAN**).
+
+## 16. Enterprise security questionnaire: honest answers today (Mission 29, 2026-12-01)
+
+What a larger customer's security questionnaire (and its security team) will ask, with the answer we can give **today**.
+**Prepared**: in place and tested in the code; **partial**: some of it is in place, the rest is named; **missing**: not
+in place. Never answer more than this table says (no certification, no GDPR compliance, no end-to-end encryption, no
+zero retention: none is true today).
+
+| Question | Answer today | Status | What it depends on |
+|---|---|---|---|
+| ISO/IEC 27001 or SOC 2 report? | No certification and no report. A readiness dossier exists (§7, §8); a SOC 2 Type II needs an observation period that has not started. | missing | founder's decision, an accredited auditor / CPA firm, written policies (§15 item 8) |
+| Independent penetration test? | Not done. Three internal reviews (Step 10, 2026-11-11, Mission 29) with every finding traced and tested (`docs/SECURITY.md` §5). | missing | an external tester, budget; scope list in `docs/SECURITY.md` §6 |
+| Where is our data hosted? | App (Vercel `fra1`) and database, files and sign-in (Supabase, Frankfurt) are configured in the EU for the current deployment; production plans not chosen yet. The render worker's host is not chosen. | partial | production plans (§10), the worker's host |
+| Do AI providers process data in the EU? Is it used for training? | We do not claim EU processing: no EU data-residency option is configured with OpenAI, Anthropic or Google. Training and retention depend on each provider's API terms and our contracts with them: to verify and record, not to assume. No zero-retention option is configured. Hide masks detected values before any model call (recall imperfect); dictation audio and avatar photos go to OpenAI unmasked (said in the app). | partial | provider contracts and DPAs (LEGAL/EXT), the founder's choice of options |
+| Sub-processors and DPAs? | Inventory in §3. No DPA signed with any sub-processor yet; no customer DPA template. | partial | lawyer (LEGAL/EXT) |
+| Encryption in transit / at rest? | TLS everywhere, HSTS. At rest: the providers' encryption (Supabase, Vercel); attestations not collected. On top, in the app: Hide's real values (AES-256-GCM, key outside the database), connected apps' tokens and provider app secrets (sealed with their own keys). Not end-to-end encrypted: our infrastructure can technically read content (`docs/SECURITY.md` §4 item 8). | partial | provider attestations; key rotation procedure (missing) |
+| Tenant isolation? | Row-level security on every table, server checks on every route and action, 236 SQL functions with owner rights inventoried and checked, isolation tests between companies, clients, group participants and our team. | prepared | — (an external test would confirm it) |
+| Can your staff read our data? | Not through the product: no policy or function gives our team any content; the console shows totals only; "support access with consent" is not built, so there is no route at all. Anyone holding the database or service credentials technically can: those are founder-held infrastructure secrets. | partial | written access policy and access reviews (HUMAN), logging of infrastructure access (provider features) |
+| MFA, SSO, provisioning? | Two-step sign-in (authenticator app) required for our team, offered to every customer user, enforced by the database once set. Google sign-in is built (untested). SAML/OIDC single sign-on and SCIM provisioning are not built (backlog). | partial | product decision (CLAUDE.md §6) |
+| Audit trail? | Company activity log (sign-ins, permission changes, transfers, masking counts, blocked requests, our team's actions), metadata only, readable by the Owner and included in the company export. No retention limit decided; no streaming to a customer's SIEM. | partial | retention decision (§11) |
+| Monitoring, alerting, incident response? | Structured logs without content, health endpoint, uptime check every 10 minutes, operations panel. No error-tracking or alerting service; the incident procedure is a draft (§9), not adopted; no on-call. | partial | paid services and founder's adoption (§15 items 2, 8) |
+| Backups, RPO/RTO, disaster recovery? | Depend on the Supabase plan; no point-in-time recovery chosen, no restore test, no separate file backup, no stated RPO/RTO. | missing | plan choice and a recorded restore test (§10) |
+| Vulnerability management? | App dependencies audited on every push (CI fails on high/critical); render worker dependencies audited by hand only (not in CI); no secret scanning; no SAST beyond type check and lint; every review's findings fixed with tests. | partial | add `npm audit --prefix worker` to CI (`.github/` is another mission's), choose a secret scanner |
+| Secure development and change management? | Every change through Git with type check, lint, unit, integration and browser tests; migrations reviewed and applied by CI; versioned releases. The deploy workflow is not yet behind a protected "production" environment with a required reviewer, and actions are not pinned by commit (`docs/SECURITY.md` §4 item 24). | partial | GitHub settings (HUMAN) |
+| Data retention and deletion; data subject rights? | Export (JSON, Markdown, CSV) and deletion of a person's account and of a company are built and tested, with a grace period for a company. Retention durations (audit log, usage, workflow outputs, check screenshots) are not decided. | partial | founder + lawyer (§11, DEPENDENCIES #14) |
+| AI-specific controls (prompt injection, autonomous actions)? | Content from documents, apps and the web is delimited as data under a rule never to follow it; writes to outside systems need the person's confirmation (or a workflow the person played); agents produce drafts; per-person rate limits and per-run budgets. Residual risk stated: a model can still be misled. | partial | — (inherent; outputs reviewed by people) |
+| Staff security (background checks, training, confidentiality)? | Nothing formal. | missing | HUMAN (policies, NDAs) |
+| Periodic access reviews? | Tools exist (our console's team list, the company's member list and activity log) but no recorded review. | missing | a quarterly review procedure (HUMAN) |
+| Cyber insurance, business continuity plan? | None. | missing | founder |
+
+Not to answer from this table: anything about the render worker's deployed network (not hosted yet), or the providers'
+own certifications (ask them for their reports and cite those, never as ours).

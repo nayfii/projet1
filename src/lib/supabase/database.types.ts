@@ -1875,14 +1875,14 @@ isOneToOne: false
                   ]
                 },"rate_limit_counters": {
                   Row: {
-                    "bucket": string,"hits": number,"user_id": string,"window_start": string
+                    "bucket": string,"hits": number,"user_id": string,"window_seconds": number,"window_start": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "bucket": string,"hits"?: number,"user_id": string,"window_start": string
+                    "bucket": string,"hits"?: number,"user_id": string,"window_seconds"?: number,"window_start": string
                   }
                   Update: {
-                    "bucket"?: string,"hits"?: number,"user_id"?: string,"window_start"?: string
+                    "bucket"?: string,"hits"?: number,"user_id"?: string,"window_seconds"?: number,"window_start"?: string
                   }
                   Relationships: [
                     {

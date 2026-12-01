@@ -3,6 +3,46 @@
 Newest first. One entry per significant piece of work: what, why, files, tests, performance, problems, next.
 Details stay in the domain docs and docs/STATUS.md; this is the chronological trail.
 
+## 2026-12-01 — Mission 29 part 2: pre-launch security review (documented, never claimed)
+- **Why**: MASTER_PLAN §29: before real customer data, a review of the whole application against the product's hard
+  rules (no content a member may not access by any door, isolation between companies, the group intersection, our team
+  without content, Hide, no secret in the browser, server checks with the database as second barrier, two-step sign-in
+  for our team), and an honest enterprise-readiness view.
+- **Method**: the repository's `security-audit` skill in guidance mode; every candidate traced from a real caller to the
+  result and reproduced against the local database with real users and their tokens before being called a finding. The
+  236 SECURITY DEFINER functions read from `pg_proc` (grants, `search_path`, the caller check in each body); 36 route
+  handlers, 39 server-action files, the 18 service-role files, the AI context paths, Hide, storage policies, headers, logs,
+  `pnpm audit --prod` and `npm audit --prefix worker --omit=dev`.
+- **Found and fixed** (commit `d88b8a3`, migration `20261201100001_prelaunch_review.sql`):
+  - **M29-3 (high)**: in a group conversation with Hide on, the examples in our own prompt rules ("[CLIENT_1], [PERSON_2]
+    or [IBAN_1]") counted as placeholders "the model was shown", so an answer writing one put back a value said before a
+    colleague joined; and a participant's message written straight through the database API kept a live placeholder in
+    the shared history. Fix: `shownPlaceholders` (`conversations/system-prompt.ts`) leaves out our rules' examples
+    (`PLACEHOLDER_EXAMPLE_RULES`, `APP_RULES`), used by `contextPlaceholders` in `chat-service.ts`; the database trigger
+    `messages_a_inert_placeholders` makes every person's message inert as it is written.
+  - **M29-1 (low)**: `take_rate_limit` reset a person's count when called directly with another window length; a running
+    window now ends only after the longest length asked for it (`rate_limit_counters.window_seconds`).
+  - **M29-2 (informational)**: six private definer helpers executable by PUBLIC; revoked, and a test now guards every
+    definer function (no PUBLIC/anon execute, `search_path` set).
+- **Proposed, not done** (`docs/SECURITY.md` "Pre-launch review", P1–P6): MIME allow-lists on the attachment and document
+  buckets (an SVG uploaded through the storage API runs at the Supabase address when opened inline), bound rate-limit
+  buckets, a one-off making older people's messages inert on production, constant-time `CRON_SECRET`, narrower grants on
+  four private helpers, body size checked before parsing uploads. To check where the render worker is deployed: the
+  renderer's local file server listens on every interface of its container.
+- **Docs**: `docs/SECURITY.md` "Pre-launch review (Mission 29, 2026-12-01)" (scope, method, findings, the definer-function
+  table with verdicts, proposals, not confirmed, dependencies, not reviewed), two §1 rows annotated; `docs/COMPLIANCE.md`
+  §13 results, §15 items 5 and 12–14, new §16 (an enterprise security questionnaire answered honestly: prepared / partial
+  / missing, with what each depends on).
+- **Tests**: `tests/integration/prelaunch-review.test.ts` (10 tests: each finding fails before its fix and passes after;
+  a value said after the colleague joined is still put back; the database's inert rule matches `PLACEHOLDER_PATTERN`;
+  answers are left as written), `tests/unit/security-review.test.ts` (+2: the prompt built with every option holds no
+  rule example that counts as shown). Typecheck and lint clean; unit 1,266 passed; integration 607 passed / 6 skipped (49 files); build clean.
+- **Performance**: one regular expression on each person's message insert (only rewrites when a placeholder shape is
+  present) and one string scan per group turn; the rate limit keeps one statement per request. No measurable change.
+- **Not covered**: the render worker and its deployment, parser fuzzing, the browser rendering in depth, the hosted
+  configuration (Supabase, Vercel, GitHub), the e2e suite; an external penetration test remains needed.
+- **Next**: the lead's and the founder's decisions on P1–P6; Mission 30.
+
 ## 2026-11-30 — Mission 28 pass 4: the conversation page's rendering, the chat screen's data, the session's context
 - **Why**: MASTER_PLAN §28 "Pass 3 — left": a conversation's content was painted at 300–304 ms (600 messages) and
   260–292 ms (30), its server time being its rendering (≈ 160 ms of CPU with the profiler); the chat screen's data took

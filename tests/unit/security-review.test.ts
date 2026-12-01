@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { insideLinkAddress, neutralizePlaceholders, protectValues, restorePlaceholders, StreamRestorer } from "@/modules/hide/mask";
+import { buildSystemPrompt, buildTurnContext, PLACEHOLDER_EXAMPLE_RULES, shownPlaceholders } from "@/modules/conversations/system-prompt";
+import { APP_RULES } from "@/modules/integrations/server/chat-tools";
 
 /** Step 10 security review: placeholders typed by people cannot bring back values they were never shown. */
 const IBAN = "FR76 3000 6000 0112 3456 7890 189";
@@ -30,6 +32,38 @@ describe("in a group, the answer restores only what the model was shown", () => 
     const restorer = new StreamRestorer(shown, true);
     const out = restorer.push("Pour [CLI") + restorer.push("ENT_1], l'IBAN est [IB") + restorer.push("AN_1].") + restorer.flush();
     expect(out).toBe("Pour Client A, l'IBAN est [IBAN 1].");
+  });
+});
+
+/**
+ * Mission 29 (M29-3): our own rules show the model what a placeholder looks like ("[CLIENT_1], [PERSON_2] or [IBAN_1]").
+ * Those examples are not values the model was shown: counted, they let a group's answer put back the conversation's first
+ * client, IBAN or second person for a colleague who joined later. Every rule of the chat's prompt is built here with every
+ * option on; none of its examples may count, while a placeholder of the conversation's own data still does.
+ */
+describe("the placeholders a model was shown", () => {
+  it("never include the examples of our own rules, whatever the options", () => {
+    const system = buildSystemPrompt({
+      company: { name: "Atelier", industry: "Conseil", description: "Un cabinet" },
+      client: { name: "[CLIENT_3]", sector: "Banque", description: "Client depuis 2020" },
+      user: { name: "Olivier" },
+      locale: "fr",
+      today: "2026-12-01",
+      protectedValues: true,
+      webSearch: true,
+      group: true,
+      tool: { name: "Relances", instructions: "Rédige une relance.", format: null },
+    } as Parameters<typeof buildSystemPrompt>[0]);
+    const turn = buildTurnContext({ group: true, user: { name: "Nathalie" }, omittedMessages: 3, colleagues: [{ name: "Nathalie", expertise: ["finance"] }] }) ?? "";
+    const apps = `## Connected apps\n${APP_RULES}\n\nFor this message:\n- gmail.search · lire`;
+    // The rules do hold examples (this test would be empty otherwise).
+    expect(`${system}\n${apps}`).toMatch(/\[IBAN_1\]/);
+    const shown = shownPlaceholders([system, turn, `${apps}\n\nOlivier: virement sur [IBAN_2]`], [...PLACEHOLDER_EXAMPLE_RULES, APP_RULES]);
+    expect([...shown].sort()).toEqual(["[CLIENT_3]", "[IBAN_2]"]);
+  });
+
+  it("still count an example's placeholder when the conversation's own data holds it too", () => {
+    expect([...shownPlaceholders([`## Protected values\n${PLACEHOLDER_EXAMPLE_RULES[0]}`, "Virement sur [IBAN_1]"])]).toEqual(["[IBAN_1]"]);
   });
 });
 
