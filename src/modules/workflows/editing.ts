@@ -126,7 +126,9 @@ export function setStepConfig(graph: WfGraph, id: string, config: Record<string,
   const node = nodes.find((n) => n.id === id);
   if (!node) return graph;
   const exits = handlesOf(node);
-  return { ...graph, nodes, edges: graph.edges.filter((e) => e.source !== id || exits.includes(e.handle)) };
+  const edges = graph.edges.filter((e) => e.source !== id || exits.includes(e.handle));
+  // The links stay the same list when none goes (typing in a step's settings changes that step only).
+  return { ...graph, nodes, edges: edges.length === graph.edges.length ? graph.edges : edges };
 }
 
 /** The workflow's run settings (budget, steps, approval of sensitive actions); empty values are removed. */

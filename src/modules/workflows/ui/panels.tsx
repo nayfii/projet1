@@ -108,9 +108,9 @@ export type EditorStart = { kind: "guided" } | { kind: "conversation"; conversat
  * the person's "Appliquer". The same copilot in guided mode and from a conversation: only its first request
  * differs (`guided`, `fromConversation`), and guided mode shows its checklist once a proposal is applied.
  */
-export function CopilotPanel({
+export const CopilotPanel = React.memo(function CopilotPanel({
   workflowId,
-  graph,
+  getGraph,
   selected,
   readOnly,
   onApply,
@@ -120,7 +120,8 @@ export function CopilotPanel({
   checklist = null,
 }: {
   workflowId: string;
-  graph: WfGraph;
+  /** The workflow as it is when a request is sent (read then, so moving a step does not redraw the panel). */
+  getGraph: () => WfGraph;
   selected: string | null;
   readOnly: boolean;
   onApply: (ops: GraphOp[]) => { applied: number; rejected: number };
@@ -167,7 +168,7 @@ export function CopilotPanel({
     setMessages((m) => [...m, { role: "user", text }]);
     setDraft("");
     setBusy(true);
-    const result = await runAction(() => copilotAction({ workflowId, graph, message: text, history, selected, fromConversation, guided: first }));
+    const result = await runAction(() => copilotAction({ workflowId, graph: getGraph(), message: text, history, selected, fromConversation, guided: first }));
     setBusy(false);
     if (!result) {
       // Offline: the request is given back, to send again.
@@ -323,7 +324,7 @@ export function CopilotPanel({
       </form>
     </div>
   );
-}
+});
 
 export type RunSummary = { id: string; mode: string; status: string; createdAt: string };
 
