@@ -25,13 +25,23 @@ export async function inspectUpload(client: UserClient, upload: ClaimedUpload, m
   if (size !== upload.size) return { ok: false, error: "size" };
   // The type the storage keeps and serves the object with (its parameters, if any, aside).
   if ((info.contentType ?? "").split(";")[0].trim().toLowerCase() !== upload.contentType) return { ok: false, error: "type" };
-  const { data: signed } = await bucket.createSignedUrl(upload.path, 60);
-  if (!signed?.signedUrl) return { ok: false, error: "missing" };
-  const response = await fetch(signed.signedUrl, { headers: { Range: `bytes=0-${UPLOAD_HEAD_BYTES - 1}` } }).catch(() => null);
-  if (!response?.ok) return { ok: false, error: "missing" };
+  const head = await readObjectHead(client, upload.bucket, upload.path, UPLOAD_HEAD_BYTES);
+  return head ? { ok: true, head } : { ok: false, error: "missing" };
+}
+
+/**
+ * The first `length` bytes of a stored object, read with the caller's session through a one-minute signed link and a
+ * `Range` request (never the whole file); null when it cannot be read. What a file really is is decided from these,
+ * never from its name or the type a browser claimed. Shared with the meeting import and the video clips' checks.
+ */
+export async function readObjectHead(client: UserClient, bucket: string, path: string, length: number): Promise<Uint8Array | null> {
+  const { data: signed } = await client.storage.from(bucket).createSignedUrl(path, 60);
+  if (!signed?.signedUrl) return null;
+  const response = await fetch(signed.signedUrl, { headers: { Range: `bytes=0-${length - 1}` } }).catch(() => null);
+  if (!response?.ok) return null;
   const head = new Uint8Array(await response.arrayBuffer().catch(() => new ArrayBuffer(0)));
   // A server that ignored the range sends the whole file: only its beginning is kept.
-  return { ok: true, head: head.subarray(0, Math.min(head.length, UPLOAD_HEAD_BYTES)) };
+  return head.subarray(0, Math.min(head.length, length));
 }
 
 /** The whole object (a document whose text our server reads), or null; its length must be the announced size. */

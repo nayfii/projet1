@@ -1634,3 +1634,26 @@ connection read again from our server): first-load JavaScript of `/chat` and `/c
 gzipped at level 6); `/` and `/login` unchanged. Nothing on the streaming path: the new effect runs only after a
 connection dropped mid-answer (one small request every 2 s until the answer is finished), the header's switch is one
 callback held in a ref.
+
+### 7.24 Direct uploads (2026-12-01)
+
+Chat attachments, memory documents and Studio images now go from the browser straight to storage with a signed upload
+URL (docs/SECURITY.md "Direct uploads"). *Method* (§7.14's): production builds of the starting tree (`5fd01ee`) and of
+the change, first-load chunks of `.next/diagnostics/route-bundle-stats.json` gzipped at level 6.
+
+| Route (first load, gzip) | Before | After |
+|---|---:|---:|
+| `/chat`, `/chat/[id]` | 495,746 B | 495,743 B (−3 B) |
+| `/memory/[spaceId]` · `/memory` | 372,239 · 364,751 B | 372,277 (+38 B) · 364,751 B |
+| `/apps/[id]` (run form) | 369,090 B | 369,328 B (+238 B) |
+| `/studio/knowledge/[id]` | 367,465 B | 367,615 B (+150 B) |
+| `/clients/[id]` | 374,642 B | 374,642 B |
+
+The upload module itself (`src/modules/uploads/ui/direct-upload.ts`, 644 B gzip) is in no route's first load: every
+caller imports it when a file is sent, and it starts loading the Supabase browser client (already a lazy chunk, as for
+meeting imports and video clips) while our server answers the `upload-url` step. A first version imported it
+statically from the memory uploader, which the chat page also draws: +353 B gzip on `/chat`, hence the lazy imports.
+On the wire, a file now makes three requests instead of one (two small JSON requests to our server, the file to the
+storage). Not measured: the time from choosing a file to its confirmed chip (no before/after timing was taken; on
+Vercel it adds one round trip to our server per file). `e2e/large-uploads.spec.ts` checks that a 6 MB file reaches
+storage in one request and that the former routes, answered there with Vercel's 413, are never called.

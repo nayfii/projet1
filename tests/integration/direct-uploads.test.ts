@@ -601,6 +601,19 @@ describe("limits and the sweep", () => {
     state.admin = null;
   });
 
+  it("a long backlog is swept in bounded steps (lookups and deletions a few dozen at a time)", async () => {
+    await sql(
+      `insert into public.upload_tickets (bucket, path, target_id, user_id, filename, size_bytes, content_type, created_at)
+       select 'chat-attachments', $1::text || '/' || gen_random_uuid() || '.txt', $1::uuid, $2::uuid, 'x.txt', 1, 'text/plain', now() - interval '30 hours'
+         from generate_series(1, 130)`,
+      [conversation, rita.id],
+    );
+    const left = async () => (await sql("select 1 from public.upload_tickets where user_id = $1", [rita.id])).length;
+    expect(await left()).toBe(130);
+    for (let i = 0; i < 10 && (await left()) > 0; i++) await sweepUploads();
+    expect(await left()).toBe(0);
+  });
+
   it("tickets are our server's alone: people can neither read nor write them through the API", async () => {
     for (const user of [olivier, team]) {
       const { data } = await user.client.from("upload_tickets" as never).select("id");

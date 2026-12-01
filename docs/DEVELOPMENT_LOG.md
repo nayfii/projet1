@@ -3,6 +3,38 @@
 Newest first. One entry per significant piece of work: what, why, files, tests, performance, problems, next.
 Details stay in the domain docs and docs/STATUS.md; this is the chronological trail.
 
+## 2026-12-01 — Direct uploads: attachments, memory documents and Studio images straight to storage
+- **Why**: Vercel functions refuse a request body above about 4.5 MB (and a server action takes 1 MB), so chat
+  attachments of 4.5–10 MB, memory documents of 4.5–20 MB and Studio images above 1 MB would fail in production
+  (docs/DEPENDENCIES_AND_BLOCKERS.md #16, the plan in docs/DEPLOY.md "Taille des envois").
+- **Done**: one shared module, `src/modules/uploads` (extended from the meeting-import / video-clip pattern rather than a
+  copy of it): `upload-url` (right with the person's session, extension and announced size, a ticket in
+  `upload_tickets`, a signed upload URL made with the person's session for a path our server chose) → the browser
+  sends `file.slice(0, size, type)` with `uploadToSignedUrl` → `confirm` (ticket claimed once by its owner for the same
+  target within 150 min, right again, stored size and type, first bytes by `Range`, the text read from storage, the same
+  row and answer as before; any refusal removes the object with our key) → `sweepUploads` in `runMaintenance` (objects
+  never registered, after a day). Routes `…/attachments/upload-url|confirm`, `…/documents/upload-url|confirm`, Studio
+  actions `startImageUpload` / `confirmImageUpload`. The former routes and `uploadImage` stay one version, sharing
+  `conversations/server/attachment-upload.ts` and `memory/server/document-upload.ts` with the new ones; the meeting
+  import's and the video clips' routes now read a file's first bytes through the same `readObjectHead`
+  (`uploads/server/stored.ts`) instead of their own copy. Every UI
+  caller switched (chat composer, app run form, memory uploader, a document from a connected app, Studio's editor);
+  the client code loads when a file is sent. Migration `20261201300001_direct_uploads.sql` (new table; the storage
+  policy for writing into a conversation's folder now asks the right to post, as the row did — safe on production).
+- **Tests**: `tests/integration/direct-uploads.test.ts` (26), `tests/unit/direct-uploads.test.ts` (7),
+  `e2e/large-uploads.spec.ts` (6 MB in the chat and in a memory, a 2 MB Studio image, former routes answered 413);
+  the upload steps of `e2e/chat`, `memory`, `hide`, `agents` now wait for the confirmation. Three checks were removed
+  on purpose once each (right at confirmation, first bytes, stored size; the ticket's owner): the tests failed each time.
+- **Performance**: `/chat` first load 495,746 → 495,743 B gzip; the upload helper is a 644 B lazy chunk
+  (docs/PERFORMANCE_BASELINE.md §7.24).
+- **Found on the way**: a reader of a conversation could put files into its folder through the storage API (policy
+  narrowed); a participant who is not the conversation's owner could not remove a refused or removed pending file with
+  their session (now removed with our key at the ticket's path, or by the sweep).
+- **Not verified**: anything only Vercel can tell (a 6 MB upload on the preview, the clock's `uploads` count there);
+  the timing of an upload before and after was not measured.
+- **Next**: try the three uploads on the Vercel preview; remove the former routes and `uploadImage` with the next
+  version, then narrow the storage write policies of `chat-attachments` and `memory-documents` further.
+
 ## 2026-12-01 — Mission 29: pre-launch hardening (proposals P1, P2, P4, P5, P6 of the security review)
 - **Why**: the lead engineer decided five of the six proposals of the pre-launch review (docs/SECURITY.md "Pre-launch
   review", "Proposals"); P3 (a one-off on production) stays open.

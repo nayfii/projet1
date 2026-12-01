@@ -205,8 +205,8 @@ export async function sweepUploads(options: { limit?: number; olderThanHours?: n
     }
     done.push(...mine.map((t) => t.id));
   }
-  if (done.length) {
-    const { error: deleteError } = await admin.from("upload_tickets").delete().in("id", done);
+  for (let i = 0; i < done.length; i += 50) {
+    const { error: deleteError } = await admin.from("upload_tickets").delete().in("id", done.slice(i, i + 50));
     if (deleteError) logEvent("warn", "lifecycle.uploads_tickets_kept", { code: deleteError.code });
   }
   if (removed) logEvent("info", "lifecycle.uploads_removed", { count: removed });
