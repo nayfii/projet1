@@ -122,6 +122,30 @@ Sans Resend, Supabase envoie lui-même **2 e-mails par heure au maximum, et seul
 Un compte de notre équipe qui appartient aussi à une entreprise arrive sur la console à chaque connexion ; dans l'espace entreprise, le menu du compte (en bas à gauche) propose **Console Cendr** pour y revenir.
 5. Pour donner la console à un collègue de notre équipe : **/platform/team** → son adresse → **Donner l'accès**. Il l'aura à sa première connexion avec cette adresse (rien à changer sur Vercel).
 
+### Si le site dit « Cendr est sur invitation » à votre propre adresse
+
+Votre adresse n'est pas reconnue comme membre de notre équipe sur ce site : `PLATFORM_ADMIN_EMAILS` ne la contient pas
+pour cet environnement (Vercel distingue *Production* et *Preview* : la variable doit être cochée pour celui du site
+ouvert, puis **Redeploy**), ou la connexion n'est pas passée par le site. Sans attendre Vercel, ajoutez-vous à l'équipe
+directement dans la base (même base pour la production et l'aperçu) :
+
+1. **supabase.com** → votre projet → **SQL Editor** → **New query**.
+2. Collez ceci en remplaçant l'adresse par la vôtre (celle avec laquelle vous vous êtes déjà connecté au moins une fois) :
+
+```sql
+with person as (
+  select id from auth.users where lower(email) = lower('votre-adresse@exemple.fr')
+), granted as (
+  insert into public.platform_admins (user_id) select id from person on conflict do nothing returning user_id
+)
+insert into public.audit_log (scope, actor_id, action, target_type, target_id)
+select 'platform', user_id, 'platform_admin.granted', 'user', user_id::text from granted;
+```
+
+3. **Run** : « Success. No rows returned » est la bonne réponse (la relancer ne change rien).
+4. Rechargez le site : vous arrivez sur la console. Créez votre entreprise dans **Entreprises** (une offre d'abord dans
+   **Offres** si la liste est vide) avec votre adresse comme propriétaire, puis ouvrez le lien d'invitation.
+
 Notez ce qui va et ce qui ne va pas, avec la page et ce que vous avez cliqué : Claude corrigera.
 
 ---
