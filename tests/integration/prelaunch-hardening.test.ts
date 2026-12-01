@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { formRequest, watchedRequest } from "../helpers/http";
 import { minimalPdf } from "../helpers/pdf";
-import { addMember, createClientRecord, createCompany, createUser, serviceClient, sql, type TestUser } from "../helpers/supabase";
+import { addMember, createClientRecord, createCompany, createUser, makePlatformAdmin, serviceClient, sql, type TestUser } from "../helpers/supabase";
 
 /**
  * Mission 29, pre-launch hardening (docs/SECURITY.md "Pre-launch review", P1, P2, P5, P6), against the real local
@@ -11,9 +11,9 @@ import { addMember, createClientRecord, createCompany, createUser, serviceClient
  * migration in tests/unit/prelaunch-hardening.test.ts.
  */
 vi.stubEnv("AI_FAKE_PROVIDER", "true");
-const state = vi.hoisted(() => ({ member: null as null | Record<string, unknown>, client: null as unknown }));
+const state = vi.hoisted(() => ({ member: null as null | Record<string, unknown>, admin: null as null | Record<string, unknown>, client: null as unknown }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => state.client }));
-vi.mock("@/lib/auth/guards", () => ({ memberOrNull: async () => state.member }));
+vi.mock("@/lib/auth/guards", () => ({ memberOrNull: async () => state.member, platformAdminOrNull: async () => state.admin }));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("next/server", async (importOriginal) => ({ ...(await importOriginal<typeof import("next/server")>()), after: () => undefined }));
 
@@ -23,6 +23,11 @@ const { saveGeneratedImage } = await import("@/modules/conversations/server/assi
 const { POST: attach } = await import("@/app/api/conversations/[id]/attachments/route");
 const { POST: addDocument } = await import("@/app/api/memory/[spaceId]/documents/route");
 const { POST: extract } = await import("@/app/api/knowledge-import/extract/route");
+const { uploadImage } = await import("@/modules/studio/server/actions");
+const { savePendingAvatar } = await import("@/modules/avatars/server/store");
+const { MEETING_MEDIA_TYPES, AUDIO_EXTENSIONS, VIDEO_EXTENSIONS, storedMediaType } = await import("@/modules/meetings/rules");
+const { DICTATION_TYPES } = await import("@/modules/dictation/files");
+const { VIDEO_TYPES } = await import("@/modules/render/formats");
 
 let owner: TestUser, olivier: TestUser, nathalie: TestUser;
 let company: string;
@@ -156,6 +161,61 @@ describe("P1 — the buckets people upload to", () => {
     const [generated] = await sql<{ storage_path: string }>("select storage_path from public.conversation_attachments where id = $1", [image!.id]);
     written.push({ bucket: "chat-attachments", path: generated.storage_path });
     expect(await storedType("chat-attachments", generated.storage_path)).toBe("image/png");
+  });
+
+  it("Studio's image upload (our team's session) and the avatar (our server's key) still pass their buckets", async () => {
+    const teamMember = await createUser("m29h-team");
+    await makePlatformAdmin(teamMember);
+    state.admin = { user: { id: teamMember.id, email: teamMember.email }, isPlatformAdmin: true };
+    state.client = teamMember.client;
+    const { data: doc } = await teamMember.client.from("scale_documents").insert({ title: `Images durcies ${randomUUID().slice(0, 6)}` }).select("id").single();
+    const image = (name: string, bytes: Uint8Array, type = "") => {
+      const form = new FormData();
+      form.append("document_id", doc!.id);
+      form.append("file", new File([new Uint8Array(bytes)], name, { type }));
+      return form;
+    };
+    // The browser's claimed type does not matter: the first bytes decide, and the bucket gets that type.
+    const uploaded = await uploadImage(image("schema.png", PNG));
+    expect(uploaded.ok).toBe(true);
+    const path = (uploaded as { data: { path: string } }).data.path;
+    written.push({ bucket: "scale-files", path });
+    expect(await storedType("scale-files", path)).toBe("image/png");
+    expect(await uploadImage(image("piege.svg", new TextEncoder().encode(SVG), "image/svg+xml"))).toMatchObject({ ok: false, error: "validation" });
+    state.admin = null;
+
+    const avatar = await savePendingAvatar(olivier.id, PNG, "image/png");
+    const [{ avatar_pending_path: pending }] = await sql<{ avatar_pending_path: string }>("select avatar_pending_path from public.profiles where id = $1", [olivier.id]);
+    expect(pending).toContain(avatar);
+    written.push({ bucket: "avatars", path: pending });
+    expect(await storedType("avatars", pending)).toBe("image/png");
+  });
+
+  it("every type our own code writes into a bucket is on that bucket's list (browser, server and render worker)", async () => {
+    const lists = new Map(
+      (await sql<{ id: string; allowed_mime_types: string[] | null }>("select id, allowed_mime_types from storage.buckets")).map((b) => [b.id, b.allowed_mime_types ?? []]),
+    );
+    // The meeting import's types, whatever the file's name and the browser's claim.
+    const imported = [...AUDIO_EXTENSIONS.map((e) => ["audio", e] as const), ...VIDEO_EXTENSIONS.map((e) => ["video", e] as const)].flatMap(([kind, ext]) =>
+      ["", "application/octet-stream", "audio/x-flac", "video/x-matroska", "audio/x-m4a"].map((claimed) => storedMediaType(`f.${ext}`, claimed, kind)),
+    );
+    const ours: Record<string, readonly string[]> = {
+      // Recorded parts (types sniffed from their first bytes), the worker's cut audio, imports, and the list itself.
+      "meeting-media": [...DICTATION_TYPES, "audio/ogg", ...imported, ...MEETING_MEDIA_TYPES],
+      // Video clips sent from the chat (upload-video.ts).
+      "render-media": Object.values(VIDEO_TYPES).map((t) => t.mime),
+      // The render worker's MP4s.
+      "render-outputs": ["video/mp4"],
+      // Avatars (avatars/server/store.ts), the release check's screenshots (scripts/verify/check.mjs), data exports.
+      avatars: ["image/webp", "image/png", "image/jpeg"],
+      "platform-checks": ["image/jpeg"],
+      "data-exports": ["application/zip"],
+    };
+    for (const [bucket, types] of Object.entries(ours)) {
+      for (const type of new Set(types)) expect(lists.get(bucket), `${bucket}: ${type}`).toContain(type);
+    }
+    // The meeting list in our code is the bucket's list exactly.
+    expect([...lists.get("meeting-media")!].sort()).toEqual([...MEETING_MEDIA_TYPES].sort());
   });
 });
 

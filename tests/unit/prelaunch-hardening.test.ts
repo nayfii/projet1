@@ -5,6 +5,7 @@ import { cronAuthorization, sameSecret } from "@/lib/auth/secrets";
 import { declaredUploadSize, MULTIPART_ENVELOPE_BYTES, refuseUploadSize } from "@/lib/upload-size";
 import { ATTACHMENT_TYPES, DOCUMENT_EXTENSIONS, MAX_ATTACHMENT_BYTES, MAX_DOCUMENT_BYTES } from "@/modules/documents/file-types";
 import { GENERATED_IMAGE_TYPES } from "@/modules/images/types";
+import { AUDIO_EXTENSIONS, MEETING_MEDIA_TYPES, storedMediaType, VIDEO_EXTENSIONS } from "@/modules/meetings/rules";
 import { STUDIO_IMAGE_MAX_BYTES, STUDIO_IMAGE_TYPES } from "@/modules/studio/types";
 import { RATE_LIMITS } from "@/modules/usage/rate-limits";
 
@@ -60,6 +61,19 @@ describe("P1 — the buckets people upload to accept the app's own file types", 
   it("never a type a browser runs (SVG, HTML, XML, scripts) or a catch-all", () => {
     expect(buckets.size).toBeGreaterThanOrEqual(3);
     for (const [id, { types }] of buckets) for (const type of types) expect(type, `${id}: ${type}`).not.toMatch(DANGEROUS);
+  });
+
+  it("a meeting import is stored with a type of the meeting bucket's list, whatever the browser claims", () => {
+    const kinds = [...AUDIO_EXTENSIONS.map((e) => ["audio", e] as const), ...VIDEO_EXTENSIONS.map((e) => ["video", e] as const), ["audio", "flac"] as const];
+    for (const [kind, ext] of kinds) {
+      for (const claimed of ["", "application/octet-stream", "audio/flac", "video/x-matroska", "audio/x-m4a", "image/svg+xml"]) {
+        expect(MEETING_MEDIA_TYPES, `${ext} ${claimed}`).toContain(storedMediaType(`f.${ext}`, claimed, kind));
+      }
+    }
+    expect(storedMediaType("f.opus", "", "audio")).toBe("audio/ogg");
+    expect(storedMediaType("f.mkv", "video/x-matroska", "video")).toBe("video/webm");
+    expect(storedMediaType("f.webm", "video/webm", "audio")).toBe("audio/webm");
+    expect(storedMediaType("f.bin", "audio/x-m4a", "audio")).toBe("audio/x-m4a");
   });
 
   it("size limits never below the app's own, so the app's uploads are never refused by the bucket", () => {
