@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { signIn, skipAvatarStep } from "./helpers";
+import { signIn, skipAvatarStep, TEAM } from "./helpers";
 import { totpCode } from "../tests/helpers/totp";
 
 /**
@@ -13,7 +13,7 @@ test.describe.configure({ mode: "serial" });
 
 test("our team cannot open the console before setting up two-step sign-in", async ({ browser }) => {
   const page = await (await browser.newContext({ locale: "fr-FR" })).newPage();
-  await signIn(page, "platform@demo.local"); // sets it up, or enters the code (e2e/helpers.ts)
+  await signIn(page, TEAM); // sets it up, or enters the code (e2e/helpers.ts)
   await page.goto("/platform");
   await expect(page.getByRole("heading", { name: /^Bonjour/ })).toBeVisible();
   await page.goto("/platform/password");

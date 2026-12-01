@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test, expect } from "@playwright/test";
-import { shot, signIn } from "./helpers";
+import { shot, signIn, TEAM } from "./helpers";
 
 /**
  * Our console's versions, preview and debug pages (CLAUDE.md §11), locally: GitHub is not connected
@@ -22,7 +22,7 @@ function localEnv(): Record<string, string> {
 }
 
 test("Versions: the live version, what the next launch needs, and the history", async ({ page }) => {
-  await signIn(page, "platform@demo.local");
+  await signIn(page, TEAM);
   await page.goto("/platform/releases");
   await expect(page.getByRole("heading", { name: "Versions", exact: true })).toBeVisible();
   await expect(page.getByTestId("live-version")).toHaveText(version);
@@ -31,7 +31,7 @@ test("Versions: the live version, what the next launch needs, and the history", 
   await shot(page, "rel-01-versions");
 
   // The version is written in the account menu, in our console as in the customers' app.
-  await page.getByRole("button", { name: /platform@demo\.local/ }).click();
+  await page.getByRole("button", { name: TEAM }).click();
   await expect(page.getByTestId("app-version")).toHaveText(`Version ${version}`);
   await page.keyboard.press("Escape");
 });
@@ -48,7 +48,7 @@ test("Preview: the live version checked as a demo boss and a demo employee", asy
     stdio: "pipe",
     timeout: 240_000,
   });
-  await signIn(page, "platform@demo.local");
+  await signIn(page, TEAM);
   await page.goto("/platform/preview");
   await expect(page.getByText("Tout est bon").first()).toBeVisible();
   await expect(page.getByText(`Version vérifiée : ${version}`)).toBeVisible();
@@ -61,7 +61,7 @@ test("Preview: the live version checked as a demo boss and a demo employee", asy
 });
 
 test("Debug: Claude Code waits for GitHub to be connected; no dead button", async ({ page }) => {
-  await signIn(page, "platform@demo.local");
+  await signIn(page, TEAM);
   await page.goto("/platform/debug");
   await expect(page.getByRole("heading", { name: "Debug avec Claude Code" })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Problème ou modification à faire" })).toBeDisabled();

@@ -968,6 +968,7 @@
       "budget_exceeded": "This answer stops at this app's credit budget (set by your company or, when none, by Cendr): what is done is kept and nothing more is sent. Shorten the request or ask an administrator to raise the budget."
     },
     "stopped": "Answer stopped.",
+    "answerContinues": "Connection lost. Your message is saved and our servers are still writing the answer: it will show here as soon as you are back online.",
     "inProgressElsewhere": "Answer in progress…",
     "omitted": "{count, plural, one {The first message was not sent to the AI} other {The first # messages were not sent to the AI}} (very long conversation).",
     "copy": "Copy",

@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { latestLinkFor } from "./mail";
-import { shot, signIn, skipAvatarStep, openSetup } from "./helpers";
+import { NO_RENDER_WORKER, NO_RENDER_WORKER_REASON, shot, signIn, skipAvatarStep, openSetup, TEAM } from "./helpers";
 
 /**
  * The launch success scenario of CLAUDE.md §10, steps 1 to 15, in one run with five people in five
@@ -70,7 +70,7 @@ async function join(p: Page, email: string, name: string, expertise?: string) {
 }
 
 test("1. our team creates a plan; the Owner signs up, completes onboarding and gets the plan", async () => {
-  await signIn(platformPage, "platform@demo.local");
+  await signIn(platformPage, TEAM);
   await platformPage.goto("/platform/plans");
   await platformPage.getByRole("button", { name: "Nouvelle offre" }).click();
   await platformPage.getByLabel("Nom").fill(plan);
@@ -313,6 +313,9 @@ test("12. Olivier runs the Proposal Writer, then Motion Design: an MP4 is render
   await expect(answer.getByText("Préparation de l'aperçu…")).toHaveCount(0, { timeout: 30_000 });
   await answer.getByRole("button", { name: "Fabriquer la vidéo" }).click();
   const job = answer.getByTestId("render-job").first();
+  // Asked (and in the activity log, step 15) without a worker too; only the MP4 itself needs one.
+  await expect(job).toHaveAttribute("data-status", /queued|running|succeeded/);
+  test.skip(NO_RENDER_WORKER, NO_RENDER_WORKER_REASON);
   await expect(job).toHaveAttribute("data-status", "succeeded", { timeout: 200_000 });
   await expect(job.locator("video")).toHaveCount(1);
   await shot(olivierPage, "L12-motion-mp4");

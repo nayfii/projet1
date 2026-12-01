@@ -1,5 +1,5 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
-import { shot, signIn, skipAvatarStep } from "./helpers";
+import { shot, signIn, skipAvatarStep, TEAM } from "./helpers";
 
 /**
  * Step 2, in a real browser against the production build. The server must run with
@@ -287,7 +287,7 @@ test("another company cannot open the conversation", async ({ browser }) => {
 
 test("the platform admin sees credits per company and the model catalogue, not conversations", async ({ browser }) => {
   const admin = await (await browser.newContext({ locale: "fr-FR" })).newPage();
-  await signIn(admin, "platform@demo.local");
+  await signIn(admin, TEAM);
   await admin.goto("/platform/companies");
   const row = admin.getByRole("row").filter({ hasText: company });
   await expect(row).toBeVisible();

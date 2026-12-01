@@ -968,6 +968,7 @@
       "budget_exceeded": "Cette réponse s'arrête au budget de crédits de cette application (fixé par votre entreprise ou, à défaut, par Cendr) : ce qui est déjà fait est gardé, rien de plus n'est envoyé. Raccourcissez la demande ou demandez à un administrateur de relever le budget."
     },
     "stopped": "Réponse interrompue.",
+    "answerContinues": "Connexion perdue. Votre message est bien enregistré et la réponse continue sur nos serveurs : elle s'affichera ici dès le retour de la connexion.",
     "inProgressElsewhere": "Réponse en cours…",
     "omitted": "{count, plural, one {Le premier message n'a pas été transmis à l'IA} other {Les # premiers messages n'ont pas été transmis à l'IA}} (conversation très longue).",
     "copy": "Copier",

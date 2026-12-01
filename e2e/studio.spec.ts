@@ -1,7 +1,7 @@
 import { test, expect as baseExpect, type Page } from "@playwright/test";
 import { execSync } from "node:child_process";
 import pg from "pg";
-import { shot, signIn } from "./helpers";
+import { shot, signIn, TEAM } from "./helpers";
 
 /**
  * Studio (founder's request, 2026-11-11): Scale rebuilt as four connected sections. The founder's
@@ -40,7 +40,7 @@ test.beforeAll(async ({ browser }) => {
   await db("delete from public.scale_categories where key is null");
   await db("update public.scale_categories set name = null, icon = case key when 'strategy' then 'compass' else icon end");
   page = await (await browser.newContext({ locale: "fr-FR", viewport: { width: 1440, height: 900 } })).newPage();
-  await signIn(page, "platform@demo.local");
+  await signIn(page, TEAM);
 });
 
 test("the console keeps everything it had; the Workspace | Studio switch takes us to Studio", async () => {

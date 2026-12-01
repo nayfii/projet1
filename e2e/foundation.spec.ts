@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { latestLinkFor } from "./mail";
-import { shot, signIn, skipAvatarStep, openSetup } from "./helpers";
+import { shot, signIn, skipAvatarStep, openSetup, TEAM } from "./helpers";
 
 /**
  * Step 1 foundation, as a real user would do it: sign-up by magic link, onboarding, invitations,
@@ -126,7 +126,7 @@ test("owner restricts Client A to Olivier; Nathalie cannot see it", async ({ bro
 });
 
 test("platform admin sees companies but no content", async ({ page }) => {
-  await signIn(page, "platform@demo.local");
+  await signIn(page, TEAM);
   await page.goto("/platform/companies");
   await expect(page.getByText(`Atelier Martin ${run}`)).toBeVisible();
   await expect(page.getByText(owner)).toBeVisible();

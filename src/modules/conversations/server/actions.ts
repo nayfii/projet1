@@ -18,10 +18,14 @@ async function isValidChoice(companyId: string, choice: string): Promise<boolean
   return choice === MODEL_CHOICE_AUTO ? models.autoEnabled : models.allowed.some((m) => m.id === choice);
 }
 
-export async function createConversationAction(input: { clientId?: string | null; modelChoice: string }): Promise<ActionResult<{ id: string }>> {
+/**
+ * Creates the conversation at its first message. `feedMemory: false`: the person switched it to « Privé » before
+ * writing (a new conversation from a client's page), so even its first answer never feeds the client's memory.
+ */
+export async function createConversationAction(input: { clientId?: string | null; modelChoice: string; feedMemory?: boolean }): Promise<ActionResult<{ id: string }>> {
   const ctx = await memberOrNull();
   if (!ctx) return { ok: false, error: "forbidden" };
-  const parsed = z.object({ clientId: z.uuid().nullish(), modelChoice: choiceSchema }).safeParse(input);
+  const parsed = z.object({ clientId: z.uuid().nullish(), modelChoice: choiceSchema, feedMemory: z.boolean().optional() }).safeParse(input);
   if (!parsed.success || !(await isValidChoice(ctx.active.companyId, parsed.data.modelChoice))) {
     return { ok: false, error: "validation" };
   }
@@ -32,6 +36,15 @@ export async function createConversationAction(input: { clientId?: string | null
     .select("id")
     .single();
   if (error || !data) return { ok: false, error: toErrorCode(error) };
+  if (parsed.data.feedMemory === false) {
+    // The owner's own switch (the column may be updated, not inserted, by people): set before the first message is
+    // sent. If it cannot be set, the conversation is not kept: it must never feed the memory against the choice.
+    const { error: kept, count } = await supabase.from("conversations").update({ feed_memory: false }, { count: "exact" }).eq("id", data.id);
+    if (kept || !count) {
+      await supabase.from("conversations").delete().eq("id", data.id);
+      return { ok: false, error: kept ? toErrorCode(kept) : "not_found" };
+    }
+  }
   return { ok: true, data: { id: data.id } };
 }
 
