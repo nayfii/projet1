@@ -64,10 +64,11 @@ export function ModelPicker({
         aria-label={name}
         className={cn(
           "flex items-center gap-1.5 transition-colors disabled:opacity-50",
-          // In the header the name gives way (truncated) before the header's other controls: on a phone a long
-          // model name otherwise pushed the row wider than the screen.
+          // In the header the name gives way (truncated) rather than push the row wider than the screen, but never
+          // below its logo, the start of its name and its arrow (7 rem): on a phone the header's other controls give
+          // way first (chat-header.tsx; e2e/chat-header-phone.spec.ts).
           header
-            ? "h-9 min-w-0 max-w-[min(18rem,60vw)] rounded-lg px-2 text-[17px] text-foreground hover:bg-accent data-[state=open]:bg-accent"
+            ? "h-9 min-w-28 max-w-[min(18rem,60vw)] rounded-lg px-2 text-[17px] text-foreground hover:bg-accent data-[state=open]:bg-accent"
             : "h-8 max-w-56 shrink-0 rounded-full pr-2.5 pl-1 text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground",
         )}
       >
@@ -81,9 +82,10 @@ export function ModelPicker({
           ) : (
             <>
               <AssistantAvatar provider={current.provider} size={header ? 20 : 22} />
+              {/* On a phone the header shows the model's own name: its logo already says whose it is. */}
               <span className={nameClass}>
-                <span className="font-medium text-foreground">{shown?.brand}</span>{" "}
-                <span className={header ? "text-muted-foreground" : undefined}>{shown?.name}</span>
+                <span className={cn("font-medium text-foreground", header && "max-sm:hidden")}>{shown?.brand}</span>{" "}
+                <span className={header ? "text-muted-foreground max-sm:font-medium max-sm:text-foreground" : undefined}>{shown?.name}</span>
               </span>
             </>
           )}

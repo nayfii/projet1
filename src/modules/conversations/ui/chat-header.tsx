@@ -228,10 +228,12 @@ export const ChatHeader = React.memo(function ChatHeader({
         {isOwner ? (
           <DropdownMenu onOpenChange={(open) => !open && setClientQuery("")}>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="sm" className={cn("max-w-32 gap-1.5 text-muted-foreground sm:max-w-52", clientName && "text-foreground")}>
+              <Button variant="ghost" size="sm" className={cn("min-w-12 max-w-32 shrink-[20] gap-1.5 text-muted-foreground sm:max-w-52", clientName && "text-foreground")}>
                 <BriefcaseIcon />
-                {/* On a phone, an unlinked conversation shows the icon only (the title needs the room). */}
-                <span className={cn("truncate", !clientName && "sr-only sm:not-sr-only")}>{clientName ?? t("linkClient")}</span>
+                {/* On a phone, an unlinked conversation shows the icon only. A linked client's name gives way to the
+                    model's first (it shrinks 20 times faster than the model picker: a short model name leaves it room,
+                    a long one takes it), and below 360 px the icon stays alone, the name kept for screen readers. */}
+                <span className={cn("min-w-0 truncate", clientName ? "max-[22.5rem]:sr-only" : "sr-only sm:not-sr-only")}>{clientName ?? t("linkClient")}</span>
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-64">
@@ -276,9 +278,9 @@ export const ChatHeader = React.memo(function ChatHeader({
           </DropdownMenu>
         ) : clientName ? (
           // Only the person responsible for the conversation links it to a client.
-          <span className="inline-flex max-w-52 items-center gap-1.5 px-2 text-sm">
+          <span className="inline-flex min-w-0 max-w-52 shrink-[20] items-center gap-1.5 px-2 text-sm" title={clientName}>
             <BriefcaseIcon className="size-4 shrink-0 text-muted-foreground" />
-            <span className="truncate">{clientName}</span>
+            <span className="truncate max-[22.5rem]:sr-only">{clientName}</span>
           </span>
         ) : null}
         {clientId && clientName ? (
@@ -503,7 +505,7 @@ function ClientSuggestion({
   const mentionKey = clientMention ? (clientMention.kind === "link" ? clientMention.id : `new:${clientMention.name.toLowerCase()}`) : null;
   if (!clientMention || mentionKey === dismissed) return null;
   return (
-    <span className="animate-nudge inline-flex h-8 max-w-64 items-center gap-0.5 rounded-full border border-brand/40 bg-brand-soft pr-1 pl-3 text-[13px]">
+    <span className="animate-nudge inline-flex h-8 min-w-0 max-w-64 items-center gap-0.5 rounded-full border border-brand/40 bg-brand-soft pr-1 pl-3 text-[13px]">
       <button type="button" className="truncate font-medium text-foreground" onClick={() => (clientMention.kind === "link" ? onLink(clientMention.id) : onCreate(clientMention.name))}>
         {clientMention.kind === "link" ? t("linkSuggestion", { name: clientMention.name }) : t("createClientSuggestion", { name: clientMention.name })}
       </button>

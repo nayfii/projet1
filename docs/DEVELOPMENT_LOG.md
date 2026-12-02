@@ -3,6 +3,23 @@
 Newest first. One entry per significant piece of work: what, why, files, tests, performance, problems, next.
 Details stay in the domain docs and docs/STATUS.md; this is the chronological trail.
 
+## 2026-12-02 — The chat header on phones with long model names; the founder's decisions page
+- **Why**: on a phone the header's right-hand controls (people, client, learning, "⋯") kept their full width, so a long
+  model name (our console allows 80 characters) squeezed the picker to its logo alone at 320 px (32 px wide, no arrow)
+  and to "Ch…" at 390 px.
+- **What**: the header's model picker never goes below 7 rem (logo, the start of the model's own name, its arrow); on a
+  phone it shows the model's own name, the logo already saying whose (`model-picker.tsx`); the linked client's name
+  shrinks 20 times faster than the picker, so a short model name ("Auto") leaves it room and a long one takes it, and
+  below 360 px the client shows its icon alone, name kept for screen readers (`chat-header.tsx`); a group conversation
+  shows three faces on a phone, the rest as a number (`collaboration/ui/people.tsx`); the client suggestion can shrink.
+- **Tests**: new `e2e/chat-header-phone.spec.ts` (a 60-character model, a long client name; 320, 360 and 390 px: nothing
+  wider than the screen, every control inside it and at least 24 px, the picker ≥ 112 px with its name visible; with
+  "Auto" the client's name keeps a readable start). chat, chat-ux, collab, visual (no snapshot changed), accessibility,
+  step12: 66 passed. Checked in Clair and Sombre. No motion changed.
+- **Decisions page**: the founder's open decisions (18, with a recommendation each) on a private claude.ai page,
+  https://claude.ai/artifact/KKak793TEGEps9xsSizHWR; answers in its database, collection `answers` (one document per
+  question: `choice`, `label`, `note`), written by the owner only; read them with ArtifactData `list`.
+
 ## 2026-12-01 — Mission 28 pass 5 merged; the home's "Agenda et e-mails" drawn with the page
 - **Merged** pass 5 (de4ccd7). On the merged tree: typecheck, lint, unit 1,302, integration 649 (6 skipped), build, full
   e2e 304 passed, 29 skipped on purpose, 1 failed: `data-rights.spec.ts` "Supprimer mon compte" waited 5 s for the

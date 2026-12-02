@@ -44,14 +44,20 @@ export function ParticipantsBar({
       {participants.length > 1 ? (
         <button type="button" onClick={() => setOpen(true)} className="rounded-full" aria-label={t("participants", { count: participants.length })}>
           <span className="flex -space-x-1">
-            {participants.slice(0, 5).map((p) => (
-              <span key={p.userId} className="relative">
+            {/* Five faces, three on a phone (the header's model name needs the room); the rest as a number. */}
+            {participants.slice(0, 5).map((p, i) => (
+              <span key={p.userId} className={cn("relative", i >= 3 && "max-sm:hidden")}>
                 <Avatar name={p.name} src={p.avatarUrl} className="size-6 ring-2 ring-background" />
                 {online.has(p.userId) ? <span className="absolute -right-0.5 -bottom-0.5 size-2 rounded-full bg-success ring-2 ring-background" /> : null}
               </span>
             ))}
+            {participants.length > 3 ? (
+              <span className="flex size-6 items-center justify-center rounded-full bg-muted text-[10px] font-medium text-muted-foreground ring-2 ring-background sm:hidden">
+                {`+${participants.length - 3}`}
+              </span>
+            ) : null}
             {participants.length > 5 ? (
-              <span className="flex size-6 items-center justify-center rounded-full bg-muted text-[10px] font-medium text-muted-foreground ring-2 ring-background">
+              <span className="hidden size-6 items-center justify-center rounded-full bg-muted text-[10px] font-medium text-muted-foreground ring-2 ring-background sm:flex">
                 {`+${participants.length - 5}`}
               </span>
             ) : null}
