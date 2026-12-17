@@ -18,6 +18,7 @@ from ..wheel import WHEEL_ORDER
 from .predictor import DynamicPredictor, Prediction
 from .store import Store
 
+LOCK_AFTER_S = (1.0, 2.0, 3.0, 4.0, 5.0)
 PHASES = ("waiting", "stable_rotation", "deceleration", "track_exit", "bounces", "at_rest")
 
 
@@ -29,13 +30,16 @@ class LatencyStats:
     def add(self, stage: str, ms: float) -> None:
         self.buf.setdefault(stage, deque(maxlen=self.maxlen)).append(ms)
 
+    def last(self, stage: str) -> float:
+        return self.buf[stage][-1] if self.buf.get(stage) else 0.0
+
     def summary(self) -> dict:
         out = {}
         for k, v in self.buf.items():
             a = np.asarray(v)
             if len(a):
                 out[k] = {"median": float(np.median(a)), "p95": float(np.percentile(a, 95)),
-                          "p99": float(np.percentile(a, 99)), "n": int(len(a))}
+                          "p99": float(np.percentile(a, 99)), "max": float(a.max()), "n": int(len(a))}
         return out
 
 
@@ -56,6 +60,9 @@ class EngineState:
     native_fps: float = 0.0
     registration_changes: int = 0
     events: list = field(default_factory=list)
+    # early protocol: forecast locked after N seconds of observation of the current spin (never rewritten)
+    locks: dict = field(default_factory=dict)
+    time_origin: str = "first_detection_launch_unknown"
 
 
 class LocalEngine:
@@ -85,6 +92,7 @@ class LocalEngine:
         st = self.state
         st.spin_started_t, st.exit_t, st.result_number, st.result_t = t, None, None, None
         st.last_prediction = st.frozen_prediction = None
+        st.locks = {}
         self.obs.clear()
         self._exit_run = self._rest_run = 0
         self._rest_pocket = -1
@@ -125,9 +133,14 @@ class LocalEngine:
                 self.obs.append(ob.as_row())
                 while self.obs and self.obs[0][F["t"]] < ob.t - self.buffer_s:
                     self.obs.popleft()
+            due = [n for n in LOCK_AFTER_S if n not in st.locks and st.spin_started_t is not None and ob.t - st.spin_started_t >= n]
+            if due and st.phase not in ("stable_rotation", "deceleration") and st.phase != "waiting":
+                for n in due:  # too late: the ball had already left the track
+                    st.locks[n] = {"after_s": n, "available": False, "reason": "ball already off the track", "content_t": ob.t,
+                                   "locked_ns": time.perf_counter_ns()}
             if st.phase in ("stable_rotation", "deceleration") and self.predictor is not None:
                 self._since_pred += 1
-                if self._since_pred >= self.predict_every:
+                if self._since_pred >= self.predict_every or due:
                     self._since_pred = 0
                     tp = time.perf_counter()
                     pr = self.predictor.predict(np.asarray(self.obs, np.float32), ob.t)
@@ -140,6 +153,14 @@ class LocalEngine:
                         st.phase = "deceleration" if pr.time_to_exit_s < 2.0 else "stable_rotation"
                     if self.store is not None and st.spin_id is not None:
                         self.store.prediction(st.spin_id, pr, (time.perf_counter() - t0) * 1e3)
+                    for n in due:
+                        st.locks[n] = {"after_s": n, "available": True, "abstained": pr.abstained, "top": pr.top[:10],
+                                       "probs": [round(float(v), 5) for v in pr.probs], "content_t": ob.t,
+                                       "sector5": pr.sector.get(5), "locked_ns": time.perf_counter_ns(),
+                                       "compute_ms": (time.perf_counter() - t0) * 1e3}
+                        self._event(ob.t, "locked", after_s=n)
+                        if self.store is not None and st.spin_id is not None:
+                            self.store.prediction(st.spin_id, pr, (time.perf_counter() - t0) * 1e3, source=f"lock_{n:g}s")
         self.lat.add("local_total", (time.perf_counter() - t0) * 1e3)
         return self.snapshot(ob)
 
@@ -214,6 +235,9 @@ class LocalEngine:
                 "frozen": st.phase not in ("stable_rotation", "deceleration"),
             },
             "result_number": st.result_number,
+            "spin": {"started_t": st.spin_started_t, "elapsed_s": None if st.spin_started_t is None else ob.t - st.spin_started_t,
+                     "time_origin": st.time_origin, "id": st.spin_id},
+            "locks": [st.locks[n] for n in sorted(st.locks)],
             "stats": {"frames": st.frames, "unique_frames": st.unique_frames, "dropped_frames": st.dropped_frames,
                       "capture_fps": st.capture_fps, "native_fps": st.native_fps,
                       "scene_recalibrations": st.registration_changes},

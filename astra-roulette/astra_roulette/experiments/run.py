@@ -27,7 +27,7 @@ from .. import __version__
 from ..models.density import ResidualDensity, tune_density, wrap, log_loss
 from ..models.learned import HybridModel, MLModel, TemporalModel, sequence_features
 from ..models.physics import PhysicsModel
-from ..models.samples import HORIZONS, build_table, load_spin, truncate
+from ..models.samples import HORIZONS, OBS_DURATIONS, ORIGIN_CLIP_START, build_table, load_spin, truncate
 
 
 def get_track(obs_dir: Path, out: Path, log=print) -> TrackModel:
@@ -50,11 +50,11 @@ def get_track(obs_dir: Path, out: Path, log=print) -> TrackModel:
     return tm
 
 
-def get_table(obs_dir: Path, out: Path, keys=None) -> pd.DataFrame:
+def get_table(obs_dir: Path, out: Path, keys=None, protocol: str = "exit") -> pd.DataFrame:
     cache = out / "samples.pkl"
     if cache.exists():
         return pd.read_pickle(cache)
-    df = build_table(obs_dir, track=get_track(obs_dir, out))
+    df = build_table(obs_dir, track=get_track(obs_dir, out), anchor="start" if protocol == "early" else "exit")
     df.to_pickle(cache)
     return df
 
@@ -72,20 +72,23 @@ def sequences(obs_dir: Path, df: pd.DataFrame) -> np.ndarray:
 from ..models.bundle import Bundle, _arr  # noqa: E402  (kept in its own module so pickles load anywhere)
 
 
-def train(obs_dir: Path, out: Path, log=print) -> Bundle:
-    df = get_table(obs_dir, out)
+def train(obs_dir: Path, out: Path, log=print, protocol: str = "exit") -> Bundle:
+    df = get_table(obs_dir, out, protocol=protocol)
+    HZ = OBS_DURATIONS if protocol == "early" else HORIZONS
     us = df[df["usable"] == True]  # noqa: E712
     tr, va = us[us["split"] == "train"].reset_index(drop=True), us[us["split"] == "val"].reset_index(drop=True)
     yv = va["final_pocket"].to_numpy(int)
     B = Bundle()
     B.track = get_track(obs_dir, out)
+    B.info["protocol"] = {"name": protocol, "horizons": list(HZ), "meaning": "seconds of observation since the time origin" if protocol == "early" else "seconds before the ball leaves the track", "time_origin": ORIGIN_CLIP_START}
     B.info["track"] = {**B.track.to_dict()} if hasattr(B.track, "to_dict") else {}
     spin_rows = df.drop_duplicates("spin")
     B.info["dataset"] = {
         "spins_total": int(len(spin_rows)),
         "spins_usable": int(us["spin"].nunique()),
         "spins_no_result_or_exit": int(len(spin_rows) - us["spin"].nunique()),
-        "samples": {sp: {str(h): int(((us["split"] == sp) & (us["h"] == h)).sum()) for h in HORIZONS} for sp in ("train", "val", "test")},
+        "samples": {sp: {str(h): int(((us["split"] == sp) & (us["h"] == h)).sum()) for h in HZ} for sp in ("train", "val", "test")},
+        "not_usable_reasons": ({str(k): int(v) for k, v in df[df["usable"] == False]["why"].value_counts().items()} if "why" in df else {}),  # noqa: E712
     }
     log(json.dumps(B.info["dataset"]))
 
@@ -134,7 +137,9 @@ def train(obs_dir: Path, out: Path, log=print) -> Bundle:
 def report(B: Bundle, obs_dir: Path, df: pd.DataFrame, split: str, log=print) -> dict:
     us = df[(df["usable"] == True) & (df["split"] == split)].reset_index(drop=True)  # noqa: E712
     res = {"split": split, "version": __version__, "by_horizon": {}, "model_info": {k: v for k, v in B.info.items()}}
-    for h in list(HORIZONS) + ["all"]:
+    HZ = B.info.get("protocol", {}).get("horizons", list(HORIZONS))
+    label = "s of observation" if B.info.get("protocol", {}).get("name") == "early" else "s before track exit"
+    for h in list(HZ) + ["all"]:
         d = us if h == "all" else us[us["h"] == h]
         d = d.reset_index(drop=True)
         if len(d) == 0:
@@ -142,25 +147,27 @@ def report(B: Bundle, obs_dir: Path, df: pd.DataFrame, split: str, log=print) ->
         probs = B.predict(d, sequences(obs_dir, d))
         y = d["final_pocket"].to_numpy(int)
         res["by_horizon"][str(h)] = {name: evaluate(p, y) for name, p in probs.items()}
-        log(f"--- {split} | {h} s before track exit")
+        log(f"--- {split} | {h} {label}")
         for name, p in probs.items():
             log(summary_line(name, res["by_horizon"][str(h)][name]))
     # the three physical events, judged separately (model A's exit forecast)
     A = B.models["A_physics"]
     ev = {}
-    for h in HORIZONS:
+    for h in HZ:
         d = us[us["h"] == h]
         if len(d) < 5:
             continue
         tau, th = A.predict_exit(d)
+        lead = _arr(d, "lead") if "lead" in d else np.full(len(d), h)
         ev[str(h)] = {
             "n": int(len(d)),
-            "exit_time_abs_err_s": {"median": float(np.median(np.abs(tau - h))), "p90": float(np.percentile(np.abs(tau - h), 90))},
+            "lead_s_median": float(np.median(lead)),
+            "exit_time_abs_err_s": {"median": float(np.median(np.abs(tau - lead))), "p90": float(np.percentile(np.abs(tau - lead), 90))},
             "exit_angle_abs_err_deg": {"median": float(np.median(np.abs(wrap(th - _arr(d, "exit_travel"))))),
                                        "p90": float(np.percentile(np.abs(wrap(th - _arr(d, "exit_travel"))), 90))},
         }
     res["exit_forecast"] = ev
-    d0 = us[us["h"] == 0.0]
+    d0 = us[us["h"] == HZ[0]]
     if len(d0):
         sc = d0["scatter_pockets"].dropna().to_numpy(int)
         hist = np.bincount(sc, minlength=N_POCKETS) / max(len(sc), 1)
@@ -179,18 +186,19 @@ def main(argv=None):
     ap.add_argument("--obs", required=True, type=Path)
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--final-test", action="store_true")
+    ap.add_argument("--protocol", default="exit", choices=["exit", "early"])
     a = ap.parse_args(argv)
     a.out.mkdir(parents=True, exist_ok=True)
-    df = get_table(a.obs, a.out)
+    df = get_table(a.obs, a.out, protocol=a.protocol)
     if a.final_test:
         with (a.out / "bundle.pkl").open("rb") as f:
             B = pickle.load(f)
         with (a.out / "test_access.log").open("a") as f:
-            f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} final-test evaluation, version {__version__}\n")
+            f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} final-test evaluation, protocol {a.protocol}, version {__version__}\n")
         res = report(B, a.obs, df, "test")
         (a.out / "report_test.json").write_text(json.dumps(res, indent=1))
     else:
-        B = train(a.obs, a.out)
+        B = train(a.obs, a.out, protocol=a.protocol)
         res = report(B, a.obs, df, "val")
         (a.out / "report_val.json").write_text(json.dumps(res, indent=1))
 
