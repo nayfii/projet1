@@ -18,6 +18,7 @@ from ..wheel import WHEEL_ORDER
 from .predictor import DynamicPredictor, Prediction
 from .store import Store
 
+EXIT_CONFIRM_FRAMES = 4  # consecutive unique frames with the ball seen on the rotor (0.16 s at 25 fps)
 LOCK_AFTER_S = (1.0, 2.0, 3.0, 4.0, 5.0)
 PHASES = ("waiting", "stable_rotation", "deceleration", "track_exit", "bounces", "at_rest")
 
@@ -79,6 +80,7 @@ class LocalEngine:
         self._last_capture_t = None
         self._on_track_run = 0
         self._exit_run = 0
+        self._back_run = 0
         self._rest_pocket, self._rest_run = -1, 0
         self._since_pred = 0
         self._idle_since = None
@@ -94,7 +96,7 @@ class LocalEngine:
         st.last_prediction = st.frozen_prediction = None
         st.locks = {}
         self.obs.clear()
-        self._exit_run = self._rest_run = 0
+        self._exit_run = self._rest_run = self._back_run = 0
         self._rest_pocket = -1
         if self.store is not None and self.session_id is not None:
             st.spin_id = self.store.spin(self.session_id, t)
@@ -182,8 +184,9 @@ class LocalEngine:
         if st.phase in ("stable_rotation", "deceleration"):
             if ob.ball_zone == 2:
                 self._exit_run += 1
-                if self._exit_run >= 2:
+                if self._exit_run >= EXIT_CONFIRM_FRAMES:
                     st.phase, st.exit_t = "track_exit", ob.t
+                    self._back_run = 0
                     self._event(ob.t, "track_exit")
                     if self.store is not None and st.spin_id is not None:
                         self.store.spin_event(st.spin_id, exit_t=ob.t)
@@ -191,6 +194,13 @@ class LocalEngine:
                 self._exit_run = 0
             elif ob.ball_zone == 3:
                 st.phase, st.exit_t = "bounces", ob.t
+        if st.phase == "track_exit":
+            # a false alarm (reflection read as "ball on the rotor"): the ball is seen circling again
+            self._back_run = self._back_run + 1 if ob.ball_zone == 1 else (0 if ob.ball_zone in (2, 3) else self._back_run)
+            if self._back_run >= 3:
+                st.phase, st.exit_t, self._exit_run, self._back_run = "deceleration", None, 0, 0
+                self._event(ob.t, "track_exit_retracted")
+                return
         if st.phase in ("track_exit", "bounces"):
             if ob.ball_zone == 3 and ob.ball_pocket >= 0 and ob.pocket_score > 0.45:
                 st.phase = "bounces"

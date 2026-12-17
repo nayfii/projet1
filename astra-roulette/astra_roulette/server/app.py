@@ -296,6 +296,11 @@ async def ws_replay(ws: WebSocket):
         pass
 
 
+from .lab_routes import build_router  # noqa: E402
+
+app.include_router(build_router(ctx, ART, DATA))
+
+
 if UI_DIST.exists():
     app.mount("/assets", StaticFiles(directory=UI_DIST / "assets"), name="assets")
 

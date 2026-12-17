@@ -10,6 +10,10 @@
   region from the sliding buffer, numeric measurements and model outputs. Never: the rest of
   the screen, other windows, account or personal information. Requests use `store:false`.
   We do not claim any data-residency or retention guarantee on OpenAI's side.
+- **Selection sandbox**: a drawn grid inside the app. It highlights and logs; it never clicks, types, or sends anything
+  to another window, page or service. A reference screenshot chosen by the user stays in the browser memory (not uploaded).
+- **User experiment videos** are stored locally under the artifacts folder; independent-test results are hidden in the UI.
+- **Astra teacher**: only wheel-region frames of the first 5 s of train/validation clips, and numeric reports; never test clips.
 - **API key**: read from the `OPENAI_API_KEY` environment variable on the server process only;
   never sent to the UI, never logged, never written to disk; `.env` is git-ignored.
 - **Storage**: SQLite file on the local machine (sessions, predictions made *before* each

@@ -26,3 +26,13 @@ The API key present in the environment is **expired** (`expired_secret_key`). Ev
 path was therefore tested only against a scripted transport that replays the documented
 message shapes (`tests/test_astra.py`). No real Astra response has ever been received, so
 "with Astra vs without Astra" (model E) is **not measured**.
+
+## Teacher engine (Master Upgrade 2.0)
+`astra/teacher.py` uses the same documented features (Responses API, `video_read` with client execution, structured
+outputs, reasoning effort `max`) for offline work: clip annotation and report audits. GPT-6.3 Astra cannot be fine-tuned;
+nothing here changes its weights — its output only supervises local models (flags, abstention, proposals).
+Guards: consent switch, spending limit, per-run authorisation at least equal to the upper cost estimate, progressive
+stages (20 → 100 → 500 → full dataset locked until explicitly justified), cache by (video, prompt version), test split
+never sent, three consecutive API errors stop a run. Price table: 8 USD / 40 USD per million input / output tokens
+(pricing page, 2026-12-17), editable. Cost before any real call: 0.30–1.10 USD per video **assumed, not measured**.
+Status: never run against the real API.

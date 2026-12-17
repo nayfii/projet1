@@ -8,6 +8,8 @@ export interface Prediction {
   sector: Record<string, Sector>; arc_deg: number[]; time_to_exit_s: number | null; entropy_bits: number;
   quality: Record<string, number>; frozen: boolean;
 }
+export interface Lock { after_s: number; available: boolean; reason?: string; abstained?: boolean; top?: number[]; probs?: number[]; content_t: number;
+  sector5?: Sector; compute_ms?: number }
 export interface Lat { median: number; p95: number; p99: number; n: number }
 export interface Snapshot {
   type: string; t: number; phase: string; duplicate: boolean; kind: "live" | "replay";
@@ -15,6 +17,8 @@ export interface Snapshot {
   prediction: Prediction | null;
   prediction_supervised?: { probs: number[]; abstained: boolean; top: number[]; action: string; advice_age_s: number };
   result_number: number | null;
+  spin?: { started_t: number | null; elapsed_s: number | null; time_origin: string; id: number | null };
+  locks?: Lock[];
   stats: { frames: number; unique_frames: number; dropped_frames: number; capture_fps: number; native_fps: number; scene_recalibrations: number };
   events: { t: number; event: string; number?: number }[];
   astra: { status: string; supervised: boolean; action: string | null };

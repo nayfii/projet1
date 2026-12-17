@@ -19,7 +19,9 @@ astra_roulette/
   evaluation/   top-k, sectors, log loss, Brier, calibration, tests against chance
   experiments/  training + validation, Replay-as-Live backtest, locked final test
   live/         fast local engine, dynamic predictor, replay source, SQLite store
-  astra/        GPT-6.3 Astra client, sliding video buffer, supervision engine (E)
+  astra/        GPT-6.3 Astra client, sliding video buffer, supervision engine (E), teacher engine (annotation, budget)
+  lab/          user experiments (import, per-session split)
+  bench/        latency benchmark
   server/       FastAPI + WebSocket (loopback)
 ui/             React + TypeScript desktop UI (Live, Training, Astra, Research)
 desktop/        Electron shell (not yet run on macOS / Windows)
@@ -54,6 +56,18 @@ pick that window in the system dialog, then **Démarrer l'analyse**. Without a l
 
 Astra (optional): export `OPENAI_API_KEY` before starting the server and enable the consent
 switch in the Astra tab. See [`docs/ASTRA_API.md`](docs/ASTRA_API.md) and [`docs/SECURITY.md`](docs/SECURITY.md).
+
+## Early-prediction study, latency benchmark, UI check
+```bash
+python -m astra_roulette.experiments.run --obs data/derived/obs --out runs/early1 --protocol early          # 1-5 s of observation
+python -m astra_roulette.bench.latency --data data --calib artifacts/calibration.npz --bundle artifacts/bundle.pkl --out artifacts/report_latency.json
+cd ui && node ../scripts/ui_e2e.cjs data/S1/S1_INPUT_1.mp4 data/S1/S1_OUTPUT_1.mp4 /tmp/shots                 # server must be running
+```
+Reports read by the UI live in the artifacts folder (`report_early_val.json`, `report_early_test.json`,
+`report_early_spinlevel.json`, `dataset_audit.json`, `report_latency.json`).
+
+Tabs: **Live** (capture / replay), **Sandbox** (automatic selection on a simulated grid), **Performance 1–5 s**,
+**Training Center** (import your own experiments), **Astra Training** (budget, staged annotation), **Astra Intelligence**, **Research Center**.
 
 ## Tests
 ```bash

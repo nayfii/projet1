@@ -1,3 +1,4 @@
+import { publishSnapshot } from "./bus";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Snapshot } from "./types";
 
@@ -41,6 +42,7 @@ export function useLive(videoRef: React.RefObject<HTMLVideoElement>) {
     const s = m as Snapshot;
     if (s.capture_ms != null) counters.current.rt = 0.8 * counters.current.rt + 0.2 * (tRecv - s.capture_ms);
     requestAnimationFrame(() => { counters.current.disp = 0.8 * counters.current.disp + 0.2 * (performance.now() - tRecv); });
+    publishSnapshot(s, tRecv);
     setSnap(s);
     if (!s.duplicate) {
       setHistory((h) => {
