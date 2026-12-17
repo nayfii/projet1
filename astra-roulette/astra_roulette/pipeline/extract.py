@@ -51,6 +51,16 @@ def read_result(obs: np.ndarray, native_fps: float = 25.0) -> dict:
 
 
 def process_spin(args) -> tuple[str, int, float]:
+    try:
+        return _process_spin(args)
+    except Exception as e:  # one unreadable recording must not stop the whole run
+        key, _, _, out = args
+        with (Path(out) / "failed.log").open("a") as f:
+            f.write(f"{key.name}\t{type(e).__name__}: {e}\n")
+        return key.name, -1, 0.0
+
+
+def _process_spin(args) -> tuple[str, int, float]:
     global _cal
     key, data, calib, out = args
     dest = Path(out) / f"{key.name}.npz"

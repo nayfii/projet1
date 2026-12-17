@@ -83,7 +83,16 @@ class FrameTracker:
         if (abs(s0 / base[0] - 1) < 0.04 and abs(coarse[2]) < 0.025 * w and abs(coarse[3]) < 0.025 * w
                 and abs(base[0] / base[1] - 1) < 0.01):
             return (base[0], base[1], 0.0, 0.0)
-        return self._refine_on_rim(frame_bgr, coarse)
+        return self._sane(self._refine_on_rim(frame_bgr, coarse), w, h)
+
+    def _sane(self, reg, w, h):
+        """A framing is usable only if most of the wheel lies inside the picture."""
+        if reg is None or not (0.2 < reg[0] < 5 and 0.2 < reg[1] < 5):
+            return None
+        ring = self.calib.ring.transformed(*reg)
+        x, y = ring.from_polar(1.0, np.arange(0, 360, 10.0))
+        inside = (x >= 0) & (x < w) & (y >= 0) & (y < h)
+        return reg if inside.mean() >= 0.6 else None
 
     def _refine_on_rim(self, frame_bgr: np.ndarray, coarse):
         """Maximise brightness along the rotor rim (a thin bright static ellipse)."""
