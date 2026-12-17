@@ -45,7 +45,7 @@ class DynamicPredictor:
 
     def predict(self, obs_past: np.ndarray, T: float) -> Prediction:
         """`obs_past` must only contain frames already received (the caller's buffer)."""
-        feat = features_at(obs_past, T)
+        feat = features_at(obs_past, T, getattr(self.bundle, "track", None))
         if feat is None:
             return Prediction(t=T, abstained=True, reason="insufficient or unreliable observations")
         df = pd.DataFrame([feat])

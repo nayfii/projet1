@@ -18,7 +18,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from ..dataset.split import SpinKey
+from ..dataset.split import SpinKey, spins
+from ..physics.kinematics import find_exit
+from ..physics.track import TrackModel, calibrate_track
 from ..evaluation.metrics import evaluate, summary_line, uniform_probs
 from ..wheel import N_POCKETS
 from .. import __version__
@@ -28,11 +30,31 @@ from ..models.physics import PhysicsModel
 from ..models.samples import HORIZONS, build_table, load_spin, truncate
 
 
-def get_table(obs_dir: Path, out: Path) -> pd.DataFrame:
+def get_track(obs_dir: Path, out: Path, log=print) -> TrackModel:
+    """Track model, fitted on TRAIN spins only, cached next to the samples."""
+    cache = out / "track.pkl"
+    if cache.exists():
+        with cache.open("rb") as f:
+            return pickle.load(f)
+    sp = []
+    for k in spins("train"):
+        try:
+            d = load_spin(obs_dir, k)
+        except FileNotFoundError:
+            continue
+        d["t_exit"], d["exit_deg"] = find_exit(d["obs"])
+        sp.append(d)
+    tm = calibrate_track(sp, log=log)
+    with cache.open("wb") as f:
+        pickle.dump(tm, f)
+    return tm
+
+
+def get_table(obs_dir: Path, out: Path, keys=None) -> pd.DataFrame:
     cache = out / "samples.pkl"
     if cache.exists():
         return pd.read_pickle(cache)
-    df = build_table(obs_dir)
+    df = build_table(obs_dir, track=get_track(obs_dir, out))
     df.to_pickle(cache)
     return df
 
@@ -56,6 +78,7 @@ class Bundle:
 
     def __init__(self):
         self.models, self.dens, self.info = {}, {}, {}
+        self.track = None
 
     def predict(self, df: pd.DataFrame, seqs: np.ndarray | None = None) -> dict:
         s, z, b = _arr(df, "s"), _arr(df, "zero_deg"), _arr(df, "ball_deg")
@@ -75,11 +98,13 @@ def train(obs_dir: Path, out: Path, log=print) -> Bundle:
     tr, va = us[us["split"] == "train"].reset_index(drop=True), us[us["split"] == "val"].reset_index(drop=True)
     yv = va["final_pocket"].to_numpy(int)
     B = Bundle()
-    spins = df.drop_duplicates("spin")
+    B.track = get_track(obs_dir, out)
+    B.info["track"] = {**B.track.to_dict()} if hasattr(B.track, "to_dict") else {}
+    spin_rows = df.drop_duplicates("spin")
     B.info["dataset"] = {
-        "spins_total": int(len(spins)),
+        "spins_total": int(len(spin_rows)),
         "spins_usable": int(us["spin"].nunique()),
-        "spins_no_result_or_exit": int(len(spins) - us["spin"].nunique()),
+        "spins_no_result_or_exit": int(len(spin_rows) - us["spin"].nunique()),
         "samples": {sp: {str(h): int(((us["split"] == sp) & (us["h"] == h)).sum()) for h in HORIZONS} for sp in ("train", "val", "test")},
     }
     log(json.dumps(B.info["dataset"]))
@@ -114,6 +139,13 @@ def train(obs_dir: Path, out: Path, log=print) -> Bundle:
     B.info["C_temporal"] = {"val_log_loss": best[0], "uniform_mix": best[1], "train_seconds": time.time() - t0,
                             "val_ce_history": C.history[::5]}
     log("C " + json.dumps(B.info["C_temporal"]))
+    # primary model = best validation log loss; if none beats uniform, the live engine abstains
+    uni = float(np.log(N_POCKETS))
+    cand = {k: B.info[k]["val_log_loss"] for k in ("A_physics", "B_ml", "D_hybrid", "C_temporal")}
+    B.info["primary_model"] = min(cand, key=cand.get)
+    B.info["uniform_log_loss"] = uni
+    B.info["beats_uniform_on_val"] = {k: bool(v < uni - 1e-4) for k, v in cand.items()}
+    log("primary " + B.info["primary_model"] + " " + json.dumps(cand))
     with (out / "bundle.pkl").open("wb") as f:
         pickle.dump(B, f)
     return B

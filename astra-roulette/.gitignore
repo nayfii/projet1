@@ -8,3 +8,4 @@ dist/
 .env
 *.npz
 !calibration/*.npz
+artifacts/
