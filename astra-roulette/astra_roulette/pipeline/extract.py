@@ -58,6 +58,8 @@ def process_spin(args) -> tuple[str, int, float]:
         z = np.load(dest)
         return key.name, int(z["pocket"]), float(z["share"])
     if _cal is None:
+        import cv2
+        cv2.setNumThreads(1)  # one process per core; avoid thread oversubscription
         _cal = Calibration.load(calib)
     tr = FrameTracker(_cal)
     rows, n_in, t_off = [], 0, 0.0

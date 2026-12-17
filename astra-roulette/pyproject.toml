@@ -1,0 +1,18 @@
+[project]
+name = "astra-roulette"
+version = "0.1.0"
+description = "Experimental research software: live video analysis of a roulette wheel"
+requires-python = ">=3.11"
+dependencies = [
+  "numpy", "scipy", "pandas", "opencv-python-headless", "scikit-learn", "torch",
+  "fastapi", "uvicorn[standard]", "httpx",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.setuptools.packages.find]
+include = ["astra_roulette*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
