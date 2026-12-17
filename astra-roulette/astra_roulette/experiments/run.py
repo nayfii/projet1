@@ -69,27 +69,7 @@ def sequences(obs_dir: Path, df: pd.DataFrame) -> np.ndarray:
     return np.stack(out) if out else np.zeros((0, 75, 5), np.float32)
 
 
-def _arr(df, c):
-    return df[c].to_numpy(float)
-
-
-class Bundle:
-    """Fitted models + their density layers; `predict` returns {model: (n,37) pocket probs}."""
-
-    def __init__(self):
-        self.models, self.dens, self.info = {}, {}, {}
-        self.track = None
-
-    def predict(self, df: pd.DataFrame, seqs: np.ndarray | None = None) -> dict:
-        s, z, b = _arr(df, "s"), _arr(df, "zero_deg"), _arr(df, "ball_deg")
-        out = {"chance": uniform_probs(len(df))}
-        for name in ("A_physics", "B_ml", "D_hybrid"):
-            if name in self.models:
-                mu = self.models[name].predict_mu(df)
-                out[name] = self.dens[name].pocket_probs(mu, s, z, b, _arr(df, "abs_w"))
-        if "C_temporal" in self.models and seqs is not None:
-            out["C_temporal"] = self.models["C_temporal"].pocket_probs(seqs, s, z, b, self.info["C_temporal"]["uniform_mix"])
-        return out
+from ..models.bundle import Bundle, _arr  # noqa: E402  (kept in its own module so pickles load anywhere)
 
 
 def train(obs_dir: Path, out: Path, log=print) -> Bundle:

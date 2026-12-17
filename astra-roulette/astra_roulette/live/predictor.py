@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from threadpoolctl import threadpool_limits
 
 from ..evaluation.metrics import best_sector
 from ..models.learned import sequence_features
@@ -50,8 +51,10 @@ class DynamicPredictor:
             return Prediction(t=T, abstained=True, reason="insufficient or unreliable observations")
         df = pd.DataFrame([feat])
         seqs = sequence_features(obs_past, feat)[None] if self.model == "C_temporal" else None
-        probs = self.bundle.predict(df, seqs)[self.model][0]
-        tau, _ = self.bundle.models["A_physics"].predict_exit(df)
+        # single-row inference: one thread (thread pools cost far more than the computation itself)
+        with threadpool_limits(limits=1):
+            probs = self.bundle.predict(df, seqs, only=self.model)[self.model][0]
+            tau, _ = self.bundle.models["A_physics"].predict_exit(df)
         ent = float(-(probs * np.log2(np.clip(probs, 1e-12, 1))).sum())
         order = np.argsort(-probs, kind="stable")
         pr = Prediction(
