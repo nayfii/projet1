@@ -103,6 +103,8 @@ export function Outcome({ outcome: initial }: { outcome: ConscienceOutcome }) {
         </Line>
       );
     case "where":
+      // Somebody who may only read: nowhere to choose, said as such.
+      if (outcome.choices.length === 0) return <Line title={t("nowhere")}>{fact(outcome.draft.content)}</Line>;
       return (
         <Line title={t("askWhere")}>
           {fact(outcome.draft.content)}

@@ -30,6 +30,9 @@ Details stay in the domain docs and docs/STATUS.md; this is the chronological tr
   now allow for both. The third, `tools.spec.ts` setup, is **not explained**: signed in at once, its welcome form ("Votre
   nom") did not show for 88 s; not reproduced in 234 openings under load, nor in 3 replays beside the same neighbour
   story. If it comes back, read its trace (`--trace retain-on-failure`): the error page shows another page of the browser.
+- **A person who may only read** and says "Retiens que…" got "Où dois-je le ranger ?" with nowhere to choose: told
+  plainly now that nothing was saved and whom to ask (`memory.spec.ts`). Also looked at: a company with nothing yet, the
+  link to one entry, the keyboard order, reduced motion: fine.
 - **Library security releases** and Studio: a task opened the instant it is created no longer shows "introuvable";
   "is typing" and messages of a group conversation whose live event was lost are caught up. DEPENDENCIES_AND_BLOCKERS.
 - **Not verified**: the upkeep's judgment with a real model (no provider credit here): the tests use a simulated one.

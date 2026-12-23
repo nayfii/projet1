@@ -3468,6 +3468,7 @@
       "undoneBack": "Annulé, la valeur précédente est revenue.",
       "askWhere": "Où dois-je le ranger ?",
       "askWhereDocument": "Où dois-je ranger ce document ?",
+      "nowhere": "Vous pouvez lire les mémoires de votre entreprise, pas y écrire. Je n’ai rien enregistré : demandez à un responsable de l’ajouter.",
       "whereOther": "Autre…",
       "whereSearch": "Chercher une mémoire",
       "whereNone": "Aucune mémoire de ce nom.",

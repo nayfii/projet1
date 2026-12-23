@@ -3468,6 +3468,7 @@
       "undoneBack": "Undone, the previous value is back.",
       "askWhere": "Where should I file this?",
       "askWhereDocument": "Where should I file this document?",
+      "nowhere": "You can read your company’s memories but not write in them. I saved nothing: ask someone in charge to add it.",
       "whereOther": "Other…",
       "whereSearch": "Find a memory",
       "whereNone": "No memory with that name.",

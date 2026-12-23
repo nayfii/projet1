@@ -213,6 +213,11 @@ test("Nathalie, without access to Client A, gets nothing from it: pages, links o
   await expect(p.getByTestId("conscience-clients")).toHaveCount(0);
   await expect(p.getByRole("main")).not.toContainText("Client A");
   await shot(p, "40-member-memory");
+  // Nowhere to write: said plainly, never a question without an answer.
+  await p.getByRole("main").getByRole("textbox").first().fill("Retiens que l'atelier est fermé le 24 décembre.");
+  await p.keyboard.press("Enter");
+  await expect(p.getByTestId("conscience-outcome")).toContainText("Je n’ai rien enregistré");
+  await expect(p.getByTestId("conscience-where")).toHaveCount(0);
 
   // The exact addresses of Client A's memory and document: "page not found", nothing revealed.
   for (const url of [clientSpaceUrl, documentUrl]) {
