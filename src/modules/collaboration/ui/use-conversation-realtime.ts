@@ -3,6 +3,7 @@
 import * as React from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import type { createBrowserSupabase } from "@/lib/supabase/client";
+import type { Shown } from "@/modules/conversations/ui/timeline-messages";
 
 /**
  * Real time for one conversation (Supabase Realtime):
@@ -10,25 +11,33 @@ import type { createBrowserSupabase } from "@/lib/supabase/client";
  *   only hears about messages they may see);
  * - who is here and who is typing (Presence on the private channel "conversation:<id>", which only
  *   the conversation's participants may join).
+ * An event can be lost for good (a phone asleep, a connection dropped, the live service restarting): when the
+ * channel joins, the network is back, the page is shown again and every 45 seconds, `shown()` says what this
+ * browser holds and the ids it lacks are read (RLS: only messages this person may see) and announced like any other.
  */
+const CATCH_UP_MS = 45_000;
+
 export function useConversationRealtime({
   conversationId,
   meId,
   onMessage,
   onParticipants,
+  shown,
 }: {
   conversationId: string | null;
   meId: string;
   /** `fromWorkflow`: posted by a workflow ("Publier dans une conversation"), not by anyone here. */
   onMessage: (messageId: string, fromWorkflow: boolean) => void;
   onParticipants: () => void;
+  /** What this browser shows, to find what it missed; null when there is nothing to catch up (alone here). */
+  shown: () => Shown | null;
 }) {
   const [online, setOnline] = React.useState<Set<string>>(new Set());
   const [typing, setTyping] = React.useState<Set<string>>(new Set());
   const channelRef = React.useRef<RealtimeChannel | null>(null);
-  const handlers = React.useRef({ onMessage, onParticipants });
+  const handlers = React.useRef({ onMessage, onParticipants, shown });
   React.useEffect(() => {
-    handlers.current = { onMessage, onParticipants };
+    handlers.current = { onMessage, onParticipants, shown };
   });
 
   React.useEffect(() => {
@@ -36,6 +45,31 @@ export function useConversationRealtime({
     let supabase: ReturnType<typeof createBrowserSupabase> | null = null;
     let channel: RealtimeChannel | null = null;
     let cancelled = false;
+    let asking = false;
+    const catchUp = async () => {
+      const known = handlers.current.shown();
+      if (!supabase || !known || asking || cancelled || document.visibilityState === "hidden" || navigator.onLine === false) return;
+      asking = true;
+      try {
+        const later = `and(seq.gt.${known.lastSeq},superseded_at.is.null)`;
+        const { data } = await supabase
+          .from("messages")
+          .select("id, status")
+          .eq("conversation_id", conversationId)
+          .or(known.unfinished.length ? `${later},id.in.(${known.unfinished.join(",")})` : later)
+          .order("seq")
+          .limit(50);
+        if (cancelled) return;
+        // An answer still being written here as there has nothing new to say.
+        for (const m of data ?? []) if (m.status !== "streaming" || !known.unfinished.includes(m.id)) handlers.current.onMessage(m.id, false);
+      } finally {
+        asking = false;
+      }
+    };
+    const back = () => void catchUp();
+    const timer = setInterval(back, CATCH_UP_MS);
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("online", back);
     void (async () => {
       // The Supabase browser client is loaded once the conversation is there, not with it.
       const { createBrowserSupabase } = await import("@/lib/supabase/client");
@@ -60,13 +94,19 @@ export function useConversationRealtime({
           setTyping(new Set(Object.entries(state).filter(([key, metas]) => key !== meId && metas.some((m) => m.typing)).map(([key]) => key)));
         })
         .subscribe((status) => {
-          if (status === "SUBSCRIBED") void ch.track({ typing: false });
+          if (status !== "SUBSCRIBED") return;
+          void ch.track({ typing: false });
+          // Joined, or joined again: what was written meanwhile announced itself to nobody here.
+          void catchUp();
         });
       channel = ch;
       channelRef.current = ch;
     })();
     return () => {
       cancelled = true;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", back);
+      window.removeEventListener("online", back);
       channelRef.current = null;
       if (channel && supabase) void supabase.removeChannel(channel);
     };

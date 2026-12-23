@@ -65,3 +65,12 @@ export function mergeMessages(list: TimelineMessage[], requested: string[], fres
   }
   return next.sort((a, b) => a.seq - b.seq);
 }
+
+/** What a browser shows of a conversation: its last saved message, and the answers it saw being written. */
+export type Shown = { lastSeq: number; unfinished: string[] };
+
+/** The message being sent and the answer streaming in this browser are left to the stream. */
+export function shownOf(list: TimelineMessage[], live: string | null): Shown {
+  const saved = list.filter((m) => m.id !== "pending-user" && m.id !== live && Number.isSafeInteger(m.seq) && m.seq < Number.MAX_SAFE_INTEGER);
+  return { lastSeq: saved.reduce((last, m) => Math.max(last, m.seq), 0), unfinished: saved.filter((m) => m.status === "streaming").map((m) => m.id) };
+}

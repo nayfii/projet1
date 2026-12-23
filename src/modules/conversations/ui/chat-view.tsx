@@ -48,7 +48,7 @@ import { ScheduleOffer } from "@/modules/workflows/ui/schedule-offer";
 import { ChatWorkspace, useArtifactPanelReady } from "./chat-workspace";
 import { createComposerText } from "./composer-text";
 import { DRAFT_KEY, writeLocal } from "./chat-storage";
-import { confirmPending, mergeMessages, pendingUserMessage } from "./timeline-messages";
+import { confirmPending, mergeMessages, pendingUserMessage, shownOf } from "./timeline-messages";
 import { useTimelineScroll } from "./use-timeline-scroll";
 import type { ResearchTarget } from "@/modules/research/ui/research-dialog";
 import type { ResearchPlan } from "@/modules/research/types";
@@ -344,25 +344,31 @@ export function ChatView(props: Props) {
       flushing.current = true;
       const target = conversationId;
       setTimeout(async () => {
-        while (incoming.current.size > 0) {
-          const ids = [...incoming.current].slice(0, 50);
-          ids.forEach((x) => incoming.current.delete(x));
-          const fresh = await runAction(() => loadTimelineMessagesAction({ conversationId: target, ids }));
-          if (!fresh) {
-            // Offline: these messages are fetched with the next ones.
-            ids.forEach((x) => incoming.current.add(x));
-            break;
+        try {
+          while (incoming.current.size > 0) {
+            const ids = [...incoming.current].slice(0, 50);
+            ids.forEach((x) => incoming.current.delete(x));
+            const fresh = await runAction(() => loadTimelineMessagesAction({ conversationId: target, ids }));
+            if (!fresh) {
+              // Offline: these messages are fetched with the next ones.
+              ids.forEach((x) => incoming.current.add(x));
+              break;
+            }
+            if (mounted.current) setMessages((list) => mergeMessages(list, ids, fresh, liveRef.current, props.me.id));
+            // A colleague mentions this person ("@Olivier"): a short notice, besides the highlighted message.
+            const mine = myTokenRef.current;
+            const called = mine ? fresh.find((m) => m.role === "user" && m.author && m.author.id !== props.me.id && mentionsPerson(m.content, mine)) : undefined;
+            if (called && mounted.current) toast(tCollab("mentionedYou", { name: called.author!.name ?? tCollab("someone") }));
           }
-          if (mounted.current) setMessages((list) => mergeMessages(list, ids, fresh, liveRef.current, props.me.id));
-          // A colleague mentions this person ("@Olivier"): a short notice, besides the highlighted message.
-          const mine = myTokenRef.current;
-          const called = mine ? fresh.find((m) => m.role === "user" && m.author && m.author.id !== props.me.id && mentionsPerson(m.content, mine)) : undefined;
-          if (called && mounted.current) toast(tCollab("mentionedYou", { name: called.author!.name ?? tCollab("someone") }));
+        } finally {
+          // Whatever happened, the next message is still listened to.
+          flushing.current = false;
         }
-        flushing.current = false;
       }, 250);
     },
     onParticipants: () => void refreshParticipants(),
+    // Alone, this browser already shows everything; while a message is being sent, the stream brings what is new.
+    shown: () => (group && !busy ? shownOf(messages, liveRef.current) : null),
   });
   const typingNames = [...typing].map((id) => participants.find((p) => p.userId === id)?.name).filter((n): n is string => Boolean(n));
 

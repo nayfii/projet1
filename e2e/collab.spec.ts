@@ -18,6 +18,8 @@ test.describe.configure({ mode: "serial" });
 const contexts: BrowserContext[] = [];
 let ownerPage: Page, olivierPage: Page, nathaliePage: Page;
 let conversationUrl: string;
+/** While true, nothing announced live reaches Nathalie's browser (a connection asleep, an event lost). */
+let nathalieDeaf = false;
 
 test.beforeAll(async ({ browser }: { browser: Browser }) => {
   const open = async () => {
@@ -26,6 +28,14 @@ test.beforeAll(async ({ browser }: { browser: Browser }) => {
     return context.newPage();
   };
   [ownerPage, olivierPage, nathaliePage] = [await open(), await open(), await open()];
+  await nathaliePage.routeWebSocket(/\/realtime\//, (ws) => {
+    const server = ws.connectToServer();
+    server.onMessage((message) => {
+      const text = message.toString();
+      if (nathalieDeaf && text.includes("postgres_changes") && !text.includes("phx_reply")) return;
+      ws.send(message);
+    });
+  });
 });
 test.afterAll(async () => Promise.all(contexts.map((c) => c.close())));
 
@@ -185,6 +195,22 @@ test("\"Coucou Olivier, …\" mentions him: highlighted for him, with a notice; 
   await shot(olivierPage, "63b-mentioned");
   // In a group, the AI's answers sit in a bubble on the left too.
   await expect(answers(olivierPage).first().getByTestId("ai-bubble")).toBeVisible();
+});
+
+test("a message whose live announcement was lost is caught up when the page is shown again", async () => {
+  nathalieDeaf = true;
+  const lost = "Les chiffres de mars sont dans le dossier partagé.";
+  await groupComposer(olivierPage).fill(lost);
+  await olivierPage.getByRole("button", { name: "Envoyer" }).click();
+  await expect(userMessages(olivierPage).last()).toContainText(lost);
+  await nathaliePage.waitForTimeout(1_500);
+  await expect(nathaliePage.getByText(lost)).toHaveCount(0);
+  // Back on the page: what was missed is read, once, without a reload.
+  await expect(async () => {
+    await nathaliePage.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await expect(nathaliePage.getByText(lost)).toHaveCount(1, { timeout: 2_000 });
+  }).toPass({ timeout: 15_000 });
+  nathalieDeaf = false;
 });
 
 test("@Claude answers with only what both can access: Client A's memory is left out", async () => {
