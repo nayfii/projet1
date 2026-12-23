@@ -1847,3 +1847,40 @@ hydrated with the page in its own Suspense boundary, where before the skeleton w
 later in a separate short task that TBT did not count. The longest task does not move. Desktop not re-measured: the page's
 JavaScript is unchanged (386 KB) and the server reads are two indexed queries in a boundary that streams beside the others.
 
+### 7.27 Lighter first loads; Conscience, the page of a memory, Plugins (2026-12-23)
+
+**What changed.** The workflows' home no longer loads the editor (React Flow) for one helper; the chat no longer loads a
+memory's page for one card; windows opened now and then bring their code when opened (`components/ui/when-opened.tsx`);
+`Swap` in CSS without motion/react; zod no longer sent to every page for one setting (`components/runtime/browser-config.tsx`,
+−31 KB); Conscience, a memory's page and Plugins redrawn with fewer elements.
+
+**How.** Two production builds side by side on one machine and one database: 8547cac (before) and 8949674 (after),
+alternated page by page, first visit with an empty cache. Medians of 7 (desktop) and 5 (low end: processor ÷ 4, Fast 3G,
+390 px). The machine is slower than the one of §7.1–7.26: compare the two columns, not with earlier sections.
+
+| Desktop, before → after | JavaScript (KB) | LCP (ms) | TBT (ms) | Budget |
+|---|---|---|---|---|
+| Home | 373.6 → **354.0** | 804 → 792 | 18 → 13 | 425 |
+| Conscience | 428.3 → **374.0** | 280 → 276 | 29 → 15 | 425 |
+| One memory | 462.8 → **431.4** | 820 → 296 | 23 → 25 | 425 (405 KB for the page itself; see below) |
+| Workflows | 460.5 → **397.7** | 276 → 252 | 23 → 18 | 425 |
+| Workflow editor | 477.7 → **473.7** | 276 → 284 | 22 → 10 | 475 |
+| New chat | 583.7 → **470.0** | 272 → 260 | 34 → 18 | 590 |
+| A conversation | 556.5 → **469.7** | 288 → 308 | 25 → 29 | 590 |
+| Plugins | 397.1 → **365.2** | 268 → 252 | 21 → 10 | 425 |
+| Meetings | 391.9 → **360.0** | 508 → 504 | 6 → 5 | 425 |
+| Profile | 463.6 → **383.3** | 784 → 764 | 38 → 26 | 425 |
+
+| Low end, before → after | JavaScript (KB) | LCP (ms) | TBT (ms) | Longest task (ms) |
+|---|---|---|---|---|
+| Conscience | 428.3 → 347.8 | 1,764 → 1,740 | 516 → 442 | 211 → 250 |
+| Workflows | 433.3 → 371.5 | 1,724 → 1,748 | 365 → 355 | 185 → 192 |
+| A conversation | 556.5 → 443.5 | 1,816 → 1,808 | 753 → 488 | 257 → 185 |
+| New chat | 556.5 → 443.8 | 1,740 → 1,744 | 682 → 536 | 263 → 191 |
+
+On desktop 26 KB of each member page (two files: a resizing panel and the animated numbers) arrive in the background about
+1.7 s after the start, once the page is quiet; the page itself is what the low-end table shows. CLS 0 everywhere. No
+median worse by 20 %; Conscience's longest task at low end is 18 % longer (its total blocking time is
+14 % shorter). HTML +1 to +3 KB per page (new texts). Not measured again: typing, streaming, the sidebar and the canvas,
+whose code did not change. The catch-up of a group conversation adds one small read (ids only) when the channel joins and
+every 45 seconds while the page is shown; alone in a conversation, nothing.

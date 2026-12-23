@@ -105,7 +105,9 @@ test("our console's companies list draws 50 rows at a time; the search looks thr
   await admin.goto("/platform/companies");
   const rows = admin.getByRole("row");
   await expect(rows).toHaveCount(51);
-  await expect(admin.getByText(`50 sur ${n} entreprises`)).toBeVisible();
+  // Other stories create companies at the same time: at least the ones counted before the page was opened.
+  const shown = await admin.getByText(/^50 sur [\d\s]+ entreprises$/).innerText();
+  expect(Number(shown.replace(/^50 sur|\D/g, ""))).toBeGreaterThanOrEqual(Number(n));
   await admin.getByRole("button", { name: "Afficher plus" }).click();
   await expect(rows).toHaveCount(101);
   // The oldest company is far down the list, but the search finds it.

@@ -315,7 +315,7 @@ Missions 14–17: **docs/CHAT_PARITY.md** (2026-11-29). The statuses below stay 
 
 | ID | Requirement | Source | Status | Evidence | Gaps / problems | Dependencies | Proposed solution | Mission |
 |---|---|---|---|---|---|---|---|---|
-| COL-01 | Group conversation ("Ajouter"), real time, presence, authorship | §4.4 | Functional and tested | `collaboration/*`, Supabase Realtime; i:collaboration; e:collab (two browsers) | Realtime on the hosted project never checked | Hosted Realtime | Check in Aperçu after launch (OPS-10) | 30 |
+| COL-01 | Group conversation ("Ajouter"), real time, presence, authorship | §4.4 | Functional and tested | `collaboration/*`, Supabase Realtime; i:collaboration; e:collab (two browsers, a lost live event caught up, 2026-12-23) | Realtime on the hosted project never checked | Hosted Realtime | Check in Aperçu after launch (OPS-10) | 30 |
 | COL-02 | The AI answers only when mentioned; natural mentions; colleague mentions | §4.4; §11 | Functional and tested | `collaboration/mentions.ts`; u:natural-mentions; e:collab, step13 | — | — | — | — |
 | COL-03 | History on join (from arrival) + "Share history" timeline selector | §4.4 | Functional and tested | i:collaboration; e:collab | The title is visible to people who join | — | — | — |
 | COL-04 | AI context = history all can see + intersection of permissions, with indicator | §4.4; §10 step 9 | Functional and tested | `conversation_shared_spaces`; e:collab "@Claude answers with only what both can access" | — | — | — | — |

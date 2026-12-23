@@ -98,9 +98,10 @@ capability offered) or `[[plugin:<capability> {json}]]`.
 ## The catalogue (Mission 20, 2026-11-29)
 
 The Plugins page (`ui/catalog.tsx`) is a catalogue by **category** (Messagerie et agenda, Communication d'équipe,
-Documents et connaissances, Design, CRM et ventes, Gestion de projets, Réunions en ligne). Each card: the
-logo (or the initial for an entry we draw no logo for), what Cendr does in one line, **the permissions in
-plain words** from the descriptors ("Lecture : vos e-mails · votre agenda…", "Écriture : brouillons et envois
+Documents et connaissances, Design, CRM et ventes, Gestion de projets, Réunions en ligne). Since 2026-12-23 each app is
+one line of a list (it was a card): the logo (or the initial for an entry we draw no logo for), what Cendr does, its
+state and the one thing to do. In its "Détails": what it can do, its limits and **the permissions in plain words** from
+the descriptors ("Lecture : vos e-mails · votre agenda…", "Écriture : brouillons et envois
 d'e-mails… · toujours après votre confirmation"), and **its state for this person**:
 
 | State | When |

@@ -23,7 +23,15 @@ Details stay in the domain docs and docs/STATUS.md; this is the chronological tr
 - **Also fixed**: coming back with the browser's Back button to a conversation just started showed the empty "Nouvelle
   conversation" for an instant, and closed a menu opened meanwhile: the usual waiting screen now
   (`new-chat-view.tsx`; the launch story checks it).
-- **Tests**: TESTS_LINE
+- **Tests**: typecheck and lint clean, unit 1,373 / 1,373, build clean; integration 694 passed / 6 skipped before the library
+  releases, and CI's `database` job green after them (8949674). Last full e2e on 8949674 (render worker running): 296
+  passed, 3 failed, 24 skipped, 5 did not run (the rest of the failed serial story). Two failures were the environment
+  (the local limit of 30 sign-in e-mails per 5 minutes; a company count that other stories were changing): the stories
+  now allow for both. The third, `tools.spec.ts` setup, is **not explained**: signed in at once, its welcome form ("Votre
+  nom") did not show for 88 s; not reproduced in 234 openings under load, nor in 3 replays beside the same neighbour
+  story. If it comes back, read its trace (`--trace retain-on-failure`): the error page shows another page of the browser.
+- **Library security releases** and Studio: a task opened the instant it is created no longer shows "introuvable";
+  "is typing" and messages of a group conversation whose live event was lost are caught up. DEPENDENCIES_AND_BLOCKERS.
 - **Not verified**: the upkeep's judgment with a real model (no provider credit here): the tests use a simulated one.
 - **Next**: the two migrations on the hosted database (founder's approval); then what waits on the founder.
 

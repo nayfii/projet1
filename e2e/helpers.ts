@@ -58,12 +58,13 @@ export async function signIn(page: Page, email: string) {
   await page.goto("/login");
   const here = new URL(page.url()).origin;
   await page.getByLabel("Adresse e-mail").fill(email);
-  // One link per second and per address: two stories signing in with our team's account at once, the second asks again.
+  // One link per second and per address, and thirty every five minutes for the whole machine (supabase/config.toml, the
+  // limits of the hosted project too: never raised for the tests). Refused, the link is asked for again.
   await expect(async () => {
     const ask = page.getByRole("button", { name: "Recevoir mon lien" });
     if (await ask.isVisible()) await ask.click();
     await expect(page.getByRole("heading", { name: "Vérifiez votre boîte mail" })).toBeVisible({ timeout: 5_000 });
-  }).toPass({ timeout: 30_000, intervals: [1_500] });
+  }).toPass({ timeout: 60_000, intervals: [1_500, 5_000] });
   await openLinkHere(page, await latestLinkFor(email, before), here);
   await passTwoStep(page, email);
 }

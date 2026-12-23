@@ -36,7 +36,13 @@ Do not reread the whole repository: docs/ARCHITECTURE.md maps it.
 - **Two migrations are not on the hosted database**: 20261201400001 (permanent deletion of a client whose memory holds a
   replaced fact: broken there until then) and 20261201500001 (the upkeep: switched off without it, nothing else changes).
   The code works with and without them. Ask the founder, then dispatch `deploy-database.yml` on the preview branch.
-- TESTS_LINE
+- Tests: typecheck and lint clean, unit 1,373 / 1,373, build clean; integration 694 passed / 6 skipped before the library
+  releases, and CI's `database` job green after them (8949674). Last full e2e on 8949674 (render worker running): 296
+  passed, 3 failed, 24 skipped, 5 did not run (the rest of the failed serial story). Two failures were the environment
+  (the local limit of 30 sign-in e-mails per 5 minutes; a company count that other stories were changing): the stories
+  now allow for both. The third, `tools.spec.ts` setup, is **not explained**: signed in at once, its welcome form ("Votre
+  nom") did not show for 88 s; not reproduced in 234 openings under load, nor in 3 replays beside the same neighbour
+  story. If it comes back, read its trace (`--trace retain-on-failure`): the error page shows another page of the browser.
 
 ## State before (2026-11-30 → 2026-12-02)
 - Done and pushed on `preview/audit-securite-perf-visuel`:
