@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { readPreview, stepNodeId } from "../approval";
 import type { WfGraph } from "../graph";
-import { CATEGORIES, NODES, nodeDef } from "../nodes";
+import { CATEGORIES, NODES, nodeDef, nodeKey } from "../nodes";
 import type { GraphOp } from "../ops";
 import { copilotAction } from "../server/copilot";
 import type { RunView } from "../server/actions";
@@ -18,7 +18,6 @@ import type { RunEstimate } from "../cost";
 import type { EditorContext } from "./settings-panel";
 import { ApprovalReview, PreviewList } from "./approval";
 import { Estimate } from "./estimate";
-import { nodeKey } from "./step-node";
 import { runAction } from "@/lib/action-client";
 
 export const DRAG_TYPE = "application/x-cendr-node";

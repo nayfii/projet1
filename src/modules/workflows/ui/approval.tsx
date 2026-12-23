@@ -10,9 +10,9 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { cn } from "@/lib/utils";
 import { runAction } from "@/lib/action-client";
 import { SensitiveText } from "@/modules/hide/ui/sensitive-text";
+import { nodeKey } from "../nodes";
 import type { ActionPreview, ApprovalView, PreviewSpan } from "../approval";
 import { decideApprovalAction } from "../server/actions";
-import { nodeKey } from "./step-node";
 
 type Decided = "approved" | "refused" | "expired" | "cancelled";
 

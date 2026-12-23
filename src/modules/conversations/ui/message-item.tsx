@@ -46,21 +46,23 @@ import type { PickerModel } from "./model-picker";
 import { ModelName, ProviderDot } from "./provider-mark";
 import { AssistantAvatar } from "@/modules/avatars/ui/assistant-avatar";
 import type { AssistantState } from "@/modules/avatars/assistants";
-import { SourceList, SourceSheet } from "@/modules/memory/ui/source-proof";
+import { SourceList } from "@/modules/memory/ui/source-proof";
 import { FallbackNote } from "@/modules/providers/ui/fallback-note";
 import { MemoryLine } from "@/modules/memory/ui/memory-line";
 import type { LearningState } from "@/modules/memory/types";
-import { EntryDialog, type MemoryTarget } from "@/modules/memory/ui/entry-dialog";
+import type { MemoryTarget } from "@/modules/memory/ui/entry-dialog";
+import { WhenOpened } from "@/components/ui/when-opened";
 import { MaskedView } from "@/modules/hide/ui/masked-view";
 import { ProtectedText } from "@/modules/hide/ui/hide-composer";
 import { mentionsPerson, type PersonToken } from "@/modules/collaboration/mentions";
-import { ConfrontationView } from "@/modules/confronter/ui/confrontation-view";
 import type { ConfrontationProgress } from "@/modules/confronter/types";
 import { hasTable, markdownToBlocks } from "@/modules/exports/blocks";
 import { useDownload } from "@/lib/download";
 import { ArtifactCard, ArtifactMessageContext } from "@/modules/artifacts/ui/artifact-card";
 
 // Connected apps under an answer (Mission 18): loaded only when an answer read an app or proposed a write.
+const SourceSheet = React.lazy(() => import("@/modules/memory/ui/source-sheet").then((m) => ({ default: m.SourceSheet })));
+const EntryDialog = React.lazy(() => import("@/modules/memory/ui/entry-dialog").then((m) => ({ default: m.EntryDialog })));
 const AppSources = React.lazy(() => import("@/modules/integrations/ui/chat-apps").then((m) => ({ default: m.AppSources })));
 const AppActions = React.lazy(() => import("@/modules/integrations/ui/chat-apps").then((m) => ({ default: m.AppActions })));
 // An app's run (Mission 23): what it did, in words; loaded only under an answer whose run did something.
@@ -75,6 +77,8 @@ const ResearchProgress = React.lazy(() => import("@/modules/research/ui/research
 // Read aloud (CHAT_PARITY 17.1): the player and its text, loaded on the first click only.
 const ReadAloudPlayer = React.lazy(() => import("./read-aloud"));
 
+// Drawn on the server like the rest of a conversation, its code only sent to the conversations that hold one.
+const ConfrontationView = dynamic(() => import("@/modules/confronter/ui/confrontation-view").then((m) => m.ConfrontationView));
 // Video agents only: the render panel (and the edit plan's checks) is loaded when an answer can be made
 // into an MP4, not with every conversation (PERFORMANCE_BASELINE §4 item 6).
 const RenderPanel = dynamic(() => import("@/modules/render/ui/render-panel").then((m) => m.RenderPanel));
@@ -240,8 +244,6 @@ function ConfrontButton({ onConfront, className }: { onConfront?: () => void; cl
 function SaveToMemory({ message, memoryTargets, conversationId, className }: { message: TimelineMessage } & MemoryProps & { className?: string }) {
   const t = useTranslations("chat");
   const [open, setOpen] = React.useState(false);
-  // The dialog is drawn the first time it is asked for, then kept (its closing motion): not one per message drawn.
-  const [asked, setAsked] = React.useState(false);
   if (!conversationId || memoryTargets.length === 0 || !message.content || message.id === "pending-user") return null;
   const firstLine = message.content.split("\n").find((l) => l.trim())?.replace(/^[#>*\-\s]+/, "").slice(0, 80) ?? "";
   return (
@@ -252,15 +254,12 @@ function SaveToMemory({ message, memoryTargets, conversationId, className }: { m
           size="icon-sm"
           aria-label={t("saveToMemory")}
           className={className}
-          onClick={() => {
-            setAsked(true);
-            setOpen(true);
-          }}
+          onClick={() => setOpen(true)}
         >
           <BookmarkPlusIcon />
         </Button>
       </Tooltip>
-      {asked ? (
+      <WhenOpened open={open}>
         <EntryDialog
           open={open}
           onOpenChange={setOpen}
@@ -268,7 +267,7 @@ function SaveToMemory({ message, memoryTargets, conversationId, className }: { m
           initial={{ title: firstLine, content: message.content.replace(/\[S\d{1,2}\]/g, "") }}
           source={{ conversationId, messageId: message.id }}
         />
-      ) : null}
+      </WhenOpened>
     </>
   );
 }
@@ -715,7 +714,11 @@ function AssistantMessage({
         </Button>
       ) : null}
       {/* Only an answer with sources can open one (its badges and list are the only ways in). */}
-      {message.sources.length ? <SourceSheet source={message.sources.find((x) => x.position === openSource) ?? null} onClose={() => setOpenSource(null)} /> : null}
+      {message.sources.length ? (
+        <WhenOpened open={openSource !== null}>
+          <SourceSheet source={message.sources.find((x) => x.position === openSource) ?? null} onClose={() => setOpenSource(null)} />
+        </WhenOpened>
+      ) : null}
       {message.omittedMessages > 0 ? (
         <p className="text-xs text-muted-foreground">{t("omitted", { count: message.omittedMessages })}</p>
       ) : null}

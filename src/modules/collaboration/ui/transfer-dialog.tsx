@@ -12,7 +12,7 @@ import { matchesSearch } from "@/lib/search";
 import { cn } from "@/lib/utils";
 import { transferClientAction, transferConversationAction } from "../server/actions";
 import type { Colleague } from "../server/queries";
-import { HistoryWarnings, useHistoryWarnings } from "./people";
+import { HistoryWarnings, useHistoryWarnings } from "./add-people-dialog";
 import { runAction } from "@/lib/action-client";
 
 /**

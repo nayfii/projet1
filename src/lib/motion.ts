@@ -71,12 +71,6 @@ export const PRESET = {
     shown: { opacity: 1, scale: 1, transition: TRANSITION.standard },
     exit: { opacity: 0, scale: 0.97, transition: TRANSITION.micro },
   },
-  /** A label that changes (a model's name, a status): the new one slides up softly. */
-  swap: {
-    hidden: { opacity: 0, y: 4, filter: "blur(2px)" },
-    shown: { opacity: 1, y: 0, filter: "blur(0px)", transition: TRANSITION.standard },
-    exit: { opacity: 0, y: -4, filter: "blur(2px)", transition: TRANSITION.micro },
-  },
 } as const satisfies Record<string, Variants>;
 
 /**

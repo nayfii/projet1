@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { EmptyState } from "@/components/ui/empty-state";
 import { Spinner } from "@/components/ui/form";
 import { suggestFromConversationAction, type SuggestionResult } from "../server/actions";
-import { SuggestionCard } from "./memory-space-view";
+import { SuggestionCard } from "./suggestion-card";
 
 /**
  * "Propose memory entries": the AI reads the conversation and proposes entries; the person approves,

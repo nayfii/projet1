@@ -8,11 +8,10 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { RunEstimate } from "../cost";
 import type { GraphIssue, WfGraph, WfNode } from "../graph";
-import { nodeDef } from "../nodes";
+import { nodeDef, nodeKey } from "../nodes";
 import type { RunView } from "../server/actions";
 import { Estimate } from "./estimate";
 import type { EditorContext } from "./settings-panel";
-import { nodeKey } from "./step-node";
 
 export type GuidedChecklistProps = {
   graph: WfGraph;

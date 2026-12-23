@@ -10,8 +10,7 @@ import { Label } from "@/components/ui/label";
 import { memoryLabel } from "@/modules/memory/labels";
 import type { MemoryKind } from "@/modules/memory/types";
 import { type GraphIssue, type WfGraph, type WfNode, type WfSettings } from "../graph";
-import { ERROR_POLICIES, errorPolicy, nodeDef, WORKFLOW_LIMITS, type FieldDef } from "../nodes";
-import { nodeKey } from "./step-node";
+import { ERROR_POLICIES, errorPolicy, nodeDef, WORKFLOW_LIMITS, type FieldDef, nodeKey } from "../nodes";
 
 export type EditorContext = {
   connections: { id: string; provider: string; apps: string[]; label: string | null }[];

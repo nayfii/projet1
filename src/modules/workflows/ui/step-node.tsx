@@ -5,14 +5,12 @@ import { BaseEdge, EdgeLabelRenderer, getSmoothStepPath, Handle, Position, type 
 import { useTranslations } from "next-intl";
 import { BotIcon, CircleAlertIcon, CircleCheckIcon, CircleDashedIcon, CircleXIcon, GitBranchIcon, HourglassIcon, LoaderIcon, PlayIcon, PlugIcon, PlusIcon, XIcon, ZapIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { handlesOf, nodeDef, type NodeCategory } from "../nodes";
+import { handlesOf, nodeDef, nodeKey, type NodeCategory } from "../nodes";
 
 export type StepData = { type: string; config: Record<string, unknown>; issues: number; run?: string };
 export type LinkData = { label?: string };
 
 const ICONS: Record<NodeCategory, React.ComponentType<{ className?: string }>> = { trigger: PlayIcon, ai: BotIcon, apps: PlugIcon, logic: GitBranchIcon, action: ZapIcon };
-
-export const nodeKey = (type: string) => type.replace(".", "_");
 
 /** What the steps and links on the canvas may ask the editor (add a step after one, remove a link). */
 export const CanvasActions = React.createContext<{ readOnly: boolean; addAfter: (id: string, handle: string) => void; removeLink: (id: string) => void }>({

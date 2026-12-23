@@ -127,7 +127,7 @@ Use motion/react only for what CSS cannot do: exits, layout moves, springs, a se
 | Component | For |
 |---|---|
 | `AnimatedNumber` (`components/motion/animated-number.tsx`) | Any number people watch change: credits, counts, percentages, prices. Digits roll (700 ms) when the value changes; on first view the number is simply there (it does not count up from 0, people read it at once). Locale format (`format` = `Intl.NumberFormat` options), tabular figures, no width jump, rendered on the server (declarative shadow DOM), still with reduced motion. Works from server components: `<AnimatedNumber value={n} format={{ style: "currency", currency: "EUR" }} />`. |
-| `Swap` (`components/motion/swap.tsx`) | Content that changes in place (a model's name, a status). Give each state its own `id`. |
+| `Swap` (`components/motion/swap.tsx`) | Content that changes in place (a model's name, a status). Give each state its own `id`. In CSS (`.motion-swap-in` 200 ms, `.motion-swap-out` 150 ms), without motion/react: 47 KB less on the chat and the profile. |
 | `GlideGroup` + `GlideIndicator` (`components/motion/glide.tsx`) | A tab or segmented selection that glides to its option (`layoutId`, `SPRING.glide`). The options' container takes `isolate`, each option `relative`; render the indicator inside the selected option. Only where the label keeps its colour family when selected (an inverted pill, white on black, would show the label before the pill arrives). |
 | `Meter` (`components/ui/meter.tsx`) | Every thin bar: credits used, shares, progress. Transform-only (`translateX`), the rounded end keeps its shape, a value above 0 shows a sliver. |
 | `Skeleton`, `PageSkeleton`, `ChatSkeleton` | Loading states (shimmer; the page skeletons fade in late). |

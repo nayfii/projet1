@@ -199,3 +199,6 @@ export const WORKFLOW_LIMITS = {
   defaultApprovalHours: 24,
   budgetMax: 100_000,
 } as const;
+
+/** A step type as a message key ("trigger.manual" → "trigger_manual"). Here, not beside the canvas: the workflows' home needs it without React Flow. */
+export const nodeKey = (type: string) => type.replace(".", "_");

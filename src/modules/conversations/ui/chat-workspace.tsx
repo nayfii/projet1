@@ -3,8 +3,18 @@
 import * as React from "react";
 import type { ArtifactVersion } from "@/modules/artifacts/parse";
 import type { PassageRange } from "@/modules/artifacts/edit";
-import { ArtifactPanel } from "@/modules/artifacts/ui/artifact-panel";
 import { ArtifactWorkspace, useStoredWidth } from "@/modules/artifacts/ui/artifact-workspace";
+
+// The panel's code comes with the first document a conversation holds, before it is opened (`useArtifactPanelReady`).
+const loadPanel = () => import("@/modules/artifacts/ui/artifact-panel");
+const ArtifactPanel = React.lazy(() => loadPanel().then((m) => ({ default: m.ArtifactPanel })));
+
+/** Fetches the panel ahead: the conversation holds something it can open. */
+export function useArtifactPanelReady(any: boolean) {
+  React.useEffect(() => {
+    if (any) void loadPanel().catch(() => undefined);
+  }, [any]);
+}
 
 /**
  * The workspace on the right of the conversation (CHAT_PARITY 14.3): the open artifact's panel and the
@@ -40,16 +50,18 @@ export const ChatWorkspace = React.memo(function ChatWorkspace({
       onWidth={setWidth}
       onClose={onClose}
       panel={
-        <ArtifactPanel
-          versions={versions}
-          version={version}
-          onVersion={onVersion}
-          onClose={onClose}
-          onSave={onSave}
-          onEditPassage={onEditPassage}
-          canEdit={canEdit}
-          updating={updating}
-        />
+        <React.Suspense fallback={null}>
+          <ArtifactPanel
+            versions={versions}
+            version={version}
+            onVersion={onVersion}
+            onClose={onClose}
+            onSave={onSave}
+            onEditPassage={onEditPassage}
+            canEdit={canEdit}
+            updating={updating}
+          />
+        </React.Suspense>
       }
     />
   );

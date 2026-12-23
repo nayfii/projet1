@@ -42,14 +42,14 @@ import { stepNodeId } from "../approval";
 import { addStep, arrange, duplicateStep, isTrigger, lastStep, removeItems, sameSteps, setRunSettings, setStepConfig, type Anchor } from "../editing";
 import { validateGraph, type GraphIssue, type WfGraph } from "../graph";
 import { historyReducer, initialHistory } from "../history";
-import { nodeDef, type Sensitivity } from "../nodes";
+import { nodeDef, type Sensitivity, nodeKey } from "../nodes";
 import { applyOps, linkAllowed, type GraphOp } from "../ops";
 import { deleteWorkflowAction, getRunAction, pauseWorkflowAction, playWorkflowAction, rotateWebhookAction, runWorkflowAction, saveDraftAction, type RunView } from "../server/actions";
 import { CopilotPanel, DRAG_TYPE, Library, RunsPanel, type EditorStart, type RunSummary } from "./panels";
 import { useRunEstimate } from "./estimate";
 import { taskName } from "../chat-task";
 import { RunSettingsPanel, SettingsPanel, type EditorContext } from "./settings-panel";
-import { CanvasActions, nodeKey, StepEdge, StepNode, type LinkData, type StepData } from "./step-node";
+import { CanvasActions, StepEdge, StepNode, type LinkData, type StepData } from "./step-node";
 import { itemCache, structureCache } from "./canvas-items";
 import { useActionTransition, runAction } from "@/lib/action-client";
 

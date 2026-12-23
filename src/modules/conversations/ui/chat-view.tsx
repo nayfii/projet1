@@ -25,7 +25,8 @@ import type { HidePayload } from "@/modules/hide/ui/hide-composer";
 import type { HideMode, HideSettings } from "@/modules/hide/categories";
 import { loadParticipantsAction, loadTimelineMessagesAction } from "@/modules/collaboration/server/actions";
 import type { Colleague, Handover, Participant } from "@/modules/collaboration/server/queries";
-import { AddPeopleDialog, TypingLine } from "@/modules/collaboration/ui/people";
+import { TypingLine } from "@/modules/collaboration/ui/people";
+import { WhenOpened } from "@/components/ui/when-opened";
 import { HandoverCard } from "@/modules/collaboration/ui/handover-card";
 import { mentionsPerson, naturalMention, parseMention, personTokens, type PersonToken } from "@/modules/collaboration/mentions";
 import { useConversationRealtime } from "@/modules/collaboration/ui/use-conversation-realtime";
@@ -44,7 +45,7 @@ import { useStableCallback } from "@/lib/use-stable-callback";
 import { cn } from "@/lib/utils";
 import { MeetingBanner } from "@/modules/meetings/ui/meeting-banner";
 import { ScheduleOffer } from "@/modules/workflows/ui/schedule-offer";
-import { ChatWorkspace } from "./chat-workspace";
+import { ChatWorkspace, useArtifactPanelReady } from "./chat-workspace";
 import { createComposerText } from "./composer-text";
 import { DRAFT_KEY, writeLocal } from "./chat-storage";
 import { confirmPending, mergeMessages, pendingUserMessage } from "./timeline-messages";
@@ -54,6 +55,7 @@ import type { ResearchPlan } from "@/modules/research/types";
 
 // The dialogs shown before a costly request, loaded the first time one is asked for (then kept, so they close with their
 // motion): Confronter's (CLAUDE.md §4.5) and deep research's plan (CHAT_PARITY 17.4), which share the estimate dialog.
+const AddPeopleDialog = React.lazy(() => import("@/modules/collaboration/ui/add-people-dialog").then((m) => ({ default: m.AddPeopleDialog })));
 const ConfrontDialog = React.lazy(() => import("@/modules/confronter/ui/confront-dialog").then((m) => ({ default: m.ConfrontDialog })));
 const ResearchDialog = React.lazy(() => import("@/modules/research/ui/research-dialog"));
 
@@ -965,6 +967,7 @@ export function ChatView(props: Props) {
     () => collectArtifacts(messages.filter((m) => m.id !== "pending-user").map((m) => ({ id: m.id, role: m.role, content: m.content, createdAt: m.createdAt }))),
     [messages],
   );
+  useArtifactPanelReady(artifactVersions.size > 0);
   const [openArtifact, setOpenArtifact] = React.useState<{ key: string; version: number | null } | null>(null);
   const workspaceVersions = openArtifact ? artifactVersions.get(openArtifact.key) : undefined;
   const workspace = openArtifact && workspaceVersions?.length ? { versions: workspaceVersions, version: openArtifact.version } : null;
@@ -1203,20 +1206,22 @@ export function ChatView(props: Props) {
           <ResearchDialog target={researchTarget} onOpenChange={(open) => !open && setResearchTarget(null)} onRun={runResearch} />
         </React.Suspense>
       ) : null}
-      <AddPeopleDialog
-        open={adding !== null}
-        onOpenChange={(open) => {
-          if (!open) setAdding(null);
-        }}
-        conversationId={conversationId}
-        ensureConversation={ensureConversation}
-        restrictedClient={clientId && allClients.find((c) => c.id === clientId)?.restricted ? (clientName ?? "") : null}
-        title={title}
-        colleagues={props.colleagues.filter((c) => !participantIds.has(c.userId))}
-        messages={messages}
-        preselected={adding ?? []}
-        onAdded={(id) => void refreshParticipants(id)}
-      />
+      <WhenOpened open={adding !== null}>
+        <AddPeopleDialog
+          open={adding !== null}
+          onOpenChange={(open) => {
+            if (!open) setAdding(null);
+          }}
+          conversationId={conversationId}
+          ensureConversation={ensureConversation}
+          restrictedClient={clientId && allClients.find((c) => c.id === clientId)?.restricted ? (clientName ?? "") : null}
+          title={title}
+          colleagues={props.colleagues.filter((c) => !participantIds.has(c.userId))}
+          messages={messages}
+          preselected={adding ?? []}
+          onAdded={(id) => void refreshParticipants(id)}
+        />
+      </WhenOpened>
     </div>
     <ChatWorkspace
       versions={workspace?.versions}

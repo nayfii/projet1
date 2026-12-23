@@ -18,7 +18,7 @@ import { useWhereLabel, WherePicker } from "./where-picker";
 
 // Loaded with the first answer, not with the page: what it did, and the panel that shows a source.
 const Outcome = React.lazy(() => import("./outcome").then((m) => ({ default: m.Outcome })));
-const SourceSheet = React.lazy(() => import("../source-proof").then((m) => ({ default: m.SourceSheet })));
+const SourceSheet = React.lazy(() => import("../source-sheet").then((m) => ({ default: m.SourceSheet })));
 
 type Turn =
   | { id: number; kind: "message"; message: string; state: "thinking" | "done"; turn?: ConscienceTurn; error?: ConscienceError | "offline" }

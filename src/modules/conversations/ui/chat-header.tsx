@@ -26,6 +26,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { WhenOpened } from "@/components/ui/when-opened";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
@@ -34,18 +35,19 @@ import { deleteConversationAction, renameConversationAction, setConversationFeed
 import { useChatList } from "./chat-list";
 import { EditableTitle } from "./editable-title";
 import { ModelPicker, type PickerModel } from "./model-picker";
-import { ConversationSuggestions } from "@/modules/memory/ui/conversation-suggestions";
 import { detectClientMention } from "@/modules/clients/detect";
-import { NewClientDialog } from "@/modules/clients/ui/new-client-dialog";
 import { leaveConversationAction } from "@/modules/collaboration/server/actions";
 import type { Colleague, Participant } from "@/modules/collaboration/server/queries";
 import { ParticipantsBar } from "@/modules/collaboration/ui/people";
-import { TransferDialog } from "@/modules/collaboration/ui/transfer-dialog";
 import type { ToolEditorContext } from "@/modules/agents/ui/turn-into-tool-dialog";
 import { useComposerText, type ComposerText } from "./composer-text";
 import { workflowFromConversationAction } from "@/modules/workflows/server/chat-actions";
 
 // Loaded the first time it opens: the tool editor and its checks are not part of the chat's first load.
+// Windows opened now and then: their code comes with the first opening.
+const ConversationSuggestions = React.lazy(() => import("@/modules/memory/ui/conversation-suggestions").then((m) => ({ default: m.ConversationSuggestions })));
+const NewClientDialog = React.lazy(() => import("@/modules/clients/ui/new-client-dialog").then((m) => ({ default: m.NewClientDialog })));
+const TransferDialog = React.lazy(() => import("@/modules/collaboration/ui/transfer-dialog").then((m) => ({ default: m.TransferDialog })));
 const TurnIntoToolDialog = dynamic(() => import("@/modules/agents/ui/turn-into-tool-dialog").then((m) => m.TurnIntoToolDialog), { ssr: false });
 
 type ClientOption = { id: string; name: string; restricted?: boolean };
@@ -375,24 +377,32 @@ export const ChatHeader = React.memo(function ChatHeader({
         ) : null}
       </header>
 
-      <NewClientDialog
-        open={creatingClient !== null}
-        onOpenChange={(open) => !open && setCreatingClient(null)}
-        canRestrict={canRestrictClients}
-        defaultName={creatingClient ?? undefined}
-        linkConversationId={conversationId ?? undefined}
-        onCreated={onClientCreated}
-      />
-      {conversationId ? <ConversationSuggestions open={suggesting} onOpenChange={setSuggesting} conversationId={conversationId} /> : null}
+      <WhenOpened open={creatingClient !== null}>
+        <NewClientDialog
+          open={creatingClient !== null}
+          onOpenChange={(open) => !open && setCreatingClient(null)}
+          canRestrict={canRestrictClients}
+          defaultName={creatingClient ?? undefined}
+          linkConversationId={conversationId ?? undefined}
+          onCreated={onClientCreated}
+        />
+      </WhenOpened>
+      {conversationId ? (
+        <WhenOpened open={suggesting}>
+          <ConversationSuggestions open={suggesting} onOpenChange={setSuggesting} conversationId={conversationId} />
+        </WhenOpened>
+      ) : null}
       {conversationId && turningOpened ? <TurnIntoToolDialog conversationId={conversationId} open={turning} onOpenChange={setTurning} editor={toolEditor} /> : null}
       {conversationId ? (
-        <TransferDialog
-          open={transferring}
-          onOpenChange={setTransferring}
-          target={{ kind: "conversation", id: conversationId }}
-          colleagues={colleagues}
-          onTransferred={onTransferred}
-        />
+        <WhenOpened open={transferring}>
+          <TransferDialog
+            open={transferring}
+            onOpenChange={setTransferring}
+            target={{ kind: "conversation", id: conversationId }}
+            colleagues={colleagues}
+            onTransferred={onTransferred}
+          />
+        </WhenOpened>
       ) : null}
       <Dialog open={leaving} onOpenChange={setLeaving}>
         <DialogContent className="max-w-md" closeLabel={tCommon("close")}>

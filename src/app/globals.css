@@ -486,6 +486,21 @@
     opacity: 0;
   }
 }
+/* A label replaced by another (`Swap`): the old one leaves upwards, the new one comes from below. */
+@keyframes motion-swap-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+    filter: blur(2px);
+  }
+}
+@keyframes motion-swap-out {
+  to {
+    opacity: 0;
+    transform: translateY(-4px);
+    filter: blur(2px);
+  }
+}
 @keyframes motion-shimmer {
   from {
     transform: translateX(-100%);
@@ -587,6 +602,12 @@
   /* Content that replaces other content (a panel's body, an empty state, text that arrives). */
   .motion-fade {
     animation: motion-fade var(--dur-standard) var(--ease-out) backwards;
+  }
+  .motion-swap-in {
+    animation: motion-swap-in var(--dur-standard) var(--ease-out) backwards;
+  }
+  .motion-swap-out {
+    animation: motion-swap-out var(--dur-micro) var(--ease-out) forwards;
   }
   /* A placeholder shown while waiting (loading skeletons): it only fades in if the wait lasts, so a
    * fast page never flashes it. */
