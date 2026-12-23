@@ -297,6 +297,8 @@ test("our console: the Journal says who did what in words; an empty check is 'no
   });
   await signInHere(page, TEAM, "/platform", { twoStep: true });
 
+  // An event of our own to read: this story must not count on what other stories left in the database.
+  await db("insert into public.audit_log (scope, actor_id, action, target_type, target_id) select 'platform', id, 'platform_admin.joined', 'user', id::text from auth.users where email = $1", [TEAM]);
   await page.goto("/platform/audit");
   await expect(page.getByRole("heading", { name: "Journal de la plateforme" })).toBeVisible();
   await expect(page.getByText(/action : /)).toHaveCount(0);
