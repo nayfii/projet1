@@ -1,5 +1,5 @@
 import { distinctiveWords } from "@/lib/distinctive-name";
-import { fold, wordsOf } from "./compare";
+import { fold, meaningfulWords, opposite } from "./compare";
 import { parseModelJson } from "./json";
 import { groundedInUserText, parseCandidateFacts, type CandidateFact } from "./learning";
 import type { MemoryKind, SourceProof } from "./types";
@@ -84,21 +84,26 @@ export function parseConscience(text: string, options: { passages: number; targe
   return { reply, facts, forget };
 }
 
-/** Half of what the fact says, in words, must be the person's (longer words matched by their start: "livrons", "livraison"). */
+/** Half of what the fact says, in words, must be the person's (matched by their start: "livrons", "livraison"). */
 const MIN_SAID = 0.5;
 const STEM = 5;
 
 /**
  * Whether the person really said this: every figure and every named person comes from their message
- * (`groundedInUserText`), and so do at least half of its words. A fact the model embroidered waits for a yes.
+ * (`groundedInUserText`), at least half of its meaningful words do, and it does not say the contrary of the
+ * sentence it comes from. A fact the model embroidered or turned around waits for a yes.
  */
 export function saidByPerson(fact: Pick<CandidateFact, "title" | "content" | "attributes">, message: string, context = ""): boolean {
   if (!groundedInUserText(fact, message, context)) return false;
-  const said = [...wordsOf(`${message} ${context}`)].map((w) => w.slice(0, STEM));
-  const words = [...wordsOf(fact.content)].filter((w) => w.length >= 4);
-  if (words.length === 0) return true;
-  const carried = words.filter((w) => said.some((s) => s.startsWith(w.slice(0, STEM)) || w.startsWith(s))).length;
-  return carried / words.length >= MIN_SAID;
+  const words = meaningfulWords(fact.content).map((w) => w.slice(0, STEM));
+  const share = (text: string) => {
+    const said = new Set(meaningfulWords(text).map((w) => w.slice(0, STEM)));
+    return words.length ? words.filter((w) => said.has(w)).length / words.length : 1;
+  };
+  if (share(`${message} ${context}`) < MIN_SAID) return false;
+  const sentences = message.split(/[.!?;\n]+(?:\s|$)/).filter((s) => s.trim());
+  const from = sentences.map((s) => ({ s, share: share(s) })).sort((x, y) => y.share - x.share)[0];
+  return !from || from.share === 0 || !opposite(from.s, fact.content);
 }
 
 /** What a message is about beyond its words: how the passages are gathered (no model involved). */
@@ -128,6 +133,9 @@ export function namedMemories<T extends { name: string | null }>(message: string
 
 export type Where = { spaceId: string; kind: MemoryKind; name: string | null };
 
+/** Figures given without a source: said as such (nothing in memory backs them). */
+export const unsourced = (turn: Pick<ConscienceTurn, "reply" | "sources">) => turn.reply !== null && turn.sources.length === 0 && /\d/.test(turn.reply);
+
 /** One thing Conscience did or asks, in the order the person said it. Nothing here is a claim of the model. */
 export type ConscienceOutcome =
   /** Written in this memory (and what it replaced, kept as history). */
@@ -145,7 +153,9 @@ export type ConscienceOutcome =
   /** The person may read this memory but not add to it. */
   | { type: "readonly"; content: string; where: Where }
   /** Found what to forget: the person confirms. */
-  | { type: "forget"; entries: { id: string; content: string; where: Where }[] };
+  | { type: "forget"; entries: { id: string; content: string; where: Where }[] }
+  /** Also written where it cannot be forgotten from here: in a document, or in a memory this person may not change. */
+  | { type: "elsewhere"; places: { id: string; title: string; where: Where; documentId: string | null }[] };
 
 export type ConscienceTurn = {
   reply: string | null;

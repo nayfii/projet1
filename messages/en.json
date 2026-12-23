@@ -1561,7 +1561,7 @@
       "import": "Imported"
     },
     "deleteEntryTitle": "Delete this entry?",
-    "deleteEntryBody": "The AI will no longer use it. Past answers citing it keep the cited passage.",
+    "deleteEntryBody": "The AI will no longer use it, and its earlier versions are deleted too. In past answers citing it, the cited passage is removed.",
     "entryDeleted": "Entry deleted.",
     "noDocuments": "No documents",
     "noDocumentsWriter": "Add PDF, Word, Excel, CSV or text files: they are read here, split into passages, and the AI can cite them.",
@@ -1569,7 +1569,7 @@
     "pages": "{count, plural, one {# page} other {# pages}}",
     "deleteDocument": "Delete {name}",
     "deleteDocumentTitle": "Delete this document?",
-    "deleteDocumentBody": "The file and its passages will be removed from memory. Past answers keep the cited passage.",
+    "deleteDocumentBody": "The file and its passages are deleted from memory. In past answers citing it, the cited passages are removed.",
     "documentDeleted": "Document deleted.",
     "statusProcessing": "Reading…",
     "statusNoText": "No readable text",
@@ -3493,7 +3493,9 @@
         "provider_restricted": "This memory can’t be sent to any of the available models.",
         "offline": "Connection lost. Your message is still in the box."
       },
-      "earlier": "{count, plural, one {Show the earlier exchange} other {Show # earlier exchanges}}"
+      "earlier": "{count, plural, one {Show the earlier exchange} other {Show # earlier exchanges}}",
+      "elsewhere": "It is also written here, where I can’t forget it myself:",
+      "unsourced": "Nothing in memory confirms these figures: please check them."
     },
     "decide": {
       "title": "I need you",

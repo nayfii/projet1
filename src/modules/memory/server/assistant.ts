@@ -76,8 +76,7 @@ export async function converse(
   const passages = result.passages ?? gathered.passages;
   const said = history.map((h) => h.message).join("\n");
   const outcomes = await file(supabase, ctx, { spaces, passages, draft, message, said, targets: result.targets });
-  const forget = forgettable(draft, passages, spaces);
-  if (forget) outcomes.push(forget);
+  outcomes.push(...forgettable(draft, passages, spaces));
   return { ok: true, turn: { reply: draft.reply, sources: draft.reply ? toSourceProofs(passages, citedPositions(draft.reply, passages.length)) : [], outcomes, withheld } };
 }
 
@@ -208,7 +207,7 @@ async function ask(
 
   const system = `${conscienceSystem([...[...targets.keys()].map((ref, i) => ({ ref, label: labels[i] })), { ref: PERSONAL_REF, label: "the person's own notes, seen by them only" }])}\n\n${DATA_RULE}`;
   const user = [
-    `Today: ${new Date().toISOString().slice(0, 10)}`,
+    `Today: ${new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(new Date())}`,
     passages.length ? "What you know that may help:" : "What you know that may help: (nothing found)",
     ...passages.map((p, i) =>
       `[S${i + 1}]${asData(contents[i], {
@@ -359,15 +358,21 @@ function destinations(spaces: SpaceSummary[], targets: Map<string, SpaceSummary>
   return [...new Map(all.map((s) => [s.spaceId, whereOf(s)])).values()].slice(0, 100);
 }
 
-/** The entries the model points at, kept only when they are entries this person may erase. Nothing is erased here. */
-function forgettable(draft: ConscienceDraft, passages: KnowledgePassage[], spaces: SpaceSummary[]): ConscienceOutcome | null {
-  const writable = new Map(spaces.filter((s) => s.canWrite).map((s) => [s.spaceId, s]));
-  const entries = draft.forget.flatMap((n) => {
+/**
+ * What the model points at, sorted by what is possible: entries this person may erase, and the places it cannot be
+ * forgotten from here (a document is deleted whole, another's memory is not theirs to change). Nothing is erased here.
+ */
+function forgettable(draft: ConscienceDraft, passages: KnowledgePassage[], spaces: SpaceSummary[]): ConscienceOutcome[] {
+  const byId = new Map(spaces.map((s) => [s.spaceId, s]));
+  const pointed = draft.forget.flatMap((n) => {
     const p = passages[n - 1];
-    const space = p?.sourceType === "memory_entry" ? writable.get(p.spaceId!) : undefined;
-    return space ? [{ id: p.id, content: p.content, where: whereOf(space) }] : [];
+    const space = p?.spaceId ? byId.get(p.spaceId) : undefined;
+    return p && space ? [{ p, space }] : [];
   });
-  return entries.length ? { type: "forget", entries } : null;
+  const erasable = ({ p, space }: (typeof pointed)[number]) => p.sourceType === "memory_entry" && space.canWrite;
+  const entries = pointed.filter(erasable).map(({ p, space }) => ({ id: p.id, content: p.content, where: whereOf(space) }));
+  const places = [...new Map(pointed.filter((x) => !erasable(x)).map(({ p, space }) => [p.documentId ?? p.id, { id: p.id, title: p.title, where: whereOf(space), documentId: p.documentId }])).values()];
+  return [...(entries.length ? [{ type: "forget" as const, entries }] : []), ...(places.length ? [{ type: "elsewhere" as const, places }] : [])];
 }
 
 /**

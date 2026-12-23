@@ -9,7 +9,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { runAction } from "@/lib/action-client";
 import { cn } from "@/lib/utils";
 import { DOCUMENT_ACCEPT } from "@/modules/documents/file-types";
-import { MAX_HISTORY_TURNS, MAX_MESSAGE_CHARS, type ConscienceError, type ConscienceTurn, type Where } from "../../assistant";
+import { MAX_HISTORY_TURNS, MAX_MESSAGE_CHARS, unsourced, type ConscienceError, type ConscienceTurn, type Where } from "../../assistant";
 import type { Decision } from "../../decisions";
 import { askConscienceAction } from "../../server/assistant-actions";
 import { uploadMemoryDocument } from "../upload-document";
@@ -222,6 +222,7 @@ function Answer({ turn, error, onSource }: { turn?: ConscienceTurn; error?: stri
           ))}
         </div>
       ) : null}
+      {unsourced(turn) ? <p className="text-[13px] text-muted-foreground">{t("unsourced")}</p> : null}
       {turn.outcomes.length > 0 ? (
         <React.Suspense fallback={null}>
           <div className="space-y-5">

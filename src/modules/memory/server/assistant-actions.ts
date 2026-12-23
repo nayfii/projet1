@@ -25,7 +25,7 @@ export async function askConscienceAction(input: { message: string; history: { m
   const limit = await takeRateLimit("chat", { companyId: ctx.active.companyId, userId: ctx.user.id }, supabase);
   if (!limit.ok) return { ok: false, error: "rate_limited" };
   const result = await converse(supabase, ctx, parsed.data);
-  if (result.ok && result.turn.outcomes.some((o) => o.type !== "where" && o.type !== "forget" && o.type !== "readonly")) revalidatePath("/memory");
+  if (result.ok && result.turn.outcomes.some((o) => ["filed", "personal", "known", "conflict", "confirm"].includes(o.type))) revalidatePath("/memory");
   return result;
 }
 

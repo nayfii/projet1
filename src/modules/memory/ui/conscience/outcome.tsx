@@ -153,6 +153,21 @@ export function Outcome({ outcome: initial }: { outcome: ConscienceOutcome }) {
           {fact(outcome.content)}
         </Line>
       );
+    case "elsewhere":
+      return (
+        <Line title={t("elsewhere")}>
+          <ul className="space-y-1">
+            {outcome.places.map((p) => (
+              <li key={p.id} className="text-[14px]">
+                <Link href={p.documentId ? `/memory/documents/${p.documentId}` : `/memory/${p.where.spaceId}#entry-${p.id}`} className="font-medium underline-offset-4 hover:underline">
+                  {p.title}
+                </Link>{" "}
+                <span className="text-[13px] text-muted-foreground">· {label(p.where)}</span>
+              </li>
+            ))}
+          </ul>
+        </Line>
+      );
     case "forget": {
       const chosen = outcome.entries.filter((e) => !kept.has(e.id));
       return (

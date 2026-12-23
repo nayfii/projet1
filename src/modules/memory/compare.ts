@@ -31,6 +31,23 @@ export function wordSimilarity(a: string, b: string): number {
   return common / Math.max(x.size, y.size);
 }
 
+/** "N'oublie pas que…" asks to remember; "52 000 et pas 48 000" corrects: neither turns the sentence around. */
+const NOT_A_NEGATION = /\bn['’]oubli\w* (?:pas|jamais)\b|\bne (?:pas|jamais) oublier\b|\b(?:do not|don['’]?t|never) forget\b|(?:,|\bet|\band|\bmais|\bbut)\s*(?:non|pas|not)\b[^.;,!?]*/g;
+const NEGATION = /\b(?:ne|pas|jamais|aucune?|non|sans|ni|rien|not|no|never|none|without|cannot|neither|nor)\b|\bn['’]|n['’]t\b/;
+
+/** Whether the text says no ("ne veut plus", "sans", "never"): the same words with and without it are opposites. */
+export const negated = (text: string) => NEGATION.test(fold(text).replace(NOT_A_NEGATION, " "));
+
+/** One says the contrary of the other: never a repeat, whatever the words in common. */
+export const opposite = (a: string, b: string) => negated(a) !== negated(b);
+
+const EMPTY_WORDS = new Set(
+  "les des une aux dans pour avec sur sous par plus moins que qui quoi dont est sont sera etait ete ont avoir etre fait faire cette ces cet son ses leur leurs nos notre nous vous votre vos ils elles elle lui client clients entreprise societe tres bien aussi mais the and for with has have are was were will this that their our your you they its from not but client's company very also".split(" "),
+);
+
+/** The words that carry the meaning: three letters or more in any alphabet, little words and figures left out. */
+export const meaningfulWords = (s: string) => [...new Set(fold(s).split(/[^\p{L}\p{N}]+/u))].filter((w) => w.length >= 3 && !/^\d+$/.test(w) && !EMPTY_WORDS.has(w));
+
 export const sameNumbers = (a: string, b: string) => numbersIn(a).sort().join("|") === numbersIn(b).sort().join("|");
 
 const VALUE_KEYS = ["amount", "date", "due", "person"] as const;

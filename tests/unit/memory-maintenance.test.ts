@@ -156,6 +156,12 @@ describe("maintenance flags: duplicates and contradictions between two current e
   });
 });
 
+describe("maintenance: the contrary is a contradiction, not a duplicate", () => {
+  it("the same sentence with and without a no", () => {
+    expect(classifyPair(entry({ title: "Rapports", content: "Atlas veut des rapports courts chaque lundi matin." }), entry({ id: "b", title: "Rapports", content: "Atlas ne veut pas des rapports courts chaque lundi matin." }), 0.97)).toEqual({ kind: "contradiction", reason: "similar_values" });
+  });
+});
+
 describe("identical entries: the only ones put together without asking", () => {
   it("same words whatever the case, accents, punctuation; never one word, one figure or one kind apart", () => {
     const a = entry({ kind: "preference", content: "Vega préfère le téléphone, le matin." });

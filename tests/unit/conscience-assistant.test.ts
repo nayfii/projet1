@@ -44,6 +44,24 @@ describe("Conscience: what the person really said", () => {
   });
 });
 
+describe("Conscience: a sentence turned around is not what they said", () => {
+  const f = (content: string) => ({ title: "", content, attributes: {} });
+  it("the contrary waits for a yes, in both directions", () => {
+    expect(saidByPerson(f("Atlas veut des rapports chaque semaine."), "Atlas ne veut plus de rapports chaque semaine")).toBe(false);
+    expect(saidByPerson(f("Atlas ne veut pas de rapports chaque semaine."), "Atlas veut des rapports chaque semaine")).toBe(false);
+    expect(saidByPerson(f("Atlas ne veut plus de rapports chaque semaine."), "Retiens qu'Atlas ne veut plus de rapports chaque semaine")).toBe(true);
+  });
+  it("a correction, a reminder, or a no said elsewhere in the message changes nothing", () => {
+    expect(saidByPerson({ title: "", content: "Le budget d'Atlas est de 52 000 €.", attributes: { amount: 52000 } }, "Le budget d'Atlas est de 52 000 € et pas 48 000 €")).toBe(true);
+    expect(saidByPerson(f("Atlas ferme en août."), "N'oublie pas qu'Atlas ferme en août")).toBe(true);
+    expect(saidByPerson(f("Atlas ferme en août."), "Je n'ai pas de nouvelles de Vega. Atlas ferme en août.")).toBe(true);
+  });
+  it("works in another alphabet, and never takes silence for a yes", () => {
+    expect(saidByPerson(f("Клиент закрыт в августе"), "Клиент закрыт в августе")).toBe(true);
+    expect(saidByPerson(f("Клиент очень недоволен"), "Que sait-on ?")).toBe(false);
+  });
+});
+
 describe("Conscience: what a message is about", () => {
   const memories = [{ name: "Atlas Conseil" }, { name: "Maison Vega" }, { name: "Maison Lune" }, { name: "Cabinet Lefèvre" }, { name: null }];
   it("finds the memories it names, by their whole name or their distinctive word", () => {

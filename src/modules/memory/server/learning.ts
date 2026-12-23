@@ -132,7 +132,7 @@ export async function runLearningJob(supabase: UserClient, ctx: MemberContext, j
     // means a value this person was not shown, never stored.
     for (const fact of parseCandidateFacts(result.text, (text) => restorePlaceholders(text, values))) {
       if (new RegExp(PLACEHOLDER_PATTERN.source).test(`${fact.title}\n${fact.content}\n${fact.key}`)) continue;
-      const decision = decideFact(fact, question.content, known);
+      const decision = decideFact(fact, question.content, known, clientName);
       if (decision === "drop") continue;
       if (decision === "private") {
         counts.keptPrivate++;

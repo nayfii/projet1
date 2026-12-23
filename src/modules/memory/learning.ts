@@ -1,5 +1,5 @@
 import { parseModelJson } from "./json";
-import { fold, keyFamily, numbersIn, sameNumbers, sameValues, valuesDiffer, wordSimilarity } from "./compare";
+import { fold, keyFamily, meaningfulWords, numbersIn, opposite, sameNumbers, sameValues, valuesDiffer, wordSimilarity } from "./compare";
 
 /**
  * Learning (Cendr Consciousness): what an exchange teaches about a client, decided in two steps.
@@ -174,17 +174,33 @@ export function groundedInUserText(fact: Pick<CandidateFact, "content" | "title"
   return true;
 }
 
+const STEM = 5;
+
+/**
+ * Something of the fact, beyond the client's name, comes from the person's message: a figure, or a word that carries
+ * meaning (matched by its start: "livrons", "livraison"). The model may reword what was said; a fact with nothing of
+ * it — "le client est mécontent" after a simple question — is its own claim, whatever it says about who stated it.
+ */
+export function hasSubstance(fact: Pick<CandidateFact, "title" | "content">, userText: string, client = ""): boolean {
+  const figures = numbersIn(userText);
+  if (numbersIn(fact.content).some((n) => figures.includes(n))) return true;
+  const name = new Set(meaningfulWords(client));
+  const said = meaningfulWords(userText).filter((w) => !name.has(w)).map((w) => w.slice(0, STEM));
+  return meaningfulWords(`${fact.title} ${fact.content}`).some((w) => !name.has(w) && said.includes(w.slice(0, STEM)));
+}
+
 export type FactDecision = "learn" | "confirm" | "private" | "drop";
 
 /**
  * What happens to a candidate: deterministic, explainable rules. `known` are the client's current
- * facts: the value a fact replaces may appear in it without counting as made up.
+ * facts: the value a fact replaces may appear in it without counting as made up. `client`: its name, which
+ * alone proves nothing.
  */
-export function decideFact(fact: CandidateFact, userText: string, known: KnownFact[] = []): FactDecision {
+export function decideFact(fact: CandidateFact, userText: string, known: KnownFact[] = [], client = ""): FactDecision {
   if (fact.about === "person") return "private";
   if (fact.about !== "client") return "drop";
   const replacing = known.filter((k) => k.key === fact.key).map((k) => `${k.title} ${k.content}`).join(" ");
-  if (fact.statedBy !== "user" || fact.confidence < 0.6 || !groundedInUserText(fact, userText, replacing)) return "confirm";
+  if (fact.statedBy !== "user" || fact.confidence < 0.6 || !groundedInUserText(fact, userText, replacing) || !hasSubstance(fact, userText, client)) return "confirm";
   return "learn";
 }
 
@@ -202,6 +218,8 @@ function sameFact(fact: CandidateFact, k: KnownFact): boolean {
   if (fact.kind === "task" && (fact.attributes.done ?? false) !== (k.attributes.done ?? false)) return false;
   if (sameValues(fact.attributes, k.attributes)) return true;
   if (valuesDiffer(fact.attributes, k.attributes)) return false;
+  // "ne veut plus de rapports" is not "veut des rapports" said again.
+  if (opposite(fact.content, k.content)) return false;
   const a = `${fact.title} ${fact.content}`;
   const b = `${k.title} ${k.content}`;
   // Without figures, one changed word in a short sentence is a change ("chez Scaleway" → "chez OVH"): the
@@ -254,8 +272,8 @@ export function planWrite(fact: CandidateFact, known: KnownFact[]): WritePlan {
     }
     return { action: "supersede", existingId: current.id };
   }
-  const duplicate = known.find((k) => sameNumbers(fact.content, k.content) && similarity(fact.content, k.content) >= 0.85);
-  if (duplicate) return { action: "confirm", existingId: duplicate.id };
+  const close = known.find((k) => sameNumbers(fact.content, k.content) && similarity(fact.content, k.content) >= 0.85);
+  if (close) return opposite(fact.content, close.content) ? { action: "conflict", existingId: close.id, reason: "similar_values" } : { action: "confirm", existingId: close.id };
   const contradicted = known.find((k) => contradicts(fact, k));
   return contradicted ? { action: "conflict", existingId: contradicted.id, reason: "similar_values" } : { action: "insert" };
 }

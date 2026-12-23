@@ -33,7 +33,8 @@ import { PRESET, SPRING } from "@/lib/motion";
 import { AnimatedNumber } from "@/components/motion/animated-number";
 import { GlideGroup, GlideIndicator } from "@/components/motion/glide";
 import type { DocumentRow, EntryRow, SuggestionRow } from "../server/queries";
-import { decideSuggestionAction, deleteDocumentAction, deleteEntryAction, proposePromotionAction } from "../server/actions";
+import { decideSuggestionAction, deleteDocumentAction, proposePromotionAction } from "../server/actions";
+import { forgetEntriesAction } from "../server/assistant-actions";
 import { EntryDialog } from "./entry-dialog";
 import { DocumentUploader } from "./document-uploader";
 import { uploadMemoryDocument } from "./upload-document";
@@ -307,7 +308,7 @@ function EntriesList({
         onCancel={() => setDeleting(null)}
         onConfirm={async () => {
           if (!deleting) return;
-          const result = await runAction(() => deleteEntryAction({ entryId: deleting.id }));
+          const result = await runAction(() => forgetEntriesAction({ entryIds: [deleting.id] }));
           if (!result) return;
           if (result.ok) toast.success(t("entryDeleted"));
           else toast.error(tErrors(result.error));

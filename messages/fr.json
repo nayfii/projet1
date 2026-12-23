@@ -1561,7 +1561,7 @@
       "import": "Importé"
     },
     "deleteEntryTitle": "Supprimer cette entrée ?",
-    "deleteEntryBody": "L'IA ne pourra plus s'en servir. Les réponses passées qui la citent garderont le passage cité.",
+    "deleteEntryBody": "L’IA ne pourra plus s’en servir, et ses versions précédentes sont supprimées aussi. Dans les réponses passées qui la citent, le passage cité est retiré.",
     "entryDeleted": "Entrée supprimée.",
     "noDocuments": "Aucun document",
     "noDocumentsWriter": "Ajoutez des PDF, Word, Excel, CSV ou textes : ils sont lus ici, découpés en passages et l'IA pourra les citer.",
@@ -1569,7 +1569,7 @@
     "pages": "{count, plural, one {# page} other {# pages}}",
     "deleteDocument": "Supprimer {name}",
     "deleteDocumentTitle": "Supprimer ce document ?",
-    "deleteDocumentBody": "Le fichier et ses passages seront supprimés de la mémoire. Les réponses passées garderont le passage cité.",
+    "deleteDocumentBody": "Le fichier et ses passages sont supprimés de la mémoire. Dans les réponses passées qui le citent, les passages cités sont retirés.",
     "documentDeleted": "Document supprimé.",
     "statusProcessing": "Lecture en cours…",
     "statusNoText": "Aucun texte lisible",
@@ -3493,7 +3493,9 @@
         "provider_restricted": "Cette mémoire ne peut être envoyée à aucun des modèles disponibles.",
         "offline": "Connexion perdue. Votre message est toujours dans la zone de saisie."
       },
-      "earlier": "{count, plural, one {Voir l’échange précédent} other {Voir les # échanges précédents}}"
+      "earlier": "{count, plural, one {Voir l’échange précédent} other {Voir les # échanges précédents}}",
+      "elsewhere": "C’est aussi écrit ici, où je ne peux pas l’oublier moi-même :",
+      "unsourced": "Rien en mémoire ne confirme ces chiffres : à vérifier."
     },
     "decide": {
       "title": "J’ai besoin de vous",

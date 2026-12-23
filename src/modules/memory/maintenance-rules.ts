@@ -1,4 +1,4 @@
-import { fold, numbersIn, sameNumbers, sameValues, valuesDiffer, wordSimilarity, type ComparableAttributes } from "./compare";
+import { fold, numbersIn, opposite, sameNumbers, sameValues, valuesDiffer, wordSimilarity, type ComparableAttributes } from "./compare";
 
 /**
  * Our maintenance compares each changed entry with its closest current neighbours in the same memory
@@ -40,6 +40,10 @@ export function classifyPair(a: PairEntry, b: PairEntry, similarity: number): Pa
   const words = wordSimilarity(textA, textB);
   const [va, vb] = [attributesOf(a), attributesOf(b)];
   const hasValues = numbersIn(a.content).length > 0 || numbersIn(b.content).length > 0 || Object.keys(va).length > 0 || Object.keys(vb).length > 0;
+  // The same words, one of them saying no: they contradict each other, however close.
+  if (opposite(a.content, b.content) && a.kind === b.kind && (words >= SAME_TEXT_WORDS || (a.key !== null && a.key === b.key))) {
+    return { kind: "contradiction", reason: a.key !== null && a.key === b.key ? "same_subject" : "similar_values" };
+  }
   const agree = sameValues(va, vb) || (!valuesDiffer(va, vb) && sameNumbers(a.content, b.content));
 
   // One subject, two current values: a contradiction unless they say the same thing.

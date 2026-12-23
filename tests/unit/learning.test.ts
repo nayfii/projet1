@@ -105,3 +105,23 @@ describe("learning rules (Cendr Consciousness)", () => {
     expect(needsSearch("Quel est le budget ?")).toBe(true);
   });
 });
+
+describe("learning: opposites and claims (security review of Conscience, 2026-12-23)", () => {
+  const base = { kind: "preference" as const, title: "Rapports", statedBy: "user" as const, about: "client" as const, confidence: 0.9, attributes: {}, effectiveDate: null };
+  const wants = "Atlas veut recevoir des rapports hebdomadaires détaillés sur chaque projet en cours.";
+  const nolonger = "Atlas ne veut plus recevoir des rapports hebdomadaires détaillés sur chaque projet en cours.";
+  const known = [{ id: "k", key: "preference:reports", title: "Rapports", content: wants, attributes: {}, kind: "preference" }];
+
+  it("a preference turned around replaces the old one; it is not taken for a repeat", () => {
+    expect(planWrite({ ...base, key: "preference:reports", content: nolonger }, known)).toEqual({ action: "supersede", existingId: "k" });
+    expect(planWrite({ ...base, key: "preference:other", content: nolonger }, known)).toMatchObject({ action: "conflict", existingId: "k" });
+    expect(planWrite({ ...base, key: "preference:reports", content: wants }, known)).toEqual({ action: "confirm", existingId: "k" });
+  });
+
+  it("a fact with nothing of the message in it waits for a yes, even when the model says the person stated it", () => {
+    const claim = { ...base, key: "mood", title: "Satisfaction", content: "Atlas est mécontent de nos services." };
+    expect(decideFact(claim, "Que sait-on d'Atlas avant le rendez-vous de lundi ?", [], "Atlas")).toBe("confirm");
+    // Reworded, but really said: still learned by itself.
+    expect(decideFact({ ...base, kind: "decision", key: "decision:hosting", title: "Hébergeur", content: "Atlas a choisi OVH comme hébergeur." }, "Finalement Atlas part sur OVH", [], "Atlas")).toBe("learn");
+  });
+});
