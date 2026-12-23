@@ -168,8 +168,11 @@ test("real time: the conversation appears for Nathalie, from the shared message 
   await expect(nathaliePage.getByText("Knowledge passages received")).toHaveCount(0);
   await expect(answers(nathaliePage)).toHaveCount(1);
 
-  await groupComposer(nathaliePage).pressSequentially("Je regarde", { delay: 30 });
-  await expect(olivierPage.getByText("Nathalie Durand écrit…")).toBeVisible({ timeout: 10_000 });
+  // Presence is announced once and never queued: on a busy machine a notice can be lost, the next keystrokes send another.
+  await expect(async () => {
+    await groupComposer(nathaliePage).pressSequentially("Je regarde", { delay: 30 });
+    await expect(olivierPage.getByText("Nathalie Durand écrit…")).toBeVisible({ timeout: 4_000 });
+  }).toPass({ timeout: 20_000 });
   await groupComposer(nathaliePage).fill("Je regarde la trésorerie, je reviens vers toi.");
   await nathaliePage.getByRole("button", { name: "Envoyer" }).click();
   await expect(userMessages(nathaliePage)).toHaveCount(2);

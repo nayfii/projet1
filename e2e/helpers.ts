@@ -58,8 +58,12 @@ export async function signIn(page: Page, email: string) {
   await page.goto("/login");
   const here = new URL(page.url()).origin;
   await page.getByLabel("Adresse e-mail").fill(email);
-  await page.getByRole("button", { name: "Recevoir mon lien" }).click();
-  await expect(page.getByRole("heading", { name: "Vérifiez votre boîte mail" })).toBeVisible();
+  // One link per second and per address: two stories signing in with our team's account at once, the second asks again.
+  await expect(async () => {
+    const ask = page.getByRole("button", { name: "Recevoir mon lien" });
+    if (await ask.isVisible()) await ask.click();
+    await expect(page.getByRole("heading", { name: "Vérifiez votre boîte mail" })).toBeVisible({ timeout: 5_000 });
+  }).toPass({ timeout: 30_000, intervals: [1_500] });
   await openLinkHere(page, await latestLinkFor(email, before), here);
   await passTwoStep(page, email);
 }

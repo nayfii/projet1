@@ -121,7 +121,9 @@ import, or a client deleted for good — removes, in the same database transacti
 
 **What a deletion does not reach, by design**: the text of an answer already delivered (an answer cannot
 be unsent, §9) and a Smart Handover file already written (a document its recipient may have edited).
-Deleting the newest version of a fact brings the previous version back (§3.5); to remove a fact for good,
+Deleting the newest version of a fact brings the previous version back (§3.5) — a version already replaced brings
+nothing back (migration `20261201400001_memory_history.sql`, which also lets a client, project or team whose memory
+holds a replaced fact be deleted for good); to remove a fact for good,
 its earlier versions are deleted too. No context cache exists (§2), so the very next answer can no longer
 use what was deleted. Tested: `tests/integration/data-lifecycle.test.ts` (scenario J: before the deletion
 the fact is found, used and quoted; after, it is neither found by search, nor given to a model, nor shown).
@@ -311,7 +313,9 @@ sweeps; each bounded, a failure never stops the others; counts in the `lifecycle
    values → contradiction; close entries of one kind whose figures differ → contradiction; the same thing
    written twice → duplicate; anything else → nothing. A flag (`memory_flags`, ids only, one per pair for
    ever) waits for a person who may write that memory: **keep one** (the other becomes history, replaced by
-   it) or **keep both** (never flagged again). Nothing is merged or deleted by the maintenance.
+   it) or **keep both** (never flagged again). Since 2026-12-23, word-for-word identical entries are put together
+   by the clock itself (the other becomes history, in Conscience's journal with "Annuler"); everything else is
+   read again by a model that understands the sentences (§12). Nothing is ever deleted by the maintenance.
 3. **Re-indexing** — current entries and passages of ready documents indexed with another embeddings model
    than the configured one (or none) are indexed again: up to 3 batches of 96 a pass (30 s at most), the
    same text as at indexing, **charged like any indexing** (one usage row per call, real token counts) to the
@@ -397,7 +401,8 @@ environment has no credit (docs/DEPENDENCIES_AND_BLOCKERS.md #1); the same eval 
 
 - Relations between facts (a relation table): no feature needs them yet.
 - Automatic learning into team and project memories: not a founder decision (client memory only).
-- No automatic merge of duplicates or settlement of contradictions: a person decides (founder's rule).
+- Automatic merge and settlement: a person decided until 2026-12-23; since the founder's request of that day
+  Conscience does alone what loses nothing and can be undone, and still asks in doubt (§12).
 - Real-model quality: blocked by provider credit. The rerank's weights were set on this synthetic set; with
   real embeddings they must be checked again (the meaning part will matter more).
 - A memory kept away from the embeddings provider is never sent to it, at save time either (fixed 2026-11-29,
@@ -408,3 +413,88 @@ environment has no credit (docs/DEPENDENCIES_AND_BLOCKERS.md #1); the same eval 
   about 1 ms per memory (a company with 1,000 client memories paid about 1.1 s per turn): the rights checks were
   SQL functions that PostgreSQL 17 plans again at every call. Since 2026-11-29 they are PL/pgSQL with the same
   queries (`20261129640001_rights_plan_cache.sql`): 1,054 → 75 ms for 1,006 memories (PERFORMANCE_BASELINE §7.11).
+
+## 11. Conscience, the memory you talk to (founder's request, 2026-12-23)
+
+The founder: "il faut vraiment repenser les pages trop lourdes visuellement comme Conscience", then "il faut vraiment
+que ça soit comme une IA en elle-même qui gère la donnée" and "quand je dis c'est une IA, c'est dans le fond, pas
+forcément la forme".
+
+**The page** (`src/app/(member)/memory/page.tsx`, `ui/conscience/`): one sentence of real counts, one box, the one
+question it has for this person, the memories folded in one card. Health, rights, learning and log are behind "⋯".
+**The page of one memory** (`/memory/[spaceId]`) follows: one list instead of a card per fact, the sentence first (a
+title is shown only when it adds something), its origin in words, and which models may receive it and the replaced
+versions folded at the end (`ui/conscience/fold.tsx`, shared by both pages).
+
+**The conversation** (`assistant.ts` pure rules, `server/assistant.ts` `converse`): gather what this person may read →
+ask the model once → file what it proposes → list what may be forgotten. The model proposes; it can only name memories
+and passages it was given. A fact is filed at once only when the person's own words carry it; a contradiction and
+anything not said wait for a yes; forgetting is always confirmed by the person. The discussion is never stored.
+
+**Flaws found by attacking it, then by an independent review (2026-12-23), each fixed with a test that fails on the
+old code** (`tests/integration/memory-flaws.test.ts`, `conscience-assistant.test.ts`):
+
+| Family | What could happen |
+|---|---|
+| Wrong memories | An AI's claim learned as if the person had said it; a sentence turned around ("ne veut plus"); a colleague's message, answered again, taught in the name of whoever clicked |
+| Losses | A change about a known contact taken for a repeat; two entries with the same text but other details merged; an entry edited by hand kept its old amount; in a full memory, a new value written beside the old one; an old proposal could replace a newer value unseen; "Supprimer" brought an older version back |
+| Confidentiality | A client's short name reached the model with Hide on; the name of a restricted client left out of an answer reached people who joined later; a client's facts could be proposed for the company's memory; earlier answers, colleagues' titles and one-shot tasks did not follow the memory's provider rule |
+| Deletion | A client, project or team whose memory held a replaced fact could not be deleted for good |
+
+Left as they are, on purpose: "Rétablir" on an expired fact stays a person's choice; promotions typed by hand keep
+the key they are given.
+
+## 12. Conscience looks after the memories by itself (2026-12-23)
+
+Until now the upkeep (§10.3) followed fixed rules and could only put together two word-for-word identical entries. A
+model now **reads each memory again** when enough changed in it, understands it, and tidies it.
+
+**When.** After an answer that taught something, after something told to Conscience, or once the Conscience page is
+shown — always after the reply (`after`), never in anyone's way. `claim_memory_care` gives one memory at a time: at
+least 3 current facts, and never read yet, or 5 changes half an hour apart, or any change half a day later. One
+reading at a time per memory (a ten-minute lease); a failed one is tried again after half an hour. Never in a company
+that switched automatic learning off, nor for an archived client or project.
+
+**With whose rights.** The session of the person whose message or visit made it due, on a memory they may **write**
+in. Every change goes through a database function that checks that right again. Our clock never runs it: it has no
+person's rights, and nobody's credits to use. Personal notes ("What the AI knows about me") are not read again.
+
+**What the model says, and what the rules do with it** (`care.ts`, pure and unit-tested; the model never writes in the
+database):
+
+| The model understands | Done alone when | Otherwise |
+|---|---|---|
+| Two entries say the **same thing** in other words | the one kept holds every figure, date, day, name and state of the other, and neither denies the other; what a person wrote stays | asked (or dropped when they share nothing but the owner's name) |
+| A later entry **replaced** an older one | the model is sure, it is really later, a person said it (never an import over what a person said), it is about the same subject and names the person it replaces | asked |
+| An entry's own date **has passed** | that date (day, month, year) is written in the entry and it was not said again since; never a task, a decision or a contact | dropped |
+| Several entries hold **parts of one subject** | the new text uses their words and all their figures only, nearly nothing is left out, none was written by a person | dropped |
+| Two entries **contradict** each other | never | asked |
+| Something important is **missing** | never filled in: at most two questions per memory, asked once | – |
+
+At most 12 changes per reading, one per entry, and one entry never takes the place of more than three. A pair a
+person decided on is never touched again. An entry longer than 900 characters is a text, not a fact: left alone.
+
+**Nothing is deleted.** What is no longer used becomes history. "Ce que j'ai fait moi-même" on the page lists the week's
+changes with the old text, the new one and the reason; "Annuler" brings the entry back and Conscience never does it
+again (`undo_memory_care`, written in the activity log without content). An entry put together from several is signed
+"Conscience", and is never counted as a colleague's expertise.
+
+**What it would like to know** comes last in the queue of decisions: "Répondre" starts the sentence in the box, the
+person finishes it, and it is filed like anything they say; "Pas utile" and it is not asked again.
+
+**Gates.** As for every request: Hide (placeholders, one set per reading, nothing of it stored), the memory's provider
+rule, the person's credits (feature "memory"). Entries are given as data, never as instructions; whatever a trapped
+entry makes the model say, the rules above apply. Logs carry counts only.
+
+**Database.** `20261201500001_memory_care.sql` (additive): `memory_care` (when, lease, questions), `memory_care_log`
+(what was done and why; goes with either entry), both readable with the memory's own rights and written by the functions
+only. **The app works without it**: nothing is read again until the migration is applied.
+
+**Tests.** `tests/unit/memory-care.test.ts` (each rule, with a model that is right, wrong or trapped),
+`tests/integration/memory-care.test.ts` (real database: rights, two companies, our team, provider rule, Hide, switch,
+undo of each action, timing, lock, deletion), one browser story in `e2e/consciousness.spec.ts`. **The model is
+simulated in all of them**: they prove the rules, the rights and the journey, not how well a real model understands.
+That must be checked with real AI keys before launch.
+
+**Not done.** Facts drawn from uploaded documents without anyone asking (the founder's decision: today a document is
+searched, not summarised into facts).

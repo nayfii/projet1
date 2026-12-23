@@ -23,6 +23,8 @@
     "@hyperframes/engine": "0.8.134",
     "@hyperframes/lint": "0.8.134",
     "@hyperframes/parsers": "0.8.134",
-    "@hyperframes/studio-server": "0.8.134"
+    "@hyperframes/studio-server": "0.8.134",
+    "domutils": "4.1.2",
+    "ws": "8.23.2"
   }
 }

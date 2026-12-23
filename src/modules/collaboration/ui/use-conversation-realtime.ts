@@ -35,6 +35,8 @@ export function useConversationRealtime({
   const [online, setOnline] = React.useState<Set<string>>(new Set());
   const [typing, setTyping] = React.useState<Set<string>>(new Set());
   const channelRef = React.useRef<RealtimeChannel | null>(null);
+  /** When "is typing" was last announced; 0 when not typing. */
+  const lastSent = React.useRef(0);
   const handlers = React.useRef({ onMessage, onParticipants, shown });
   React.useEffect(() => {
     handlers.current = { onMessage, onParticipants, shown };
@@ -95,7 +97,8 @@ export function useConversationRealtime({
         })
         .subscribe((status) => {
           if (status !== "SUBSCRIBED") return;
-          void ch.track({ typing: false });
+          // Someone who began writing before the channel was joined is announced now.
+          void ch.track({ typing: lastSent.current > 0 });
           // Joined, or joined again: what was written meanwhile announced itself to nobody here.
           void catchUp();
         });
@@ -113,7 +116,6 @@ export function useConversationRealtime({
   }, [conversationId, meId]);
 
   // "Is typing…": announced at most every 1.5 s, withdrawn 3 s after the last keystroke.
-  const lastSent = React.useRef(0);
   const stopTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const notifyTyping = React.useCallback(() => {
     const ch = channelRef.current;

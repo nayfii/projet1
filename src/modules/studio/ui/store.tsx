@@ -23,6 +23,7 @@ type Ctx = {
   save: SaveState;
   setData: React.Dispatch<React.SetStateAction<State>>;
   run: <T>(call: () => Promise<StudioResult<T>>, opts?: RunOptions) => Promise<T | null>;
+  creating: React.RefObject<Map<string, Promise<Task | null>>>;
 };
 
 const StudioContext = React.createContext<Ctx | null>(null);
@@ -74,7 +75,9 @@ export function StudioProvider({ initial, children }: { initial: StudioSnapshot;
     };
   }, []);
 
-  const value = React.useMemo(() => ({ data, save, setData, run }), [data, save, run]);
+  // Tasks being saved for the first time, by identifier (shared by every section).
+  const creating = React.useRef(new Map<string, Promise<Task | null>>());
+  const value = React.useMemo(() => ({ data, save, setData, run, creating }), [data, save, run]);
   return <StudioContext.Provider value={value}>{children}</StudioContext.Provider>;
 }
 
@@ -101,7 +104,7 @@ function upsert<T extends Keyed>(list: T[], rows: T[]): T[] {
 
 /** Everything a section can change. Each call updates the screen first, then saves. */
 export function useStudioActions() {
-  const { data, setData, run } = useCtx();
+  const { data, setData, run, creating } = useCtx();
   const t = useTranslations("studio.toast");
   const dataRef = React.useRef(data);
   React.useEffect(() => {
@@ -113,9 +116,10 @@ export function useStudioActions() {
 
     // ─── Tasks ───
     async function createTask(values: Partial<Task> & { title: string }): Promise<Task | null> {
-      const tempId = `tmp-${crypto.randomUUID()}`;
+      // Its own identifier from the first instant: opened or edited at once, it is the same task once saved.
+      const taskId = crypto.randomUUID();
       const temp: Task = {
-        id: tempId,
+        id: taskId,
         title: values.title,
         description: values.description ?? null,
         status: values.status ?? "todo",
@@ -130,19 +134,25 @@ export function useStudioActions() {
         archived_at: null,
       };
       setData((s) => ({ ...s, tasks: [...s.tasks, temp] }));
-      const { id: _id, completed_at: _c, created_at: _ca, updated_at: _u, archived_at: _a, ...insert } = temp;
-      void [_id, _c, _ca, _u, _a];
-      const row = await run(() => server.createTask(insert), { onError: () => setData((s) => ({ ...s, tasks: s.tasks.filter((x) => x.id !== tempId) })) });
-      if (row) setData((s) => ({ ...s, tasks: s.tasks.map((x) => (x.id === tempId ? row : x)) }));
+      const { completed_at: _c, created_at: _ca, updated_at: _u, archived_at: _a, ...insert } = temp;
+      void [_c, _ca, _u, _a];
+      const saving = run(() => server.createTask(insert), { onError: () => setData((s) => ({ ...s, tasks: s.tasks.filter((x) => x.id !== taskId) })) });
+      creating.current.set(taskId, saving);
+      const row = await saving.finally(() => creating.current.delete(taskId));
+      // What was changed on it meanwhile stays on screen: its own save follows.
+      if (row) setData((s) => ({ ...s, tasks: s.tasks.map((x) => (x.id === taskId ? { ...row, ...x, created_at: row.created_at } : x)) }));
       return row;
     }
 
     async function updateTask(taskId: string, patch: Partial<Task>, opts: { quiet?: boolean } = {}): Promise<boolean> {
       const before = dataRef.current.tasks.find((x) => x.id === taskId);
-      if (!before || taskId.startsWith("tmp-")) return false;
+      if (!before) return false;
       const optimistic: Partial<Task> = { ...patch };
       if (patch.status) optimistic.completed_at = patch.status === "done" ? now() : null;
       setData((s) => ({ ...s, tasks: s.tasks.map((x) => (x.id === taskId ? { ...x, ...optimistic } : x)) }));
+      // Still being created: the change is saved right after it.
+      const pending = creating.current.get(taskId);
+      if (pending && !(await pending)) return false;
       const row = await run(() => server.updateTask(taskId, patch), {
         quiet: opts.quiet,
         onError: () => setData((s) => ({ ...s, tasks: upsert(s.tasks, [before]) })),
@@ -163,6 +173,8 @@ export function useStudioActions() {
     async function deleteTask(taskId: string): Promise<boolean> {
       const before = dataRef.current.tasks.find((x) => x.id === taskId);
       setData((s) => ({ ...s, tasks: s.tasks.filter((x) => x.id !== taskId), taskDocuments: s.taskDocuments.filter((l) => l.task_id !== taskId) }));
+      const pending = creating.current.get(taskId);
+      if (pending && !(await pending)) return false;
       const res = await run(() => server.deleteTask(taskId), { onError: () => before && setData((s) => ({ ...s, tasks: upsert(s.tasks, [before]) })) });
       if (res !== null) toast.success(t("taskDeleted"));
       return res !== null;
@@ -318,7 +330,7 @@ export function useStudioActions() {
       linkDocument,
       run,
     };
-  }, [run, setData, t]);
+  }, [run, setData, t, creating]);
 }
 
 export type StudioActions = ReturnType<typeof useStudioActions>;

@@ -19,7 +19,8 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // pdfkit reads its font files from its own folder at run time: it must not be bundled. pptxgenjs (PowerPoint
   // exports, CHAT_PARITY 16.4) requires Node's fs and https for images at run time: loaded as is, on the server only.
-  serverExternalPackages: ["pdfkit", "pptxgenjs"],
+  // exceljs loads unzipper, whose S3 reader (never used here) names a package that is not installed: loaded as is too.
+  serverExternalPackages: ["pdfkit", "pptxgenjs", "exceljs"],
   // The Library became "Applis" (CLAUDE.md §11): old links keep working.
   async redirects() {
     return [

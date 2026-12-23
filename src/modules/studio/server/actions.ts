@@ -75,7 +75,7 @@ const taskFields = {
   milestone_id: id.nullable(),
   sort_order: z.number().finite(),
 };
-const taskCreate = z.strictObject({ ...taskFields, title: taskFields.title }).partial().required({ title: true });
+const taskCreate = z.strictObject({ ...taskFields, title: taskFields.title, id: z.uuid() }).partial().required({ title: true });
 const taskPatch = z.strictObject(taskFields).partial();
 
 /** Done tasks keep the moment they were finished (this week's count); reopened ones lose it. */

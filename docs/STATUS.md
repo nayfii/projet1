@@ -412,6 +412,16 @@ We keep OpenAI's transcription (Wispr Flow's API is not open to new customers an
 
 Design, threat model, permission matrix and measured performance: `docs/CONSCIOUSNESS.md`.
 
+**2026-12-23 — founder's request** ("il faut vraiment que ça soit comme une IA en elle-même qui gère la donnée"; "quand
+je dis c'est une IA, c'est dans le fond, pas forcément la forme"). Done on the preview branch: Conscience is one box one
+talks to; it files, corrects, forgets once confirmed; it reads each memory again by itself, puts together what says the
+same thing, updates what was replaced, retires what is past its date, says what is missing, and shows each change with its
+reason and "Annuler". This lifts the earlier rule "nothing is merged without a person" within those limits. Not done or
+not proven: **answers and tidying were tested with a simulated AI only** (no provider credit here); the two database
+updates (`20261201400001`, `20261201500001`) are not on the hosted database yet — until then the preview works as before
+the upkeep; facts are not drawn from uploaded documents by themselves (question open to the founder). The upkeep uses a
+few credits of the person whose activity triggers it.
+
 | Feature | Status |
 |---|---|
 | Learning on our server after each answer (no longer from the browser) | **done**: one job per answer (`memory_jobs`, idempotent, 3 attempts, retried on the person's next turn or "Réessayer"), run with the asker's own session (RLS) |

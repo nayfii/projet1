@@ -3,6 +3,30 @@
 Newest first. One entry per significant piece of work: what, why, files, tests, performance, problems, next.
 Details stay in the domain docs and docs/STATUS.md; this is the chronological trail.
 
+## 2026-12-23 — Conscience rebuilt: a memory you talk to, attacked, then looking after itself; lighter pages
+- **Why**: the founder: "il faut vraiment repenser les pages trop lourdes visuellement comme Conscience", "trouver les
+  failles de Conscience", "que ça soit comme une IA en elle-même qui gère la donnée … dans le fond, pas forcément la
+  forme"; and the four pages whose first load was over budget.
+- **The page** (15b3b62): one sentence, one box to ask, add or correct, one question at a time, the memories folded.
+  `assistant.ts` (pure rules) and `server/assistant.ts` (`converse`). The page of one memory follows the same shape.
+- **The flaws** (143d813, 3bbb42d, e028311): attacked by us, then by an independent review (no critical, 10 serious,
+  10 minor). Each fixed with a test that fails on the old code (`memory-flaws`, `conscience-assistant`). CONSCIOUSNESS
+  §11. Migration 20261201400001: a client, project or team whose memory held a replaced fact could not be deleted.
+- **The upkeep**: a model reads each memory again after changes: same thing said twice, replaced, out of date, parts of
+  one subject, contradictions, what is missing. Pure rules (`care.ts`) decide what is done alone, asked or dropped;
+  everything becomes history and can be undone; nothing is deleted. Runs with the rights and credits of the person
+  whose activity made it due, never in anyone's way. Migration 20261201500001. This lifts, at the founder's request, the
+  earlier rule "nothing is merged without a person" (CONSCIOUSNESS §10.3, §12).
+- **Lighter to look at**: Plugins one line per app (its permissions in "Détails"), the meetings' introduction no longer
+  squeezed into a narrow column by the note under the buttons.
+- **Lighter to load** (4cf03b7): PERFORMANCE_BASELINE §7.27.
+- **Also fixed**: coming back with the browser's Back button to a conversation just started showed the empty "Nouvelle
+  conversation" for an instant, and closed a menu opened meanwhile: the usual waiting screen now
+  (`new-chat-view.tsx`; the launch story checks it).
+- **Tests**: TESTS_LINE
+- **Not verified**: the upkeep's judgment with a real model (no provider credit here): the tests use a simulated one.
+- **Next**: the two migrations on the hosted database (founder's approval); then what waits on the founder.
+
 ## 2026-12-02 — The chat header on phones with long model names; the founder's decisions page
 - **Why**: on a phone the header's right-hand controls (people, client, learning, "⋯") kept their full width, so a long
   model name (our console allows 80 characters) squeezed the picker to its logo alone at 320 px (32 px wide, no arrow)

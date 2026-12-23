@@ -53,7 +53,7 @@ anywhere). Transitive packages added with them: 102, all MIT, ISC, BSD-3-Clause 
 
 | Library | Version (published) | Licence | Purpose | Notes |
 |---|---|---|---|---|
-| `mermaid` | 11.17.2 (2026-08-25) | MIT | diagrams in answers (15.1) | 11.x kept on purpose: 12.x adds `elkjs` (EPL-2.0 OR GPL-3.0), outside our licence rule. Its sanitiser `dompurify` is pinned to 3.4.18 (2026-11-14) by an override in `pnpm-workspace.yaml`: 3.5.0, which Mermaid's range would take, was 7 days old |
+| `mermaid` | 11.17.2 (2026-08-25) | MIT | diagrams in answers (15.1) | 11.x kept on purpose: 12.x adds `elkjs` (EPL-2.0 OR GPL-3.0), outside our licence rule. Its sanitiser `dompurify` is pinned to 3.4.18 (2026-11-14) by an override in `pnpm-workspace.yaml`: 3.5.0, which Mermaid's range would take, was 7 days old. *2026-12-23:* moved to 3.5.1 (2026-12-02) for GHSA advisories fixed in 3.5.0 |
 | `katex` | 0.18.11 (2026-10-01) | MIT | formulas in answers (15.1) | moved from 0.16.47 the same day for advisory GHSA-238p-pmpm-9mq7 (low: an existing prototype pollution could bypass `trust`). Mermaid keeps its own 0.16 copy for maths inside diagrams (lazy, rarely used); revisit when Mermaid moves to 0.18 |
 | `remark-math` | 6.0.0 (2023-09-19) | MIT | reads `$$…$$` in answers for KaTeX (15.1) | with `micromark-extension-math` 3.1.0 and `mdast-util-math` 3.0.0 (MIT) |
 | `highlight.js` | 11.12.0 (2026-08-12) | BSD-3-Clause | code highlighting in answers (15.1) | core and 25 languages only |
@@ -91,4 +91,5 @@ Missions 18 and 20 (2026-11-29) added **no package**: tool calls use the AI SDK 
 
 ## Rules
 - Never simulate a missing service in production: the feature says "Bientôt" or explains what is missing.
+- **Security releases of 2026-12-23** (CI's `pnpm audit` turned red on advisories published in December, none in our code): `domutils` 4.1.2 and `unzipper` 0.12.5 by overrides, `cross-spawn` 7.1.2 and `vite` 8.3.8 (development tools), `dompurify` 3.5.1; in the render worker `domutils` 4.1.2 and `ws` 8.23.2. All MIT (dompurify as above), all at least two weeks old. `exceljs` is now loaded as is on the server (`serverExternalPackages`): the new `unzipper` names an optional package the bundler looked for. No high or critical alert left. Eleven moderate ones remain, all in transitive packages: `hono` (the server of HyperFrames' own studio, which Cendr never starts), `css-what` and `postcss-selector-parser` (they read the composition our model writes, not a customer's input), `semver` (build tools), `uuid` (through exceljs). To move at the next library pass.
 - Each new dependency: licence checked (MIT/Apache/BSD/ISC; MPL-2.0 accepted for development-only test tools that never ship, such as axe), version pinned and at least two weeks old, purpose written here.
