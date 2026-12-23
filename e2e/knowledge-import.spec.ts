@@ -70,7 +70,7 @@ test("the person keeps a preference for themselves and shares a rule with the co
   await page.goto("/profile");
   await expect(page.locator("#personal-memory").locator("..")).toContainText("Je préfère des réponses courtes");
   await page.goto("/memory");
-  await expect(page.getByRole("link", { name: /Mémoire de l'entreprise/ })).toContainText("1 entrée");
+  await expect(page.getByRole("link", { name: /Mémoire de l'entreprise/ })).toContainText("1 élément");
   // Once imported, the home page no longer suggests it.
   await page.goto("/");
   await expect(page.getByTestId("home-import")).toHaveCount(0);

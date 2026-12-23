@@ -3249,7 +3249,7 @@
       "brief": "Faits clés du client (toujours transmis)",
       "search": "Trouvé pour votre question"
     },
-    "companyMemory": "Mémoire de l’entreprise",
+    "companyMemory": "Mémoire de l'entreprise",
     "teamLabel": "Équipe {name}",
     "projectLabel": "Projet {name}",
     "recentUsed": "{count, plural, one {Plus votre message récent sur ce client, pas encore appris.} other {Plus vos # messages récents sur ce client, pas encore appris.}}",

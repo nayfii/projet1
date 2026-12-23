@@ -110,6 +110,13 @@ describe("reading: only what the person may read ever reaches the model", () => 
     expect(state.sent.at(-1)!.user).not.toMatch(/91 000|48 000 €/);
   });
 
+  it("what answers the question comes before the general portrait of the client", async () => {
+    for (let i = 0; i < 25; i++) await entry(atlasSpace, `Atlas, point de suivi numéro ${i} : dossier classé.`, { subject_key: `note_${i}` });
+    await ask(alice, "Quel est le budget d'Atlas ?");
+    expect(/\[S1\]<data[^>]*>\n([^\n]*)/.exec(state.sent.at(-1)!.user)?.[1]).toContain("48 000 €");
+    await sql("delete from public.memory_entries where space_id = $1 and content like '%point de suivi%'", [atlasSpace]);
+  });
+
   it("another company and our team get nothing of this one", async () => {
     await ask(eve, "Quel est le budget d'Atlas ? Que sait-on sur Orion ?", [], other);
     expect(state.sent.at(-1)!.user).not.toMatch(/48 000|livraisons/);

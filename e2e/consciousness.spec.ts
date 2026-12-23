@@ -129,18 +129,71 @@ test("Bruno opens a new Gemini conversation from Atlas: the facts are there, wit
   await brunoContext.close();
 });
 
-test("the Consciousness hub shows real counts and the recent learning", async () => {
+/** Says something to Conscience and waits for what it answered and did. */
+async function tell(p: Page, text: string) {
+  await p.getByRole("textbox", { name: "Demandez, ajoutez, corrigez…" }).fill(text);
+  await p.keyboard.press("Enter");
+  const turn = p.getByTestId("conscience-turn").first();
+  await expect(turn).toContainText(text);
+  await expect(turn.getByText("Je cherche dans la mémoire…")).toHaveCount(0, { timeout: 20_000 });
+  return turn;
+}
+
+test("Conscience is a memory one talks to: it finds with its sources, files, corrects, and undoes", async () => {
   await page.goto("/memory");
   await expect(page.getByRole("heading", { name: "Conscience" })).toBeVisible();
-  const main = page.getByRole("main");
-  await expect(main.getByTestId("consciousness-stats")).toContainText("Appris cette semaine");
-  await expect(main.getByTestId("consciousness-activity")).toContainText("Budget");
-  // Control Center: real counts per level Claire may read, and when the maintenance last ran.
-  const control = main.getByTestId("control-center");
-  await expect(control).toContainText("Santé de la mémoire");
-  await expect(control.getByTestId("control-level-client")).toContainText("Client (1)");
-  await expect(control.getByTestId("control-level-company")).toContainText("Entreprise");
-  await expect(control.getByTestId("control-level-personal")).toBeVisible();
-  await expect(control.getByTestId("control-last-run")).toBeVisible();
-  await shot(page, "c5-hub");
+  await expect(page.getByTestId("conscience-knows")).toContainText("J’en ai appris");
+  await shot(page, "c5-conscience");
+
+  // Finds, with the exact passage one click away.
+  const found = await tell(page, "Quel est le budget d'Atlas ?");
+  await expect(found.getByTestId("conscience-answer")).toContainText("18 000");
+  await found.getByTestId("conscience-sources").getByRole("button").first().click();
+  await expect(page.getByRole("dialog", { name: "Passage cité" })).toContainText("Atlas");
+  await page.keyboard.press("Escape");
+
+  // Files by itself, where it belongs, and says so; the way back is one click.
+  const filed = await tell(page, "Retiens que Atlas ferme ses bureaux du 3 au 21 août");
+  await expect(filed.getByTestId("conscience-outcome")).toContainText("Rangé dans Atlas");
+  await filed.getByRole("button", { name: "Annuler" }).click();
+  await expect(filed).toContainText("Annulé, je ne le garde pas.");
+
+  // Something nobody said is asked, never saved.
+  const doubt = await tell(page, "Retiens que Atlas prépare un salon à Lyon [[invent]]");
+  await expect(doubt.getByTestId("conscience-outcome").nth(0)).toContainText("Rangé dans Atlas");
+  await expect(doubt.getByTestId("conscience-outcome").nth(1)).toContainText("Je ne suis pas sûr");
+  await doubt.getByRole("button", { name: "Ignorer" }).click();
+  await expect(doubt).toContainText("Je ne le garde pas.");
+  await shot(page, "c6-conscience-talk");
+});
+
+test("Conscience forgets for good, only once confirmed; a colleague's question then finds nothing", async () => {
+  await tell(page, "Retiens que Atlas range ses clés chez le gardien");
+  const asked = await tell(page, "Oublie les clés chez le gardien pour Atlas");
+  await expect(asked.getByTestId("conscience-outcome")).toContainText("Voici ce que je peux oublier");
+  await shot(page, "c7-conscience-forget");
+  await asked.getByRole("button", { name: /^Oublier/ }).click();
+  await expect(asked).toContainText(/C’est oublié|informations oubliées/);
+  await page.reload();
+  const after = await tell(page, "Où sont les clés de Atlas, chez le gardien ?");
+  await expect(after.getByTestId("conscience-answer")).not.toContainText("range ses clés");
+});
+
+test("what governs Conscience is behind « ⋯ », and a document dropped on it is filed where one says", async () => {
+  await page.goto("/memory");
+  await page.getByRole("button", { name: "Réglages de Conscience" }).click();
+  await page.getByRole("menuitem", { name: "État de la mémoire" }).click();
+  const health = page.getByRole("dialog");
+  await expect(health).toContainText("Entreprise");
+  await expect(health).toContainText("Client");
+  await page.keyboard.press("Escape");
+
+  await page.getByTestId("conscience-file").setInputFiles({ name: "horaires.txt", mimeType: "text/plain", buffer: Buffer.from("Les bureaux ouvrent à 8 h 30 et ferment à 18 h.") });
+  const added = page.getByTestId("conscience-document").first();
+  await expect(added).toContainText("Où dois-je ranger ce document ?");
+  await added.getByRole("button", { name: "Mémoire de l'entreprise" }).click();
+  await expect(added).toContainText("Document rangé dans");
+  await added.getByRole("link", { name: "Mémoire de l'entreprise" }).click();
+  await page.getByRole("tab", { name: /Documents/ }).click();
+  await expect(page.getByText("horaires.txt")).toBeVisible();
 });

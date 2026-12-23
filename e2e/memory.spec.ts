@@ -88,6 +88,7 @@ test("onboarding: the first document goes into the company memory", async () => 
 test("a document added to Client A's memory is read and split into passages", async () => {
   await page.goto("/memory");
   await shot(page, "31-memory-home");
+  await page.getByTestId("conscience-clients").locator("summary").click();
   await page.getByRole("main").getByRole("link", { name: /Client A/ }).click();
   await expect(page).toHaveURL(/\/memory\/[0-9a-f-]{36}$/);
   clientSpaceUrl = page.url();
@@ -208,8 +209,9 @@ test("Nathalie, without access to Client A, gets nothing from it: pages, links o
   await expect(p.getByRole("heading", { name: "Que puis-je faire pour vous ?" })).toBeVisible();
 
   await p.goto("/memory");
-  await expect(p.getByText("Aucune mémoire client accessible").filter({ visible: true })).toBeVisible();
   await expect(p.getByRole("link", { name: /Mémoire de l'entreprise/ })).toContainText("Lecture seule");
+  await expect(p.getByTestId("conscience-clients")).toHaveCount(0);
+  await expect(p.getByRole("main")).not.toContainText("Client A");
   await shot(p, "40-member-memory");
 
   // The exact addresses of Client A's memory and document: "page not found", nothing revealed.
@@ -264,6 +266,7 @@ test("the owner gives the Finance group the right to write in the company memory
 
 test("a project for Client A gets its own memory, which Nathalie (no access to Client A) never sees", async ({ browser }) => {
   await page.goto("/memory");
+  await page.getByTestId("conscience-projects").locator("summary").click();
   await page.getByRole("button", { name: "Nouveau projet" }).click();
   const dialog = page.getByRole("dialog", { name: "Nouveau projet" });
   await dialog.getByLabel("Nom du projet").fill("Refonte du site");
@@ -274,6 +277,7 @@ test("a project for Client A gets its own memory, which Nathalie (no access to C
   await expect(page.getByText("Projet créé.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Projet Refonte du site" })).toBeVisible();
   await page.goto("/memory");
+  await page.getByTestId("conscience-projects").locator("summary").click();
   await expect(page.getByRole("link", { name: /Refonte du site/ })).toBeVisible();
   await shot(page, "43-memory-projects");
 
@@ -281,7 +285,8 @@ test("a project for Client A gets its own memory, which Nathalie (no access to C
   const p = await nathalieContext.newPage();
   await signIn(p, nathalie);
   await p.goto("/memory");
-  await expect(p.getByRole("heading", { name: "Projets" })).toBeVisible();
+  await p.getByTestId("conscience-projects").locator("summary").click();
+  await expect(p.getByText("Aucun projet", { exact: false }).first()).toBeVisible();
   await expect(p.getByRole("link", { name: /Refonte du site/ })).toHaveCount(0);
   await nathalieContext.close();
 });

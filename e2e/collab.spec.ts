@@ -85,6 +85,7 @@ test("setup: Client A is restricted to Olivier, with a memory entry; Nathalie de
   await ownerPage.getByRole("button", { name: "Terminé" }).click();
 
   await olivierPage.goto("/memory");
+  await olivierPage.getByTestId("conscience-clients").locator("summary").click();
   await olivierPage.getByRole("main").getByRole("link", { name: /Client A/ }).click();
   await olivierPage.getByRole("button", { name: "Nouvelle entrée" }).first().click();
   const dialog = olivierPage.getByRole("dialog");

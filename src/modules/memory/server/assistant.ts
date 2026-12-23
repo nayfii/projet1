@@ -103,7 +103,8 @@ async function gather(supabase: Client, ctx: MemberContext, spaces: SpaceSummary
     supabase.from("personal_memory").select("content").eq("company_id", ctx.active.companyId).eq("user_id", ctx.user.id).order("created_at").limit(30),
   ]);
   const seen = new Set<string>();
-  const passages = [...keyFacts, ...listed, ...found]
+  // What answers the question first: the general portrait of a named client comes last, and is what the limit cuts.
+  const passages = [...listed, ...found, ...keyFacts]
     .filter((p) => !seen.has(p.id) && seen.add(p.id))
     .slice(0, 24)
     .map((p, i) => ({ ...p, position: i + 1 }));

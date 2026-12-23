@@ -70,6 +70,7 @@ export default async function MemoryPage() {
   ];
   const link = (s: SpaceSummary): MemoryLink => ({ spaceId: s.spaceId, name: s.clientName ?? "", items: s.entryCount + s.documentCount, readOnly: !s.canWrite, restricted: s.blockedProviders.length > 0 });
   const items = (list: SpaceSummary[]) => tHub("items", { count: list.reduce((n, s) => n + s.entryCount + s.documentCount, 0) });
+  const one = (s: SpaceSummary) => (s.canWrite ? items([s]) : `${tMemory("readOnly")} · ${items([s])}`);
 
   return (
     <PageContainer className="max-w-3xl space-y-8">
@@ -92,9 +93,9 @@ export default async function MemoryPage() {
           {tHub("memories")}
         </h2>
         <Card className="divide-y overflow-hidden" data-testid="conscience-memories">
-          {company ? <MemoryRow href={`/memory/${company.spaceId}`} icon={<BuildingIcon />} title={tMemory("companyMemory")} note={items([company])} /> : null}
+          {company ? <MemoryRow href={`/memory/${company.spaceId}`} icon={<BuildingIcon />} title={tMemory("companyMemory")} note={one(company)} /> : null}
           {teams.map((s) => (
-            <MemoryRow key={s.spaceId} href={`/memory/${s.spaceId}`} icon={<UsersIcon />} title={memoryLabel("team", s.clientName, tMemory)} note={items([s])} />
+            <MemoryRow key={s.spaceId} href={`/memory/${s.spaceId}`} icon={<UsersIcon />} title={memoryLabel("team", s.clientName, tMemory)} note={one(s)} />
           ))}
           {clients.length > 0 ? (
             <Fold icon={<BriefcaseIcon />} title={tHub("clients", { count: clients.length })} note={items(clients)} testId="conscience-clients">
