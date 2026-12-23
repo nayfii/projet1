@@ -6,16 +6,17 @@ import { memberOrNull } from "@/lib/auth/guards";
 import type { ActionResult } from "@/lib/errors";
 import { createClient } from "@/lib/supabase/server";
 import { takeRateLimit } from "@/modules/usage/server/rate-limit";
-import { MAX_HISTORY_TURNS, MAX_MESSAGE_CHARS, type ConscienceError, type ConscienceOutcome, type ConscienceTurn } from "../assistant";
+import { MAX_HISTORY_TURNS, MAX_MESSAGE_CHARS, type ConscienceError, type ConscienceExchange, type ConscienceOutcome, type ConscienceTurn } from "../assistant";
 import { parseCandidateFacts } from "../learning";
-import { converse, fileFact, forgetEntries, knownFacts } from "./assistant";
+import { converse, fileFact, forgetEntries, KNOWN_FACTS } from "./assistant";
+import { knownFacts } from "./learning";
 import { listMemorySpaces } from "./queries";
 
 /** Conscience, the memory you talk to (docs/CONSCIOUSNESS.md §11). The discussion itself is never stored. */
 
-const exchange = z.object({ message: z.string().max(MAX_MESSAGE_CHARS), reply: z.string().max(MAX_MESSAGE_CHARS).nullable() });
+const exchange = z.object({ message: z.string().max(MAX_MESSAGE_CHARS), reply: z.string().max(MAX_MESSAGE_CHARS).nullable(), read: z.array(z.uuid()).max(2000) });
 
-export async function askConscienceAction(input: { message: string; history: { message: string; reply: string | null }[] }): Promise<{ ok: true; turn: ConscienceTurn } | { ok: false; error: ConscienceError }> {
+export async function askConscienceAction(input: { message: string; history: ConscienceExchange[] }): Promise<{ ok: true; turn: ConscienceTurn } | { ok: false; error: ConscienceError }> {
   const ctx = await memberOrNull();
   if (!ctx) return { ok: false, error: "forbidden" };
   const parsed = z.object({ message: z.string().trim().min(1).max(MAX_MESSAGE_CHARS), history: z.array(exchange).max(MAX_HISTORY_TURNS) }).safeParse(input);
@@ -45,7 +46,7 @@ export async function fileInMemoryAction(input: { spaceId: string; draft: { titl
   const [fact] = parseCandidateFacts(JSON.stringify([{ ...parsed.data.draft, stated_by: "user", about: "client", confidence: 1 }]));
   if (!fact) return { ok: false, error: "validation" };
   const supabase = await createClient();
-  const outcome = await fileFact(supabase, ctx, { space, fact, known: await knownFacts(supabase, space.spaceId), replaces: null, sure: true });
+  const outcome = await fileFact(supabase, ctx, { space, fact, known: await knownFacts(supabase, space.spaceId, { limit: KNOWN_FACTS, keys: [fact.key] }), replaces: null, sure: true });
   revalidatePath("/memory");
   return { ok: true, data: { outcome } };
 }

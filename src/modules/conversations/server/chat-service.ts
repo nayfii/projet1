@@ -45,7 +45,7 @@ import { createConversationMasker, getHideSettings, loadDetectionLists, type Mas
 import { logMaskingEvent, saveAttachmentMasks, saveMessageMask } from "@/modules/hide/server/store";
 import { maskPassages, maskTurn } from "@/modules/hide/server/turn";
 import { modelForProvider, parseMention, suggestedColleagues } from "@/modules/collaboration/mentions";
-import { conversationScope, myMemorySpaces, type MemorySpace } from "@/modules/memory/server/retrieval";
+import { currentFacts, conversationScope, myMemorySpaces, type MemorySpace } from "@/modules/memory/server/retrieval";
 import type { SuggestedColleague, WebSource } from "../stream-events";
 import { planConfrontation, type ConfrontPlan } from "@/modules/confronter/server/plan";
 import { runConfrontation } from "@/modules/confronter/server/run";
@@ -705,10 +705,7 @@ async function turnContext(
         ? supabase.from("profiles").select("id, full_name").in("id", [...new Set(base.map((r) => r.author_id).filter((id): id is string => Boolean(id)).concat(ctx.user.id))])
         : Promise.resolve({ data: [] }),
       aiRequested && !group
-        ? supabase
-            .from("memory_entries")
-            .select("author_id, title, space:memory_spaces!inner(kind)")
-            .eq("company_id", companyId)
+        ? currentFacts(supabase.from("memory_entries").select("author_id, title, space:memory_spaces!inner(kind)").eq("company_id", companyId))
             .eq("space.kind", "company")
             .not("author_id", "is", null)
             .order("updated_at", { ascending: false })
@@ -856,9 +853,6 @@ async function turnContext(
   const summary = stored && newestSeq !== undefined && stored.throughSeq < newestSeq ? stored : null;
   const historyBase = summary ? sharedBase.filter((r) => r.seq > summary.throughSeq) : sharedBase;
   const people = promptFacts.people;
-  // Titles of the company memory entries colleagues wrote: masked like memory passages.
-  const wroteTitles = colleagues.flatMap((c) => c.wrote);
-  const maskWrote = masker !== null && (hideModes.includes("automatic") || hideModes.includes("documents")) && wroteTitles.length > 0;
   // The person's readable memories, read once (started in the intent stage) for the group rule, a tool's scope and the gateway.
   const spaces: Promise<MemorySpace[]> | null = intent.memorySpaces;
   // Context Gateway: memory filtered by permissions (and provider rules) before any model sees it.
@@ -867,6 +861,12 @@ async function turnContext(
   const providers = confrontation
     ? [...new Set([...confrontation.models.map((m) => m.provider), confrontation.judge.provider])]
     : [resolution!.model.provider];
+  // Titles of the company memory entries colleagues wrote: masked like memory passages, and left out like them when the
+  // company keeps its memory away from one of these providers.
+  const titlesAllowed = colleagues.some((c) => c.wrote.length > 0) && !(await spaces)?.some((s) => s.kind === "company" && s.blockedProviders.some((p) => (providers as string[]).includes(p)));
+  if (!titlesAllowed) for (const c of colleagues) c.wrote = [];
+  const wroteTitles = colleagues.flatMap((c) => c.wrote);
+  const maskWrote = masker !== null && (hideModes.includes("automatic") || hideModes.includes("documents")) && wroteTitles.length > 0;
   const authorLabel = new Map(authors.map((a, i) => [a.id, people[colleagues.length + i] ?? a.name]));
 
   // Side by side (R6): the masked titles, the history (with recent images), the memory, the personal notes.

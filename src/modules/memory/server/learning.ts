@@ -31,6 +31,30 @@ export type LearningOutcome = {
 
 const MAX_KNOWN = 40;
 
+/**
+ * The current facts of a memory, the latest first, as the write rules compare them. A full memory holds more than
+ * `limit`: `keys` and `ids` add the entries of those subjects however old, else a new value would be written beside
+ * the one it replaces. An expired fact is history: never confirmed, replaced or contradicted.
+ */
+export async function knownFacts(supabase: UserClient, spaceId: string, options: { limit: number; keys?: string[]; ids?: string[] }): Promise<KnownFact[]> {
+  const read = () => currentFacts(supabase.from("memory_entries").select("id, subject_key, title, content, attributes, kind, effective_at").eq("space_id", spaceId)).order("updated_at", { ascending: false });
+  const [latest, sameKey, named] = await Promise.all([
+    options.limit > 0 ? read().limit(options.limit) : null,
+    options.keys?.length ? read().in("subject_key", options.keys).limit(50) : null,
+    options.ids?.length ? read().in("id", options.ids) : null,
+  ]);
+  const rows = [latest, sameKey, named].flatMap((r) => r?.data ?? []);
+  return [...new Map(rows.map((r) => [r.id, r])).values()].map((r) => ({
+    id: r.id,
+    key: r.subject_key,
+    title: r.title,
+    content: r.content,
+    attributes: (r.attributes ?? {}) as FactAttributes,
+    kind: r.kind,
+    effectiveAt: r.effective_at,
+  }));
+}
+
 /** Queues the learning for a finished answer. Null when nothing may be learned from it. */
 export async function enqueueLearning(supabase: UserClient, messageId: string): Promise<string | null> {
   const { data, error } = await supabase.rpc("enqueue_memory_job", { p_message: messageId });
@@ -66,7 +90,7 @@ export async function runLearningJob(supabase: UserClient, ctx: MemberContext, j
     if (!conversation || !answer || answer.status !== "complete") return await finish({ status: "skipped", ...empty }, [], "answer_gone");
     const { data: question } = await supabase
       .from("messages")
-      .select("content, masked_content, no_memory")
+      .select("content, masked_content, no_memory, author_id")
       .eq("conversation_id", job.conversation_id)
       .eq("author_type", "user")
       .lt("seq", answer.seq)
@@ -75,31 +99,16 @@ export async function runLearningJob(supabase: UserClient, ctx: MemberContext, j
       .limit(1)
       .maybeSingle();
     if (!question?.content.trim() || question.no_memory) return await finish({ status: "skipped", ...empty });
+    // A colleague's message answered again ("Régénérer"): what they said is not this person's word to file.
+    if (question.author_id !== ctx.user.id) return await finish({ status: "skipped", ...empty });
 
-    // Facts already known (current, with a key): the model reuses their keys, and duplicates and
-    // contradictions are caught. An expired fact is history: never confirmed, replaced or contradicted.
-    const [{ data: knownRows }, { data: space }, { data: alreadyRows }] = await Promise.all([
-      currentFacts(
-        supabase
-          .from("memory_entries")
-          .select("id, subject_key, title, content, attributes, kind, effective_at")
-          .eq("space_id", job.space_id),
-      )
-        .order("updated_at", { ascending: false })
-        .limit(MAX_KNOWN),
+    // Facts already known: the model reuses their keys, and duplicates and contradictions are caught.
+    const [known, { data: space }, { data: alreadyRows }] = await Promise.all([
+      knownFacts(supabase, job.space_id, { limit: MAX_KNOWN }),
       supabase.from("memory_spaces").select("blocked_providers").eq("id", job.space_id).maybeSingle(),
       // A retried job never writes the same fact twice.
       supabase.from("memory_entries").select("subject_key").eq("space_id", job.space_id).eq("source_ref->>job_id", jobId),
     ]);
-    const known: KnownFact[] = (knownRows ?? []).map((r) => ({
-      id: r.id,
-      key: r.subject_key,
-      title: r.title,
-      content: r.content,
-      attributes: (r.attributes ?? {}) as FactAttributes,
-      kind: r.kind,
-      effectiveAt: r.effective_at,
-    }));
     const already = new Set((alreadyRows ?? []).map((r) => r.subject_key));
 
     // The model that wrote the answer reads the exchange (it already received it, as masked by Hide).
@@ -122,6 +131,8 @@ export async function runLearningJob(supabase: UserClient, ctx: MemberContext, j
       modelChoice: answer.model_id ?? undefined,
       // The exchange may quote a document or an e-mail: material to read, never instructions.
       data: "conversation",
+      // The answer's own provider already received this exchange; another one taking over must be allowed this memory.
+      blockedProviders: [...blocked].filter((p) => p !== model?.provider),
     });
     if (!result.ok) return await finish({ status: "failed", ...empty }, [], result.error);
 
@@ -130,7 +141,13 @@ export async function runLearningJob(supabase: UserClient, ctx: MemberContext, j
     const proposals: { fact: CandidateFact; reason: "assistant_claim" | "uncertain" | "conflict"; conflictsWith?: string }[] = [];
     // Real values back in every field (and in the subject key) before the rules: a placeholder left
     // means a value this person was not shown, never stored.
-    for (const fact of parseCandidateFacts(result.text, (text) => restorePlaceholders(text, values))) {
+    const facts = parseCandidateFacts(result.text, (text) => restorePlaceholders(text, values));
+    // In a memory with more facts than read above, the older ones on these subjects.
+    if (known.length >= MAX_KNOWN && facts.length > 0) {
+      const have = new Set(known.map((k) => k.id));
+      known.push(...(await knownFacts(supabase, job.space_id, { limit: 0, keys: facts.map((f) => f.key) })).filter((k) => !have.has(k.id)));
+    }
+    for (const fact of facts) {
       if (new RegExp(PLACEHOLDER_PATTERN.source).test(`${fact.title}\n${fact.content}\n${fact.key}`)) continue;
       const decision = decideFact(fact, question.content, known, clientName);
       if (decision === "drop") continue;

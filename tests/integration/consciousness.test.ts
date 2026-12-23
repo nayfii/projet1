@@ -360,7 +360,7 @@ describe("11. provider restrictions", () => {
     expect((await owner.client.rpc("set_memory_provider_policy", { p_space: atlasSpace, p_blocked: ["google"] })).error).toBeNull();
     const toGemini = await context(bob, atlas, "budget", ["google"]);
     expect(toGemini.passages.filter((p) => p.spaceId === atlasSpace)).toEqual([]);
-    expect(toGemini.trace.blocked).toEqual([{ spaceId: atlasSpace, kind: "client", clientName: "Atlas" }]);
+    expect(toGemini.trace.blocked).toEqual([{ spaceId: atlasSpace, kind: "client" }]);
     // Confronter: if any of its providers is restricted, the memory is left out for all of them.
     expect((await context(bob, atlas, "budget", ["anthropic", "google"])).passages.filter((p) => p.spaceId === atlasSpace)).toEqual([]);
     const toClaude = await context(bob, atlas, "budget", ["anthropic"]);

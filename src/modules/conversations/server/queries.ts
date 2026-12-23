@@ -284,12 +284,18 @@ async function loadTimeline(supabase: UserClientLike, conversationId: string, { 
     appActions: actionsByMessage.get(m.id) ?? [],
     agentRun: agentRunOf(m.context_meta),
     confrontation: isConfrontation(m.confrontation) ? m.confrontation : null,
-    memory: isMemoryTrace((m.context_meta as { memory?: unknown } | null)?.memory) ? (m.context_meta as { memory: TimelineMessage["memory"] }).memory : null,
+    memory: traceOf(m.context_meta),
     learning: learningByMessage.get(m.id) ?? null,
     scheduled: scheduledBy(m.context_meta),
   }));
 
   return { rows, messages, olderNotLoaded };
+}
+
+/** What memory an answer used, as sent to the page: without the names an answer written before 2026-12-23 kept of the memories left out. */
+function traceOf(meta: unknown): TimelineMessage["memory"] {
+  const trace = (meta as { memory?: unknown } | null)?.memory;
+  return isMemoryTrace(trace) ? { ...trace, blocked: trace.blocked.map((b) => ({ spaceId: b.spaceId, kind: b.kind })) } : null;
 }
 
 /** Some messages of a conversation, for real-time updates (a colleague's message, an answer they asked for). */

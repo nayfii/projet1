@@ -1,5 +1,6 @@
 "use server";
 
+import { wouldReplace } from "./knowledge";
 import type { MemoryKind } from "../types";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -67,7 +68,7 @@ export async function learnedFactsAction(input: { jobId: string }): Promise<{ fa
       : Promise.resolve({ data: [] as { content: string; superseded_by: string | null }[] }),
     supabase
       .from("memory_suggestions")
-      .select("id, title, content, reason, status, subject_key, conflict:memory_entries!memory_suggestions_conflicts_with_fkey(title, content, subject_key)")
+      .select("id, space_id, title, content, reason, status, subject_key, conflict:memory_entries!memory_suggestions_conflicts_with_fkey(title, content, subject_key, status)")
       .eq("source_ref->>job_id", job.id)
       .eq("status", "pending"),
     supabase.from("memory_spaces").select("client:clients(name)").eq("id", job.space_id).maybeSingle(),
@@ -75,6 +76,7 @@ export async function learnedFactsAction(input: { jobId: string }): Promise<{ fa
     supabase.rpc("my_memory_spaces", { p_company: ctx.active.companyId }).eq("space_id", job.space_id),
   ]);
   const canWrite = Boolean((rights ?? []).find((r) => r.space_id === job.space_id)?.can_write);
+  const replacing = await wouldReplace(supabase, suggestions ?? []);
   const previous = new Map((replaced ?? []).map((r) => [r.superseded_by!, r.content]));
   return {
     facts: (entries ?? []).map((e) => ({ ...e, replaced: previous.get(e.id) ?? null, canWrite })),
@@ -83,7 +85,7 @@ export async function learnedFactsAction(input: { jobId: string }): Promise<{ fa
       title: s.title,
       content: s.content,
       reason: s.reason,
-      conflict: s.conflict ? { title: s.conflict.title, content: s.conflict.content, sameSubject: Boolean(s.subject_key) && s.subject_key === s.conflict.subject_key } : null,
+      conflict: replacing.get(s.id) ?? (s.conflict?.status === "active" ? { title: s.conflict.title, content: s.conflict.content, sameSubject: Boolean(s.subject_key) && s.subject_key === s.conflict.subject_key } : null),
     })),
     clientName: space?.client?.name ?? null,
     spaceId: job.space_id,
@@ -185,7 +187,7 @@ export async function usedMemoryAction(input: { messageId: string }): Promise<{ 
     chunkIds.length
       ? supabase.from("document_chunks").select("id, space_id, content, document:documents(id, filename, created_at)").in("id", chunkIds)
       : Promise.resolve({ data: [] as { id: string; space_id: string; content: string; document: { id: string; filename: string; created_at: string } | null }[] }),
-    spacesWithOwners(supabase, [...new Set(trace.used.map((u) => u.s))]),
+    spacesWithOwners(supabase, [...new Set([...trace.used.map((u) => u.s), ...trace.blocked.map((b) => b.spaceId)])]),
   ]);
   const spaceById = new Map((spaces ?? []).map((s) => [s.id, { kind: s.kind, clientName: s.client?.name ?? s.team?.name ?? s.project?.name ?? null }]));
   const items: UsedMemory[] = [];
@@ -226,7 +228,7 @@ export async function usedMemoryAction(input: { messageId: string }): Promise<{ 
       });
     }
   }
-  return { items, recent: trace.recent, waitedMs: trace.waitedMs, pending: trace.pending, blocked: trace.blocked.map((b) => ({ kind: b.kind, clientName: b.clientName })) };
+  return { items, recent: trace.recent, waitedMs: trace.waitedMs, pending: trace.pending, blocked: trace.blocked.flatMap((b) => spaceById.get(b.spaceId) ?? []) };
 }
 
 /** "Request access" from a link to a client someone cannot open. Says nothing about the client. */

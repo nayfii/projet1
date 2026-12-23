@@ -4,7 +4,7 @@
  * rerank (`rerank.ts`), so the same two facts are judged the same way everywhere.
  */
 
-export type ComparableAttributes = { amount?: number; date?: string; due?: string; person?: string };
+export type ComparableAttributes = { amount?: number; date?: string; due?: string; person?: string; role?: string; done?: boolean };
 
 /** Lowercase, accents removed. */
 export const fold = (s: string) =>
@@ -16,6 +16,24 @@ export const fold = (s: string) =>
 /** Every number in the text, written without spaces or separators ("15 000 €" → "15000"). */
 export function numbersIn(text: string): string[] {
   return [...fold(text).matchAll(/\d[\d\s.,  ]*\d|\d/g)].map((m) => m[0].replace(/[\s.,  ]/g, "")).filter((n) => n.length > 0);
+}
+
+const SCALE: Record<string, number> = { k: 1e3, mille: 1e3, thousand: 1e3, m: 1e6, million: 1e6, millions: 1e6, milliard: 1e9, milliards: 1e9, billion: 1e9 };
+
+/**
+ * The numbers a text states, as values: "48 000,00 €", "48.000" and "48 k€" are all 48000; a date gives its parts
+ * (12/03/2027 → 12, 3, 2027). Unlike `numbersIn`, 2 and 52 000 have nothing in common.
+ */
+export function valuesIn(text: string): Set<number> {
+  const out = new Set<number>();
+  const plain = fold(text).replace(/(\d{1,4})[./-](\d{1,2})[./-](\d{1,4})(?!\d)/g, (_, a: string, b: string, c: string) => (out.add(Number(a)), out.add(Number(b)), out.add(Number(c)), " "));
+  for (const m of plain.matchAll(/(\d[\d\s.,]*\d|\d)(?:\s?(k(?![a-z])|m(?=\s?(?:€|eur|\$))|(?:mille|thousand|millions?|milliards?|billion)(?![a-z])))?/g)) {
+    const digits = m[1].replace(/\s/g, "").replace(/[.,](?=\d{3}(?:\D|$))/g, "").replace(",", ".");
+    const value = Number(digits);
+    if (!Number.isFinite(value)) for (const part of m[1].split(/[^\d]+/)) out.add(Number(part));
+    else out.add(Math.round(value * (m[2] ? SCALE[m[2]] : 1) * 100) / 100);
+  }
+  return out;
 }
 
 /** Words of three letters or more, numbers left out (they are compared on their own). */
@@ -51,16 +69,18 @@ export const meaningfulWords = (s: string) => [...new Set(fold(s).split(/[^\p{L}
 export const sameNumbers = (a: string, b: string) => numbersIn(a).sort().join("|") === numbersIn(b).sort().join("|");
 
 const VALUE_KEYS = ["amount", "date", "due", "person"] as const;
+/** Values that settle what a fact says. A person alone does not: "Nathalie est directrice" and "Nathalie est partie". */
+const SETTLING_KEYS = ["amount", "date", "due"] as const;
 
 /** Both carry a value (amount, date, person) and the values differ: a change, not a repeat. */
 export function valuesDiffer(a: ComparableAttributes, b: ComparableAttributes): boolean {
   return VALUE_KEYS.some((k) => a[k] !== undefined && b[k] !== undefined && String(a[k]).toLowerCase() !== String(b[k]).toLowerCase());
 }
 
-/** Every value either carries is the same in the other (and there is at least one). */
+/** Every value either carries is the same in the other, and one of them settles what is said (an amount or a date). */
 export function sameValues(a: ComparableAttributes, b: ComparableAttributes): boolean {
   const keys = VALUE_KEYS.filter((k) => a[k] !== undefined || b[k] !== undefined);
-  return keys.length > 0 && keys.every((k) => String(a[k] ?? "").toLowerCase() === String(b[k] ?? "").toLowerCase());
+  return SETTLING_KEYS.some((k) => a[k] !== undefined) && keys.every((k) => String(a[k] ?? "").toLowerCase() === String(b[k] ?? "").toLowerCase());
 }
 
 /**

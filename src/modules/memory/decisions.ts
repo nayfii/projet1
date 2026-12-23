@@ -31,6 +31,7 @@ type Proposal = {
   kind: string;
   content: string;
   reason: string | null;
+  canWrite: boolean;
   where: { kind: Where["kind"]; clientName: string | null; spaceId: string };
   conflict: { title: string; content: string; sameSubject: boolean } | null;
 };
@@ -48,8 +49,9 @@ export function decisionsFor(input: { attention: readonly Attention[]; proposals
   const out: Decision[] = [];
   for (const r of input.access) out.push({ type: "access", id: r.id, person: r.requester?.full_name ?? r.requester?.email ?? "", client: r.client?.name ?? "", reason: r.reason, days: r.duration_days });
   for (const p of input.proposals) {
+    if (!p.canWrite) continue;
     const where: Where = { spaceId: p.where.spaceId, kind: p.where.kind, name: p.where.clientName };
-    if (p.reason === "conflict" && p.conflict) out.push({ type: "conflict", id: p.id, where, content: p.content, conflict: p.conflict });
+    if (p.conflict) out.push({ type: "conflict", id: p.id, where, content: p.content, conflict: p.conflict });
     else out.push({ type: "proposal", id: p.id, where, content: p.content, why: p.kind === "promotion" ? "promotion" : p.reason === "assistant_claim" || p.reason === "uncertain" ? p.reason : "asked" });
   }
   for (const i of input.attention) {

@@ -8,7 +8,7 @@ import { autoSpans, neutralizePlaceholders, restorePlaceholders } from "@/module
 import { hideConfigured } from "@/modules/hide/server/crypto";
 import { conversationValues, createEphemeralMasker, getHideSettings, loadDetectionLists } from "@/modules/hide/server/masker";
 import { HANDOVER_SECTIONS, type HandoverSections } from "../handover-sections";
-import { recentMessages } from "@/modules/conversations/server/transcript";
+import { recentMessages, transcriptBlockedProviders } from "@/modules/conversations/server/transcript";
 
 /**
  * Smart Handover (CLAUDE.md §4.4): when a conversation or a restricted client is transferred, the
@@ -60,7 +60,7 @@ export async function draftConversationHandover(supabase: UserClient, ctx: Membe
     .slice(-MAX_MATERIAL);
   const material = [`Conversation: ${conversation.title ?? "(untitled)"}`, fileCount ? `Attached files: ${fileCount}` : "", "", transcript].join("\n");
 
-  const result = await runMemoryTask(supabase, ctx, { system: HANDOVER_SYSTEM, user: material, modelChoice: conversation.model_choice, feature: "handover" });
+  const result = await runMemoryTask(supabase, ctx, { system: HANDOVER_SYSTEM, user: material, modelChoice: conversation.model_choice, feature: "handover", blockedProviders: await transcriptBlockedProviders(ctx.active.companyId, messages) });
   if (!result.ok) return null;
   const masked = messages.some((m) => m.masked_content !== null);
   const values = masked && hideConfigured() ? await conversationValues(conversationId, [material]) : new Map<string, string>();

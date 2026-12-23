@@ -31,7 +31,7 @@ import { agentText, type DynamicT } from "../labels";
 import { getAgent, listFavoriteApps, listLibrary, popularApps } from "./queries";
 import { TOOL_DRAFT_SYSTEM } from "../prompts";
 import { AUTONOMY_LEVELS, autonomyRank, type AutonomyLevel } from "../autonomy";
-import { recentMessages } from "@/modules/conversations/server/transcript";
+import { recentMessages, transcriptBlockedProviders } from "@/modules/conversations/server/transcript";
 
 const TRANSCRIPT_CHARS = 24_000;
 
@@ -70,7 +70,7 @@ export async function draftToolAction(input: { conversationId: string }): Promis
     .slice(-TRANSCRIPT_CHARS);
   if (!transcript) return { ok: true, data: { tool: blank, aiGenerated: false, specific: false } };
 
-  const result = await runMemoryTask(supabase, ctx, { system: TOOL_DRAFT_SYSTEM, user: transcript, modelChoice: conversation.model_choice, feature: "agent" });
+  const result = await runMemoryTask(supabase, ctx, { system: TOOL_DRAFT_SYSTEM, user: transcript, modelChoice: conversation.model_choice, feature: "agent", blockedProviders: await transcriptBlockedProviders(ctx.active.companyId, messages ?? []) });
   if (!result.ok) return { ok: true, data: { tool: blank, aiGenerated: false, specific: false } };
   const json = parseModelJson(result.text) as Record<string, unknown> | null;
   if (!json || typeof json !== "object" || Array.isArray(json)) return { ok: true, data: { tool: blank, aiGenerated: false, specific: false } };

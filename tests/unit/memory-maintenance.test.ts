@@ -172,4 +172,13 @@ describe("identical entries: the only ones put together without asking", () => {
     expect(identical(entry({ content: "Remise", attributes: { amount: 1 } }), entry({ id: "b", content: "Remise", attributes: { amount: 2 } }))).toBe(false);
     expect(identical(entry({ content: "…" }), entry({ id: "b", content: "!" }))).toBe(false);
   });
+
+  it("the same words filed under two titles, two subjects or two states say two things (flaw hunt, 2026-12-23)", () => {
+    const at = (title: string, over = {}) => entry({ title, key: null, content: "12 rue des Lilas, 69003 Lyon", ...over });
+    expect(identical(at("Adresse de livraison"), at("Adresse de facturation", { id: "b" }))).toBe(false);
+    expect(identical(at("Adresse", { key: "delivery_address" }), at("Adresse", { id: "b", key: "billing_address" }))).toBe(false);
+    expect(identical(at("Adresse", { key: "address" }), at("adresse", { id: "b" }))).toBe(true);
+    const done = entry({ kind: "task", content: "Envoyer le devis", attributes: { done: true } });
+    expect(identical(done, entry({ id: "b", kind: "task", content: "Envoyer le devis" }))).toBe(false);
+  });
 });

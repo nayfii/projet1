@@ -6,6 +6,7 @@ import { LightbulbIcon } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Spinner } from "@/components/ui/form";
+import { memoryLabel } from "../labels";
 import { suggestFromConversationAction, type SuggestionResult } from "../server/actions";
 import { SuggestionCard } from "./suggestion-card";
 
@@ -50,6 +51,9 @@ export function ConversationSuggestions({ open, onOpenChange, conversationId }: 
           <EmptyState icon={<LightbulbIcon />} title={t("suggestNone")} />
         ) : (
           <div className="space-y-3">
+            <p className="text-[13px] text-muted-foreground" data-testid="suggest-where">
+              {t("suggestWhere", { memory: memoryLabel(result.where.kind, result.where.name, t) })}
+            </p>
             {result.suggestions.map((s) => (
               <SuggestionCard key={s.id} suggestion={{ ...s, kind: "new_entry" }} canWrite />
             ))}

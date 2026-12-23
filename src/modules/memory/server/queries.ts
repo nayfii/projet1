@@ -7,14 +7,15 @@ import { DOCUMENT_LEASE_MINUTES } from "@/modules/lifecycle/rules";
 
 const KIND_ORDER = { company: 0, team: 1, project: 2, client: 3 } as const;
 
-/** `clientName`: the name of the client, team or project the memory belongs to. */
+/** `clientName`: the name of the client, team or project the memory belongs to. `clientArchived`: its client, or its project's, is archived. */
 export type SpaceSummary = MemorySpace & { clientName: string | null; clientArchived: boolean };
 
 /** Memories the user can read: company first, then their team, projects and clients by name (RLS + SQL rights). */
 export async function listMemorySpaces(ctx: MemberContext): Promise<SpaceSummary[]> {
   const supabase = await createClient();
   const spaces = await myMemorySpaces(supabase, ctx.active.companyId);
-  const clientIds = spaces.filter((s) => s.clientId).map((s) => s.clientId!);
+  const clientOf = (s: MemorySpace) => s.clientId ?? s.projectClientId;
+  const clientIds = [...new Set(spaces.flatMap((s) => clientOf(s) ?? []))];
   const [names, { data: clients }] = await Promise.all([
     ownerNamesOf(supabase, spaces),
     clientIds.length
@@ -23,7 +24,7 @@ export async function listMemorySpaces(ctx: MemberContext): Promise<SpaceSummary
   ]);
   const archived = new Set((clients ?? []).filter((c) => c.archived_at).map((c) => c.id));
   return spaces
-    .map((s) => ({ ...s, clientName: names.get(s.spaceId) ?? null, clientArchived: s.clientId ? archived.has(s.clientId) : false }))
+    .map((s) => ({ ...s, clientName: names.get(s.spaceId) ?? null, clientArchived: archived.has(clientOf(s) ?? "") }))
     .sort((a, b) => (a.kind === b.kind ? (a.clientName ?? "").localeCompare(b.clientName ?? "") : KIND_ORDER[a.kind] - KIND_ORDER[b.kind]));
 }
 

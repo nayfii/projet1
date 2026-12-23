@@ -102,7 +102,7 @@ export async function buildMemoryContext(
     recent: 0,
     waitedMs: 0,
     pending: 0,
-    blocked: blockedSpaces.map((s) => ({ spaceId: s.spaceId, kind: s.kind, clientName: names.get(s.spaceId) ?? null })),
+    blocked: blockedSpaces.map((s) => ({ spaceId: s.spaceId, kind: s.kind })),
     ms: 0,
   };
   trace.waitedMs = pending.waitedMs;

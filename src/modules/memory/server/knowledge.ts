@@ -1,8 +1,8 @@
 import "server-only";
 import type { MemoryKind } from "../types";
 import type { MemberContext } from "@/lib/auth/guards";
-import { createClient } from "@/lib/supabase/server";
-import { myMemorySpaces, ownerNamesOf, type MemorySpace } from "./retrieval";
+import { createClient, type UserClient } from "@/lib/supabase/server";
+import { currentFacts, myMemorySpaces, ownerNamesOf, type MemorySpace } from "./retrieval";
 import { STALE_AFTER_DAYS } from "../freshness";
 import { embeddingModelName, embeddingsAvailable } from "@/modules/providers/server/embeddings";
 
@@ -119,6 +119,31 @@ export type ActivityItem = {
   author: string | null;
 };
 
+/**
+ * What saying yes to each proposal would replace: the current fact on the same subject, which may be newer than the
+ * proposal. Shown with it, so an old proposal never replaces a newer value unseen.
+ */
+export async function wouldReplace(
+  supabase: UserClient,
+  proposals: readonly { id: string; space_id: string; subject_key: string | null; content: string }[],
+): Promise<Map<string, { title: string; content: string; sameSubject: boolean }>> {
+  const keyed = proposals.filter((p) => p.subject_key);
+  if (keyed.length === 0) return new Map();
+  const { data } = await currentFacts(
+    supabase
+      .from("memory_entries")
+      .select("space_id, subject_key, title, content, updated_at")
+      .in("space_id", [...new Set(keyed.map((p) => p.space_id))])
+      .in("subject_key", [...new Set(keyed.map((p) => p.subject_key!))]),
+  ).order("updated_at", { ascending: false });
+  return new Map(
+    keyed.flatMap((p) => {
+      const current = (data ?? []).find((e) => e.space_id === p.space_id && e.subject_key === p.subject_key);
+      return current && current.content.trim() !== p.content.trim() ? [[p.id, { title: current.title, content: current.content, sameSubject: true }] as const] : [];
+    }),
+  );
+}
+
 /** The Consciousness hub: real counts, recent memory activity, what waits for this person. */
 export async function consciousnessOverview(ctx: MemberContext, readable?: MemorySpace[] | Promise<MemorySpace[]>) {
   const supabase = await createClient();
@@ -141,7 +166,7 @@ export async function consciousnessOverview(ctx: MemberContext, readable?: Memor
     supabase
       .from("memory_suggestions")
       // A contradiction shows the fact it contradicts (read with the viewer's rights).
-      .select("id, space_id, kind, title, content, reason, created_at, subject_key, conflict:memory_entries!memory_suggestions_conflicts_with_fkey(id, title, content, subject_key)")
+      .select("id, space_id, kind, title, content, reason, created_at, subject_key, conflict:memory_entries!memory_suggestions_conflicts_with_fkey(id, title, content, subject_key, status)")
       .eq("company_id", ctx.active.companyId)
       .eq("status", "pending")
       .order("created_at", { ascending: false })
@@ -172,6 +197,7 @@ export async function consciousnessOverview(ctx: MemberContext, readable?: Memor
     author: e.author?.full_name ?? e.author?.email ?? null,
   }));
   const allRequests = requests ?? [];
+  const replacing = await wouldReplace(supabase, proposals ?? []);
   return {
     stats: {
       facts: spaces.reduce((n, s) => n + s.entryCount, 0),
@@ -183,8 +209,9 @@ export async function consciousnessOverview(ctx: MemberContext, readable?: Memor
     activity,
     proposals: (proposals ?? []).map(({ conflict, subject_key, ...p }) => ({
       ...p,
+      canWrite: spaces.some((s) => s.spaceId === p.space_id && s.canWrite),
       where: where(p.space_id),
-      conflict: conflict ? { title: conflict.title, content: conflict.content, sameSubject: Boolean(subject_key) && subject_key === conflict.subject_key } : null,
+      conflict: replacing.get(p.id) ?? (conflict?.status === "active" ? { title: conflict.title, content: conflict.content, sameSubject: Boolean(subject_key) && subject_key === conflict.subject_key } : null),
     })),
     // Requests this person may decide (pending, not their own), and their own requests.
     toDecide: allRequests.filter((r) => r.status === "pending" && r.requester_id !== ctx.user.id),

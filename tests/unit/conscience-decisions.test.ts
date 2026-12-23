@@ -4,7 +4,7 @@ import { decisionsFor } from "@/modules/memory/decisions";
 const where = { kind: "client" as const, clientName: "Atlas", spaceId: "s" };
 const entry = (id: string, kind = "fact") => ({ id, title: id, content: id, kind, freshAt: "2026-12-01T00:00:00Z" });
 const attention = (type: "contradiction" | "duplicate" | "stale", id: string, over = {}) => ({ type, flagId: type === "stale" ? null : `flag-${id}`, spaceId: "s", canWrite: true, where, a: entry(id), b: type === "stale" ? null : entry(`${id}-b`), ...over });
-const proposal = (id: string, reason: string | null, over = {}) => ({ id, kind: "new_entry", content: id, reason, where, conflict: null, ...over });
+const proposal = (id: string, reason: string | null, over = {}) => ({ id, kind: "new_entry", content: id, reason, canWrite: true, where, conflict: null, ...over });
 
 describe("What Conscience asks a person", () => {
   it("asks the most useful first: someone waiting, two truths, what to keep, what is late, what is twice, what aged", () => {
@@ -19,6 +19,11 @@ describe("What Conscience asks a person", () => {
   });
 
   it("never asks someone what they may not decide", () => {
-    expect(decisionsFor({ attention: [attention("contradiction", "x", { canWrite: false }), attention("stale", "y", { canWrite: false })], proposals: [], access: [] })).toEqual([]);
+    expect(decisionsFor({ attention: [attention("contradiction", "x", { canWrite: false }), attention("stale", "y", { canWrite: false })], proposals: [proposal("promotion", null, { kind: "promotion", canWrite: false })], access: [] })).toEqual([]);
+  });
+
+  it("an old proposal shows the value it would replace, whatever it was proposed for (flaw hunt, 2026-12-23)", () => {
+    const newer = { title: "Budget", content: "52 000 €", sameSubject: true };
+    expect(decisionsFor({ attention: [], proposals: [proposal("48 000 €", "uncertain", { conflict: newer })], access: [] })).toMatchObject([{ type: "conflict", conflict: newer }]);
   });
 });

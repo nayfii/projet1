@@ -2,18 +2,21 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import type { Json } from "@/lib/supabase/database.types";
 import { createClient } from "@/lib/supabase/server";
 import { memberOrNull } from "@/lib/auth/guards";
 import { toErrorCode, type ActionResult } from "@/lib/errors";
+import { attributesAfterEdit, type FactAttributes } from "../learning";
 import { parseModelJson } from "../json";
 import { PROMOTE_SYSTEM, runMemoryTask, SUGGEST_ENTRIES_SYSTEM, type MemoryTaskError } from "./ai-tasks";
 import { indexEntry } from "./indexer";
-import { currentFacts, myMemorySpaces } from "./retrieval";
+import { currentFacts, myMemorySpaces, ownerNamesOf } from "./retrieval";
+import type { MemoryKind } from "../types";
 import { PLACEHOLDER_PATTERN } from "@/modules/hide/categories";
 import { autoSpans, restorePlaceholders } from "@/modules/hide/mask";
 import { hideConfigured } from "@/modules/hide/server/crypto";
 import { conversationValues, createEphemeralMasker, getHideSettings, loadDetectionLists } from "@/modules/hide/server/masker";
-import { recentMessages } from "@/modules/conversations/server/transcript";
+import { recentMessages, transcriptBlockedProviders } from "@/modules/conversations/server/transcript";
 
 /** What the AI reads of a conversation to suggest memory entries: its end. */
 const SUGGEST_CHARS = 24_000;
@@ -75,9 +78,12 @@ export async function updateEntryAction(input: { entryId: string; title: string;
   const parsed = entrySchema.extend({ entryId: z.uuid() }).safeParse(input);
   if (!parsed.success) return { ok: false, error: "validation" };
   const supabase = await createClient();
+  const { data: before } = await supabase.from("memory_entries").select("title, content, attributes").eq("id", parsed.data.entryId).maybeSingle();
+  if (!before) return { ok: false, error: "not_found" };
+  const attributes = attributesAfterEdit((before.attributes ?? {}) as FactAttributes, `${before.title} ${before.content}`, `${parsed.data.title} ${parsed.data.content}`);
   const { data, error } = await supabase
     .from("memory_entries")
-    .update({ title: parsed.data.title, content: parsed.data.content })
+    .update({ title: parsed.data.title, content: parsed.data.content, attributes: attributes as { [key: string]: Json } })
     .eq("id", parsed.data.entryId)
     .select("id, title, content, space_id")
     .maybeSingle();
@@ -149,11 +155,12 @@ export async function decideSuggestionAction(input: {
   return { ok: true };
 }
 
-export type SuggestionResult = { ok: true; suggestions: { id: string; title: string; content: string; spaceId: string }[] } | { ok: false; error: MemoryTaskError | "forbidden" | "not_found" | "no_target" };
+export type SuggestionResult = { ok: true; suggestions: { id: string; title: string; content: string; spaceId: string }[]; where: { kind: MemoryKind; name: string | null } } | { ok: false; error: MemoryTaskError | "forbidden" | "not_found" | "no_target" };
 
 /**
- * "Propose memory entries": the AI reads the conversation and proposes entries for a memory the user can
- * write (the conversation's client memory, else the company memory). Nothing is saved until approved.
+ * "Propose memory entries": the AI reads the conversation and proposes entries for a memory the user can write: its
+ * client's, or the company's when it is about no client. A client's facts never fall back to the company's memory
+ * (read by everyone): that goes through a promotion. Nothing is saved until approved.
  */
 export async function suggestFromConversationAction(input: { conversationId: string }): Promise<SuggestionResult> {
   const ctx = await memberOrNull();
@@ -171,9 +178,7 @@ export async function suggestFromConversationAction(input: { conversationId: str
   if (!conversation) return { ok: false, error: "not_found" };
 
   const spaces = await myMemorySpaces(supabase, ctx.active.companyId);
-  const target =
-    (conversation.client_id ? spaces.find((s) => s.clientId === conversation.client_id && s.canWrite) : undefined) ??
-    spaces.find((s) => s.kind === "company" && s.canWrite);
+  const target = spaces.find((s) => s.canWrite && (conversation.client_id ? s.clientId === conversation.client_id : s.kind === "company"));
   if (!target) return { ok: false, error: "no_target" };
 
   // The end of the conversation (what the transcript below keeps), however long it is.
@@ -184,9 +189,16 @@ export async function suggestFromConversationAction(input: { conversationId: str
     .map((m) => `${m.author_type === "assistant" ? "Assistant" : "User"}: ${m.masked_content ?? m.content}`)
     .join("\n\n")
     .slice(-SUGGEST_CHARS);
-  if (!transcript) return { ok: true, suggestions: [] };
+  const where = { kind: target.kind, name: (await ownerNamesOf(supabase, [target])).get(target.spaceId) ?? null };
+  if (!transcript) return { ok: true, suggestions: [], where };
 
-  const result = await runMemoryTask(supabase, ctx, { system: SUGGEST_ENTRIES_SYSTEM, user: transcript, modelChoice: conversation.model_choice });
+  const result = await runMemoryTask(supabase, ctx, {
+    system: SUGGEST_ENTRIES_SYSTEM,
+    user: transcript,
+    modelChoice: conversation.model_choice,
+    data: "conversation",
+    blockedProviders: await transcriptBlockedProviders(ctx.active.companyId, messages),
+  });
   if (!result.ok) return { ok: false, error: result.error };
   const items = parseModelJson(result.text);
   // Placeholders in the proposals are turned back into real values for the person who reviews them.
@@ -202,7 +214,7 @@ export async function suggestFromConversationAction(input: { conversationId: str
     .filter((r) => r.success)
     .map((r) => r.data!)
     .slice(0, 5);
-  if (valid.length === 0) return { ok: true, suggestions: [] };
+  if (valid.length === 0) return { ok: true, suggestions: [], where };
 
   const { data: rows, error } = await supabase
     .from("memory_suggestions")
@@ -210,7 +222,7 @@ export async function suggestFromConversationAction(input: { conversationId: str
     .select("id, title, content, space_id");
   if (error) return { ok: false, error: "provider_error" };
   revalidateMemory(target.spaceId);
-  return { ok: true, suggestions: (rows ?? []).map((r) => ({ id: r.id, title: r.title, content: r.content, spaceId: r.space_id })) };
+  return { ok: true, suggestions: (rows ?? []).map((r) => ({ id: r.id, title: r.title, content: r.content, spaceId: r.space_id })), where };
 }
 
 /**

@@ -50,7 +50,7 @@ export function Conscience({ suggestions, destinations, decisions, more }: { sug
     if (!message || thinking) return;
     const id = next.current++;
     const history = turns
-      .flatMap((x) => (x.kind === "message" && x.state === "done" && !x.error ? [{ message: x.message, reply: x.turn?.reply ?? null }] : []))
+      .flatMap((x) => (x.kind === "message" && x.state === "done" && !x.error ? [{ message: x.message, reply: x.turn?.reply ?? null, read: x.turn?.read ?? [] }] : []))
       .slice(0, MAX_HISTORY_TURNS)
       .reverse();
     setTurns((list) => [{ id, kind: "message", message, state: "thinking" }, ...list]);

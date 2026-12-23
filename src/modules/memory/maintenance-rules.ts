@@ -65,12 +65,15 @@ export function classifyPair(a: PairEntry, b: PairEntry, similarity: number): Pa
 const plain = (s: string) => fold(s).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 /**
- * Two entries that say exactly the same thing, word for word (case, accents, punctuation aside), of one kind and with
- * the same values: putting them together loses nothing, so nobody has to be asked. One word apart is not identical.
+ * Two entries that say exactly the same thing, word for word (case, accents, punctuation aside), title included, of one
+ * kind, one subject and with the same values: putting them together loses nothing, so nobody has to be asked. One word
+ * apart is not identical, nor is one address filed as "livraison" and as "facturation".
  */
 export function identical(a: PairEntry, b: PairEntry): boolean {
   const text = plain(a.content);
-  return text.length > 0 && text === plain(b.content) && a.kind === b.kind && !valuesDiffer(attributesOf(a), attributesOf(b));
+  if (!text || text !== plain(b.content) || plain(a.title) !== plain(b.title) || a.kind !== b.kind) return false;
+  if (a.key && b.key && a.key !== b.key) return false;
+  return !valuesDiffer(attributesOf(a), attributesOf(b)) && Boolean(a.attributes?.done) === Boolean(b.attributes?.done);
 }
 
 /** A pair in the order the database stores it (entry_a < entry_b). */

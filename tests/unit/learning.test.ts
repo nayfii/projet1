@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decideFact, groundedInUserText, LEARN_FACTS_SYSTEM, normalizeSubjectKey, parseCandidateFacts, planWrite, type CandidateFact } from "@/modules/memory/learning";
+import { attributesAfterEdit, decideFact, groundedInUserText, LEARN_FACTS_SYSTEM, normalizeSubjectKey, parseCandidateFacts, planWrite, type CandidateFact } from "@/modules/memory/learning";
 import { needsSearch } from "@/modules/memory/server/gateway";
 import { buildTurnContext } from "@/modules/conversations/system-prompt";
 import type { KnowledgePassage } from "@/modules/memory/types";
@@ -123,5 +123,47 @@ describe("learning: opposites and claims (security review of Conscience, 2026-12
     expect(decideFact(claim, "Que sait-on d'Atlas avant le rendez-vous de lundi ?", [], "Atlas")).toBe("confirm");
     // Reworded, but really said: still learned by itself.
     expect(decideFact({ ...base, kind: "decision", key: "decision:hosting", title: "Hébergeur", content: "Atlas a choisi OVH comme hébergeur." }, "Finalement Atlas part sur OVH", [], "Atlas")).toBe("learn");
+  });
+});
+
+describe("learning: changes that were lost, figures that were not said (flaw hunt, 2026-12-23)", () => {
+  const nathalie = { id: "n", key: "contact:nathalie_dupont", title: "Nathalie Dupont", content: "Nathalie Dupont est la directrice financière, 06 11 22 33 44.", attributes: { person: "Nathalie Dupont", role: "directrice financière" }, kind: "contact" };
+  const contact = (content: string, attributes = {}) => fact({ kind: "contact", key: nathalie.key, title: "Nathalie Dupont", content, attributes: { person: "Nathalie Dupont", ...attributes } });
+
+  it("anything new about a known person replaces what was known: it is not a repeat because the person is the same", () => {
+    for (const content of ["Nathalie Dupont a quitté l'entreprise.", "Nathalie Dupont n'est plus notre contact.", "Nathalie Dupont : nouveau numéro, 06 99 88 77 66."])
+      expect(planWrite(contact(content), [nathalie]), content).toEqual({ action: "supersede", existingId: "n" });
+    expect(planWrite(contact("Nathalie Dupont est la directrice générale, 06 11 22 33 44.", { role: "directrice générale" }), [nathalie])).toEqual({ action: "supersede", existingId: "n" });
+    expect(planWrite(contact(nathalie.content, { role: "Directrice financière" }), [nathalie])).toEqual({ action: "confirm", existingId: "n" });
+  });
+
+  it("the same amount with the contrary said of it is a change", () => {
+    const known = [{ id: "b", key: "budget", title: "Budget", content: "Le budget de 48 000 € est validé.", attributes: { amount: 48000 } }];
+    expect(planWrite(fact({ content: "Le budget de 48 000 € n'est pas validé.", attributes: { amount: 48000 } }), known)).toEqual({ action: "supersede", existingId: "b" });
+  });
+
+  it("figures are compared as values: a digit in common proves nothing, another way of writing does", () => {
+    const says = (content: string, message: string, attributes = {}) => groundedInUserText(fact({ content, attributes }), message);
+    expect(says("Le budget est de 52 000 €.", "Nous avons 2 projets avec Atlas")).toBe(false);
+    expect(says("Le budget est de 52 000 €.", "Le budget est de 152 000 €")).toBe(false);
+    for (const written of ["52 000 €", "52000 euros", "52.000 €", "52 k€", "52 000,00 €", "52K"]) expect(says("Le budget est de 52 000 €.", `Budget : ${written}`, { amount: 52000 }), written).toBe(true);
+    expect(says("Budget de 1 500 000 €.", "on part sur 1,5 M€")).toBe(true);
+    expect(says("Livraison le 2027-03-12.", "livraison le 12/03/2027")).toBe(true);
+    expect(says("La salle fait 12 mètres.", "la salle fait 12 m de long")).toBe(true);
+    expect(says("Son numéro : +33 6 11 22 33 44.", "appelez le 06 11 22 33 44")).toBe(true);
+  });
+
+  it("a fact the model turned around waits for a yes", () => {
+    const wants = fact({ kind: "preference", key: "reports", title: "Rapports", content: "Le client veut des rapports détaillés.", attributes: {} });
+    expect(decideFact(wants, "Le client ne veut plus de rapports détaillés.")).toBe("confirm");
+    expect(decideFact(wants, "Le client veut des rapports détaillés.")).toBe("learn");
+  });
+
+  it("an entry edited by hand keeps behind it only the values its text still says", () => {
+    const attributes = { amount: 48000, currency: "EUR", person: "Nathalie Dupont", due: "2027-03-12", done: false };
+    const before = "Budget 48 000 €, validé par Nathalie Dupont pour le 12 mars.";
+    expect(attributesAfterEdit(attributes, before, "Budget 52 000 €, validé par Nathalie Dupont pour le 12 mars.")).toEqual({ person: "Nathalie Dupont", done: false });
+    expect(attributesAfterEdit(attributes, before, "Le budget de 48 000 € est validé par Nathalie Dupont pour le 12 mars.")).toEqual(attributes);
+    expect(attributesAfterEdit(attributes, before, "Budget abandonné.")).toEqual({ done: false });
   });
 });

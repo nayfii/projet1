@@ -1546,7 +1546,7 @@
       "provider_error": "The AI could not answer. Try again in a moment.",
       "forbidden": "You don't have access to this action.",
       "not_found": "Item not found.",
-      "no_target": "You cannot write to any memory linked to this conversation.",
+      "no_target": "You cannot write to the memory this conversation is about.",
       "provider_restricted": "This memory is kept away from the AI models your company can use (company rule): nothing was sent. An administrator can change the rule or allow another model."
     },
     "byOn": "by {author}, on {date}",
@@ -1600,6 +1600,7 @@
     "suggestTitle": "Propose memory entries",
     "suggestBody": "The AI reads the conversation again and proposes what is worth keeping. Nothing is saved without your approval.",
     "suggestLoading": "The AI is reading the conversation…",
+    "suggestWhere": "What you approve goes to: {memory}.",
     "suggestNone": "Nothing worth keeping in this conversation yet.",
     "autoAdded": "{count, plural, one {# fact added} other {# facts added}} to {client}'s memory",
     "autoUndo": "Undo",

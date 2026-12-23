@@ -303,7 +303,7 @@ describe("a memory kept away from a provider (blocked_providers)", () => {
     expect(state.calls.every((c) => c.provider === "anthropic")).toBe(true);
     expect(state.calls.every((c) => !c.text.includes(FACT))).toBe(true);
     const blockedDone = blocked.events.at(-1) as Extract<ChatStreamEvent, { type: "done" }>;
-    expect(blockedDone.memory?.blocked).toEqual([{ spaceId: atlasSpace, kind: "client", clientName: "Atlas" }]);
+    expect(blockedDone.memory?.blocked).toEqual([{ spaceId: atlasSpace, kind: "client" }]);
   });
 });
 

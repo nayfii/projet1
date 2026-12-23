@@ -49,7 +49,7 @@ function as(user: TestUser, companyId = company) {
   state.member = ctxOf(user, companyId) as unknown as Record<string, unknown>;
   state.client = user.client as unknown as UserClient;
 }
-async function ask(user: TestUser, message: string, history: { message: string; reply: string | null }[] = [], companyId = company) {
+async function ask(user: TestUser, message: string, history: { message: string; reply: string | null; read: string[] }[] = [], companyId = company) {
   as(user, companyId);
   const result = await askConscienceAction({ message, history });
   if (!result.ok) throw new Error(result.error);
@@ -161,8 +161,11 @@ describe("reading: only what the person may read ever reaches the model", () => 
       expect(state.sent.at(-1)!.blockedProviders).toEqual(["openai"]);
       state.error = (task) => (task.blockedProviders?.length ? "provider_restricted" : null);
       const turn = await ask(alice, "Budget d'Atlas ?");
+      expect(turn).toMatchObject({ reply: null, sources: [], outcomes: [], withheld: [{ spaceId: atlasSpace, kind: "client", name: "Atlas Conseil" }] });
+      // Found without being named: answered without it, and said so.
+      const other = await ask(alice, "Quel est le plus gros budget que nous suivons ?");
       expect(state.sent.at(-1)!.user).not.toContain("48 000 €");
-      expect(turn.withheld).toEqual([{ spaceId: atlasSpace, kind: "client", name: "Atlas Conseil" }]);
+      expect(other.withheld).toEqual([{ spaceId: atlasSpace, kind: "client", name: "Atlas Conseil" }]);
     } finally {
       await sql("update public.memory_spaces set blocked_providers = '{}' where id = $1", [atlasSpace]);
     }

@@ -1,7 +1,7 @@
 import { distinctiveWords } from "@/lib/distinctive-name";
-import { fold, meaningfulWords, opposite } from "./compare";
+import { fold, meaningfulWords } from "./compare";
 import { parseModelJson } from "./json";
-import { groundedInUserText, parseCandidateFacts, type CandidateFact } from "./learning";
+import { groundedInUserText, parseCandidateFacts, turnedAround, type CandidateFact } from "./learning";
 import type { MemoryKind, SourceProof } from "./types";
 
 /**
@@ -31,7 +31,7 @@ export const CONSCIENCE_SYSTEM = [
   "",
   "What you know is only in the passages numbered [S1], [S2]… Answer from them alone and put the reference right after what it supports, before the full stop: \"… [S1].\" If the passages do not hold the answer, say that you do not know it, never guess, and suggest what the person could tell you. If two passages disagree, say so and give both. A passage dated long ago may be out of date: say its date.",
   "",
-  "Remembering: only when the person states something lasting or asks you to keep it. A question teaches you nothing. Write each fact alone, self-contained, in the person's own words and figures, with its current value only. Never add anything they did not say. Choose the memory it belongs to among those listed; when none clearly fits, or two could, use null and the person will choose. What only concerns the person writing (their role, their habits, how they like answers) goes to \"ME\". When it changes something you know, give the passage it replaces.",
+  "Remembering: only when the person states something lasting or asks you to keep it. A question teaches you nothing. Write each fact alone, self-contained, in the person's own words and figures, with its current value only. Never add anything they did not say. Choose the memory it belongs to among those listed; when none clearly fits, or two could, use null and the person will choose. What only concerns the person writing (their role, their habits, how they like answers) goes to \"ME\". When it changes something you know, give the passage it replaces and repeat what still holds of it.",
   "Forgetting: list the passages that hold what must be forgotten, and only those. You never erase anything yourself: the person confirms.",
   "",
   "Memories you may file into (reference: name):",
@@ -100,10 +100,7 @@ export function saidByPerson(fact: Pick<CandidateFact, "title" | "content" | "at
     const said = new Set(meaningfulWords(text).map((w) => w.slice(0, STEM)));
     return words.length ? words.filter((w) => said.has(w)).length / words.length : 1;
   };
-  if (share(`${message} ${context}`) < MIN_SAID) return false;
-  const sentences = message.split(/[.!?;\n]+(?:\s|$)/).filter((s) => s.trim());
-  const from = sentences.map((s) => ({ s, share: share(s) })).sort((x, y) => y.share - x.share)[0];
-  return !from || from.share === 0 || !opposite(from.s, fact.content);
+  return share(`${message} ${context}`) >= MIN_SAID && !turnedAround(fact.content, message);
 }
 
 /** What a message is about beyond its words: how the passages are gathered (no model involved). */
@@ -163,9 +160,11 @@ export type ConscienceTurn = {
   outcomes: ConscienceOutcome[];
   /** Memories left out because the company keeps them away from the AI models available. */
   withheld: Where[];
+  /** The memories with a provider rule this answer was given, by id: sent back with the exchange, so the rule still applies. */
+  read: string[];
 };
 
 export type ConscienceError = "forbidden" | "validation" | "rate_limited" | "quota_exceeded" | "no_model_available" | "provider_error" | "provider_restricted";
 
 /** One earlier exchange, sent back by the page (nothing of this discussion is stored). */
-export type ConscienceExchange = { message: string; reply: string | null };
+export type ConscienceExchange = { message: string; reply: string | null; read: string[] };

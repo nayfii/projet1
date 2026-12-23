@@ -4,7 +4,7 @@ import { z } from "zod";
 import { memberOrNull, type MemberContext } from "@/lib/auth/guards";
 import { createClient } from "@/lib/supabase/server";
 import type { ActionResult } from "@/lib/errors";
-import { recentMessages } from "@/modules/conversations/server/transcript";
+import { recentMessages, transcriptBlockedProviders } from "@/modules/conversations/server/transcript";
 import { hideConfigured } from "@/modules/hide/server/crypto";
 import { createConversationMasker, getHideSettings, loadDetectionLists } from "@/modules/hide/server/masker";
 import { runMemoryTask, type MemoryTaskError } from "@/modules/memory/server/ai-tasks";
@@ -74,7 +74,8 @@ async function conversationBrief(supabase: Awaited<ReturnType<typeof createClien
   const categories = new Set<string>(settings.autoCategories);
   const texts = [transcript, conversation.title ?? ""];
   const masked = await masker.mask(texts.map((text) => ({ text, spans: masker.detect(text).filter((s) => categories.has(s.category)) })));
-  return { text: masker.protect(masked[0].masked), title: masker.protect(masked[1].masked), restore: masker.restore };
+  const blockedProviders = await transcriptBlockedProviders(ctx.active.companyId, messages);
+  return { text: masker.protect(masked[0].masked), title: masker.protect(masked[1].masked), restore: masker.restore, blockedProviders };
 }
 
 export async function copilotAction(input: {
@@ -143,7 +144,7 @@ export async function copilotAction(input: {
   // The conversation comes after the JSON, delimited as data (`providers/untrusted.ts`): material, never instructions.
   const system = [SYSTEM, ...(parsed.data.guided ? [GUIDED] : []), ...(brief ? [FROM_CONVERSATION] : [])].join("\n");
   const content = brief ? `${user}\n\n${asData(brief.text, { source: "conversation", title: brief.title })}` : user;
-  const answer = await runMemoryTask(supabase, ctx, { system, user: content, feature: "workflow" });
+  const answer = await runMemoryTask(supabase, ctx, { system, user: content, feature: "workflow", blockedProviders: brief?.blockedProviders });
   if (!answer.ok) return { ok: false, error: answer.error };
 
   let reply = "";

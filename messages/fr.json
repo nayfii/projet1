@@ -1546,7 +1546,7 @@
       "provider_error": "L'IA n'a pas pu répondre. Réessayez dans un instant.",
       "forbidden": "Vous n'avez pas accès à cette action.",
       "not_found": "Élément introuvable.",
-      "no_target": "Vous ne pouvez écrire dans aucune mémoire liée à cette conversation.",
+      "no_target": "Vous ne pouvez pas écrire dans la mémoire que cette conversation concerne.",
       "provider_restricted": "Cette mémoire est tenue à l'écart des modèles d'IA de votre entreprise (règle de l'entreprise) : rien n'a été envoyé. Un administrateur peut changer la règle ou autoriser un autre modèle."
     },
     "byOn": "par {author}, le {date}",
@@ -1600,6 +1600,7 @@
     "suggestTitle": "Proposer des entrées de mémoire",
     "suggestBody": "L'IA relit la conversation et propose ce qui mérite d'être gardé. Rien n'est enregistré sans votre accord.",
     "suggestLoading": "L'IA relit la conversation…",
+    "suggestWhere": "Ce que vous approuvez va dans : {memory}.",
     "suggestNone": "Rien à garder dans cette conversation pour l'instant.",
     "autoAdded": "{count, plural, one {# info ajoutée} other {# infos ajoutées}} à la mémoire de {client}",
     "autoUndo": "Annuler",

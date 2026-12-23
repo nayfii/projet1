@@ -354,7 +354,7 @@ function ProposalRow({ proposal, onDecided }: { proposal: ProposedFact; onDecide
     toast.success(approve ? t("confirmed") : t("dismissed"));
     onDecided();
   };
-  if (proposal.reason === "conflict" && proposal.conflict) {
+  if (proposal.conflict) {
     return (
       <li className="space-y-1.5 rounded-lg px-2 py-1.5">
         <span className="block">{proposal.content}</span>

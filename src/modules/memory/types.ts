@@ -80,7 +80,8 @@ export type MemoryTrace = {
   /** Learnings still running when the answer started (their facts may be missing). */
   pending: number;
   /** Memories kept away from this provider by a company rule. */
-  blocked: { spaceId: string; kind: MemoryKind; clientName: string | null }[];
+  /** Left out (provider rules). Never the name: others may join the conversation without knowing that client exists. */
+  blocked: { spaceId: string; kind: MemoryKind }[];
   /** Time the whole retrieval took (ms). */
   ms: number;
 };

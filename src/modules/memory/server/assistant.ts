@@ -1,6 +1,7 @@
 import "server-only";
 import type { MemberContext } from "@/lib/auth/guards";
 import type { Json } from "@/lib/supabase/database.types";
+import { embeddingsConfig } from "@/lib/env";
 import type { UserClient } from "@/lib/supabase/server";
 import { PLACEHOLDER_PATTERN } from "@/modules/hide/categories";
 import { autoSpans, neutralizePlaceholders } from "@/modules/hide/mask";
@@ -23,13 +24,13 @@ import {
 } from "../assistant";
 import { citedPositions, toSourceProofs } from "../citations";
 import { freshness } from "../freshness";
-import { planWrite, type CandidateFact, type FactAttributes, type KnownFact } from "../learning";
+import { planWrite, type CandidateFact, type KnownFact } from "../learning";
 import { originOf } from "../rerank";
 import type { KnowledgePassage } from "../types";
 import { runMemoryTask } from "./ai-tasks";
 import { clientBrief, needsSearch } from "./gateway";
 import { indexEntry } from "./indexer";
-import { supersede } from "./learning";
+import { knownFacts, supersede } from "./learning";
 import { listMemorySpaces, type SpaceSummary } from "./queries";
 import { blockedProvidersOf, currentFacts, searchSpaces } from "./retrieval";
 
@@ -42,7 +43,7 @@ import { blockedProvidersOf, currentFacts, searchSpaces } from "./retrieval";
 
 const PASSAGES = 8;
 const NAMED_FACTS = 10;
-const KNOWN_FACTS = 60;
+export const KNOWN_FACTS = 60;
 /** Memories offered to the model for filing: the company, the team, the ones named, the ones found. */
 const MAX_TARGETS = 10;
 
@@ -62,13 +63,19 @@ export async function converse(
   let result = await ask(supabase, ctx, { spaces, message, history, ...gathered });
   let withheld: Where[] = [];
   if (!result.ok && result.error === "provider_restricted") {
-    // Some of these memories are kept away from every model available: answered without them, and said so.
-    const restricted = new Set(spaces.filter((s) => s.blockedProviders.length > 0).map((s) => s.spaceId));
-    withheld = [...new Set(gathered.passages.map((p) => p.spaceId!))].filter((id) => restricted.has(id)).flatMap((id) => spaces.filter((s) => s.spaceId === id).map(whereOf));
-    const open = spaces.filter((s) => !restricted.has(s.spaceId));
-    const passages = gathered.passages.filter((p) => !restricted.has(p.spaceId!)).map((p, i) => ({ ...p, position: i + 1 }));
-    result = await ask(supabase, ctx, { spaces: open, message, history, passages, named: gathered.named.filter((s) => !restricted.has(s.spaceId)), notes: gathered.notes });
+    // No model available may receive all of this: answered with the memories it names and the unrestricted ones only.
+    const named = new Set(gathered.named.map((s) => s.spaceId));
+    const left = new Set(spaces.filter((s) => s.blockedProviders.length > 0 && !named.has(s.spaceId)).map((s) => s.spaceId));
+    const open = spaces.filter((s) => !left.has(s.spaceId));
+    const passages = gathered.passages.filter((p) => !left.has(p.spaceId!)).map((p, i) => ({ ...p, position: i + 1 }));
+    withheld = spaces.filter((s) => left.has(s.spaceId) && gathered.passages.some((p) => p.spaceId === s.spaceId)).map(whereOf);
+    result = await ask(supabase, ctx, { spaces: open, message, history: history.filter((h) => !h.read.some((id) => left.has(id))), passages, named: gathered.named, notes: gathered.notes });
     if (result.ok) result.passages = passages;
+    // The memory it names is itself kept away from every model: what the person says about it is not sent either.
+    else if (result.error === "provider_restricted" && gathered.named.length > 0) {
+      const about = gathered.named.filter((s) => s.blockedProviders.length > 0).map(whereOf);
+      return { ok: true, turn: { reply: null, sources: [], outcomes: [], withheld: [...about, ...withheld], read: [] } };
+    }
   }
   if (!result.ok) return result;
 
@@ -77,7 +84,7 @@ export async function converse(
   const said = history.map((h) => h.message).join("\n");
   const outcomes = await file(supabase, ctx, { spaces, passages, draft, message, said, targets: result.targets });
   outcomes.push(...forgettable(draft, passages, spaces));
-  return { ok: true, turn: { reply: draft.reply, sources: draft.reply ? toSourceProofs(passages, citedPositions(draft.reply, passages.length)) : [], outcomes, withheld } };
+  return { ok: true, turn: { reply: draft.reply, sources: draft.reply ? toSourceProofs(passages, citedPositions(draft.reply, passages.length)) : [], outcomes, withheld, read: result.read } };
 }
 
 // ─── What it reads ──────────────────────────────────────────────────────────────────────────────
@@ -98,7 +105,12 @@ async function gather(supabase: Client, ctx: MemberContext, spaces: SpaceSummary
     : spaces;
   const [keyFacts, found, listed, { data: notes }] = await Promise.all([
     Promise.all(named.map((s) => clientBrief(supabase, s, names, NAMED_FACTS))).then((all) => all.flat()),
-    needsSearch(query) ? maskedQuery(supabase, ctx, query).then((embeddingQuery) => searchSpaces(supabase, ctx, scope, { query, embeddingQuery, names, limit: PASSAGES })) : Promise.resolve([]),
+    needsSearch(query)
+      ? // About a memory kept away from the embeddings provider: searched by its words, nothing leaves.
+        blockedProvidersOf(named).includes(embeddingsConfig().provider)
+        ? searchSpaces(supabase, ctx, scope, { query, embedding: null, names, limit: PASSAGES })
+        : maskedQuery(supabase, ctx, query).then((embeddingQuery) => searchSpaces(supabase, ctx, scope, { query, embeddingQuery, names, limit: PASSAGES }))
+      : Promise.resolve([]),
     hints.recent || hints.todo ? latest(supabase, scope, names, hints.todo) : Promise.resolve([]),
     supabase.from("personal_memory").select("content").eq("company_id", ctx.active.companyId).eq("user_id", ctx.user.id).order("created_at").limit(30),
   ]);
@@ -166,7 +178,7 @@ async function ask(
   supabase: Client,
   ctx: MemberContext,
   input: Asked,
-): Promise<{ ok: true; draft: ConscienceDraft; targets: Map<string, SpaceSummary>; passages?: KnowledgePassage[] } | { ok: false; error: ConscienceError }> {
+): Promise<{ ok: true; draft: ConscienceDraft; targets: Map<string, SpaceSummary>; read: string[]; passages?: KnowledgePassage[] } | { ok: false; error: ConscienceError }> {
   const { spaces, message, history, passages, notes } = input;
   // Where it may file: only memories this person may write in, the likeliest ones first.
   const likely = [
@@ -225,16 +237,18 @@ async function ask(
     askedMessage,
   ].join("\n\n");
 
-  // Everything sent decides who may receive it: the passages' memories and those named in the list.
-  const sent = new Set([...passages.map((p) => p.spaceId), ...input.named.map((s) => s.spaceId)]);
-  const result = await runMemoryTask(supabase, ctx, { system, user, blockedProviders: blockedProvidersOf(spaces.filter((s) => sent.has(s.spaceId))), timeoutMs: 60_000 });
+  // Everything sent decides who may receive it: the passages' memories, those the message names, and those the earlier
+  // answers in this exchange were given.
+  const read = [...new Set([...passages.flatMap((p) => p.spaceId ?? []), ...input.named.map((s) => s.spaceId), ...history.flatMap((h) => h.read)])];
+  const result = await runMemoryTask(supabase, ctx, { system, user, blockedProviders: blockedProvidersOf(spaces.filter((s) => read.includes(s.spaceId))), timeoutMs: 60_000 });
   if (!result.ok) return result;
   const draft = parseConscience(result.text, {
     passages: passages.length,
     targets: [...targets.keys(), PERSONAL_REF],
     ...(masker ? { restore: (s: string) => masker.restore(s) } : {}),
   });
-  return { ok: true, draft, targets };
+  // Only the memories with a rule: all the page has to say again with this exchange.
+  return { ok: true, draft, targets, read: read.filter((id) => spaces.some((s) => s.spaceId === id && s.blockedProviders.length > 0)) };
 }
 
 // ─── What it does ───────────────────────────────────────────────────────────────────────────────
@@ -248,6 +262,8 @@ async function file(
   const { spaces, passages, message, said, targets } = input;
   const outcomes: ConscienceOutcome[] = [];
   const known = new Map<string, KnownFact[]>();
+  // The subjects these facts are about and the entries they would replace: looked up however old they are.
+  const lookFor = { keys: input.draft.facts.map((f) => f.fact.key), ids: input.draft.facts.flatMap((f) => (f.replaces !== null && passages[f.replaces - 1]?.sourceType === "memory_entry" ? [passages[f.replaces - 1].id] : [])) };
   const leftover = new RegExp(PLACEHOLDER_PATTERN.source);
   for (const { fact, memory, replaces } of input.draft.facts) {
     // A placeholder left is a value this person was not shown: never stored.
@@ -259,11 +275,13 @@ async function file(
       if (data) outcomes.push({ type: "personal", noteId: data.id, content: data.content });
       continue;
     }
-    // The passage it replaces says where it belongs, whatever the model named.
+    // The passage it replaces says where it belongs.
     const replaced = replaces !== null ? passages[replaces - 1] : null;
     const old = replaced?.sourceType === "memory_entry" ? replaced : null;
-    const space = (old ? spaces.find((s) => s.spaceId === old.spaceId) : undefined) ?? (memory ? targets.get(memory) : undefined);
-    if (!space) {
+    const target = memory ? targets.get(memory) : undefined;
+    const space = (old ? spaces.find((s) => s.spaceId === old.spaceId) : undefined) ?? target;
+    // It names one memory and replaces a fact of another: one of the two is wrong, the person says which.
+    if (!space || (target && target.spaceId !== space.spaceId)) {
       outcomes.push({ type: "where", draft: { title: fact.title, content: fact.content, kind: fact.kind, key: fact.key }, choices: destinations(spaces, targets) });
       continue;
     }
@@ -271,17 +289,10 @@ async function file(
       outcomes.push({ type: "readonly", content: fact.content, where: whereOf(space) });
       continue;
     }
-    if (!known.has(space.spaceId)) known.set(space.spaceId, await knownFacts(supabase, space.spaceId));
+    if (!known.has(space.spaceId)) known.set(space.spaceId, await knownFacts(supabase, space.spaceId, { limit: KNOWN_FACTS, ...lookFor }));
     outcomes.push(await fileFact(supabase, ctx, { space, fact, known: known.get(space.spaceId)!, replaces: old?.id ?? null, sure: fact.confidence >= 0.6 && saidByPerson(fact, message, `${said}\n${old?.content ?? ""}`) }));
   }
   return outcomes;
-}
-
-export async function knownFacts(supabase: Client, spaceId: string): Promise<KnownFact[]> {
-  const { data } = await currentFacts(supabase.from("memory_entries").select("id, subject_key, title, content, attributes, kind, effective_at").eq("space_id", spaceId))
-    .order("updated_at", { ascending: false })
-    .limit(KNOWN_FACTS);
-  return (data ?? []).map((r) => ({ id: r.id, key: r.subject_key, title: r.title, content: r.content, attributes: (r.attributes ?? {}) as FactAttributes, kind: r.kind, effectiveAt: r.effective_at }));
 }
 
 const SOURCE = { via: "conscience" };

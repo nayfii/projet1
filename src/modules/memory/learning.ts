@@ -1,5 +1,5 @@
 import { parseModelJson } from "./json";
-import { fold, keyFamily, meaningfulWords, numbersIn, opposite, sameNumbers, sameValues, valuesDiffer, wordSimilarity } from "./compare";
+import { fold, keyFamily, meaningfulWords, numbersIn, opposite, sameNumbers, sameValues, valuesDiffer, valuesIn, wordSimilarity } from "./compare";
 
 /**
  * Learning (Cendr Consciousness): what an exchange teaches about a client, decided in two steps.
@@ -49,7 +49,7 @@ export const LEARN_FACTS_SYSTEM = [
   'For each fact, say who stated it: "user" when the person wrote it in their message, "assistant" when only the assistant\'s answer says it (its own suggestion, estimate or claim).',
   'For each fact, say what it is about: "client" for anything about the client, its people and contacts included (a contact person at the client is "client"); "writer" only for the person writing themself (their own life, health, preferences or contact details); "other" for anything else.',
   'Give each fact a short stable key in English snake_case naming what it is about, so a later change replaces it: "budget", "launch_date", "contract_end", "decision:hosting_provider", "contact:jean_dupont", "task:send_proposal", "deadline:tender". Reuse the key of a known fact when the exchange changes or confirms it (a task now done keeps its key, with "done": true).',
-  "Write each fact as it stands now, with its current value only: never the earlier value it replaces (Cendr keeps the history).",
+  "Write each fact as it stands now, with its current value only: never the earlier value it replaces (Cendr keeps the history). A fact under a known key replaces the known one: repeat what still holds of it (a contact's role or number when only one of them changes).",
   "Known facts about this client (key — fact):",
   "{KNOWN}",
   'Return ONLY JSON: an array of at most 6 objects {"kind": "fact|decision|commitment|preference|contact|procedure|task|deadline", "key": "…", "title": "short title, max 80 characters", "content": "the fact in 1 or 2 self-contained sentences, with its date when known", "stated_by": "user|assistant", "about": "client|writer|other", "confidence": 0 to 1, "attributes": {"amount": number, "currency": "EUR", "date": "YYYY-MM-DD", "person": "…", "role": "…", "owner": "…", "due": "YYYY-MM-DD", "done": true or false} (only the ones that apply), "effective_date": "YYYY-MM-DD or null"}, written in the language of the exchange. Return [] when there is nothing worth keeping, which is often the case.',
@@ -150,20 +150,23 @@ export function parseCandidateFacts(text: string, restore: (s: string) => string
   return [...byKey.values()];
 }
 
+/** A phone or account number may be written with another prefix ("06 11…" and "+33 6 11…"): its digits are enough. */
+const LONG_NUMBER = 8;
+
 /**
  * A fact the model says the person stated must actually be grounded in the person's message: every
- * number it contains, and the person it names, appear there. Otherwise it is treated as the
- * assistant's claim (and goes to confirmation, never straight into memory).
+ * number it contains, and the person it names, appear there, as values ("2 projets" does not hold 52 000).
+ * Otherwise it is treated as the assistant's claim (and goes to confirmation, never straight into memory).
  */
 export function groundedInUserText(fact: Pick<CandidateFact, "content" | "title" | "attributes">, userText: string, replacing = ""): boolean {
   const user = fold(userText);
   // The value being replaced may be named too ("passe à 18 000 € au lieu de 15 000 €"): it is already known.
-  const userNumbers = new Set([...numbersIn(userText), ...numbersIn(replacing)]);
-  const numbers = [...numbersIn(`${fact.title} ${fact.content}`), ...(fact.attributes.amount !== undefined ? [String(Math.round(fact.attributes.amount))] : [])];
-  for (const n of numbers) {
-    // Years and dates may be reformatted (12/03/2027 → 2027-03-12): check their parts.
-    if (userNumbers.has(n)) continue;
-    if ([...userNumbers].some((u) => u.includes(n) || n.includes(u))) continue;
+  const said = new Set([...valuesIn(userText), ...valuesIn(replacing)]);
+  const long = [...numbersIn(userText), ...numbersIn(replacing)].filter((n) => n.length >= LONG_NUMBER).map((n) => n.replace(/^0+/, ""));
+  const amount = fact.attributes.amount;
+  for (const n of [...valuesIn(`${fact.title} ${fact.content}`), ...(amount !== undefined ? [amount] : [])]) {
+    if (said.has(n) || [...said].some((u) => Math.abs(u - n) < 1 && n >= 1000)) continue;
+    if (String(n).length >= LONG_NUMBER && long.some((u) => u.includes(String(n)) || String(n).includes(u))) continue;
     return false;
   }
   const person = fact.attributes.person;
@@ -189,6 +192,24 @@ export function hasSubstance(fact: Pick<CandidateFact, "title" | "content">, use
   return meaningfulWords(`${fact.title} ${fact.content}`).some((w) => !name.has(w) && said.includes(w.slice(0, STEM)));
 }
 
+/**
+ * The fact says the contrary of the sentence it comes from ("veut des rapports" when they wrote "ne veut plus de
+ * rapports"): the model turned it around, whatever it says about who stated it.
+ */
+export function turnedAround(content: string, userText: string): boolean {
+  const words = meaningfulWords(content).map((w) => w.slice(0, STEM));
+  const share = (text: string) => {
+    const said = new Set(meaningfulWords(text).map((w) => w.slice(0, STEM)));
+    return words.length ? words.filter((w) => said.has(w)).length / words.length : 0;
+  };
+  const from = userText
+    .split(/[.!?;\n]+(?:\s|$)/)
+    .filter((s) => s.trim())
+    .map((s) => ({ s, share: share(s) }))
+    .sort((x, y) => y.share - x.share)[0];
+  return Boolean(from && from.share > 0 && opposite(from.s, content));
+}
+
 export type FactDecision = "learn" | "confirm" | "private" | "drop";
 
 /**
@@ -200,7 +221,7 @@ export function decideFact(fact: CandidateFact, userText: string, known: KnownFa
   if (fact.about === "person") return "private";
   if (fact.about !== "client") return "drop";
   const replacing = known.filter((k) => k.key === fact.key).map((k) => `${k.title} ${k.content}`).join(" ");
-  if (fact.statedBy !== "user" || fact.confidence < 0.6 || !groundedInUserText(fact, userText, replacing) || !hasSubstance(fact, userText, client)) return "confirm";
+  if (fact.statedBy !== "user" || fact.confidence < 0.6 || !groundedInUserText(fact, userText, replacing) || !hasSubstance(fact, userText, client) || turnedAround(fact.content, userText)) return "confirm";
   return "learn";
 }
 
@@ -216,10 +237,11 @@ const similarity = wordSimilarity;
 function sameFact(fact: CandidateFact, k: KnownFact): boolean {
   // A task's state is part of its value: "done" again is not the same as "to do".
   if (fact.kind === "task" && (fact.attributes.done ?? false) !== (k.attributes.done ?? false)) return false;
-  if (sameValues(fact.attributes, k.attributes)) return true;
-  if (valuesDiffer(fact.attributes, k.attributes)) return false;
-  // "ne veut plus de rapports" is not "veut des rapports" said again.
+  // "ne veut plus de rapports" is not "veut des rapports" said again, nor "48 000 €, pas validé" the budget approved.
   if (opposite(fact.content, k.content)) return false;
+  if (valuesDiffer(fact.attributes, k.attributes)) return false;
+  if (fact.attributes.role && k.attributes.role && fold(fact.attributes.role) !== fold(k.attributes.role)) return false;
+  if (sameValues(fact.attributes, k.attributes)) return true;
   const a = `${fact.title} ${fact.content}`;
   const b = `${k.title} ${k.content}`;
   // Without figures, one changed word in a short sentence is a change ("chez Scaleway" → "chez OVH"): the
@@ -276,4 +298,26 @@ export function planWrite(fact: CandidateFact, known: KnownFact[]): WritePlan {
   if (close) return opposite(fact.content, close.content) ? { action: "conflict", existingId: close.id, reason: "similar_values" } : { action: "confirm", existingId: close.id };
   const contradicted = known.find((k) => contradicts(fact, k));
   return contradicted ? { action: "conflict", existingId: contradicted.id, reason: "similar_values" } : { action: "insert" };
+}
+
+/**
+ * The hidden values of an entry edited by hand (amount, dates, person): kept only when the new text still says them.
+ * Left as they were, "48 000 €" edited to "52 000 €" would keep 48 000 behind it, and a later "back to 48 000 €" would
+ * be taken for something already known. A task keeps its state.
+ */
+export function attributesAfterEdit(attributes: FactAttributes, before: string, after: string): FactAttributes {
+  const { amount, currency, date, due, person, role, owner, done } = attributes;
+  const values = valuesIn(after);
+  const sameFigures = sameNumbers(before, after);
+  const says = (name: string | undefined) => name !== undefined && fold(name).split(/\s+/).filter((w) => w.length >= 3).some((w) => fold(after).includes(w));
+  return {
+    ...(amount !== undefined && values.has(Math.round(amount * 100) / 100) ? { amount, ...(currency ? { currency } : {}) } : {}),
+    // A date may be written in many ways: it stays as long as no figure of the text moved.
+    ...(date && sameFigures ? { date } : {}),
+    ...(due && sameFigures ? { due } : {}),
+    ...(says(person) ? { person } : {}),
+    ...(says(role) ? { role } : {}),
+    ...(says(owner) ? { owner } : {}),
+    ...(done !== undefined ? { done } : {}),
+  };
 }
