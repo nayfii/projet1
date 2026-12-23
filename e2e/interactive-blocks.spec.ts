@@ -126,8 +126,12 @@ test("a form filled with the keyboard only: problems announced, posted as the pe
   await page.reload();
   const again = page.getByRole("main").getByTestId("answer-form");
   await expect(again.getByText("Formulaire envoyé")).toBeVisible({ timeout: 20_000 });
-  await again.getByRole("button", { name: "Remplir à nouveau" }).click();
-  await expect(again.getByLabel("Client *")).toBeFocused();
+  // The server draws the form: on a busy machine the button is there before the page answers to clicks.
+  await expect(async () => {
+    const button = again.getByRole("button", { name: "Remplir à nouveau" });
+    if (await button.isVisible()) await button.click();
+    await expect(again.getByLabel("Client *")).toBeFocused({ timeout: 1_000 });
+  }).toPass({ timeout: 20_000 });
 });
 
 test("a form drawn by the server's page keeps what is typed right after the conversation opens: it is not mounted again", async () => {

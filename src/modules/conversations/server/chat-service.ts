@@ -35,6 +35,7 @@ import {
 import { refreshConversationSummary } from "./summary";
 import { buildMemoryContext, type MemoryContext, type MemoryTrace } from "@/modules/memory/server/gateway";
 import { meetingKnowledge, readMeetingLink, type MeetingLink } from "@/modules/meetings/server/chat-context";
+import { careForMemory } from "@/modules/memory/server/care";
 import { enqueueLearning, runPendingLearning } from "@/modules/memory/server/learning";
 import { citedPositions, toSourceProofs } from "@/modules/memory/citations";
 import type { KnowledgePassage } from "@/modules/memory/types";
@@ -708,6 +709,8 @@ async function turnContext(
         ? currentFacts(supabase.from("memory_entries").select("author_id, title, space:memory_spaces!inner(kind)").eq("company_id", companyId))
             .eq("space.kind", "company")
             .not("author_id", "is", null)
+            // Put together by Conscience: nobody wrote it.
+            .is("source_ref->from", null)
             .order("updated_at", { ascending: false })
             .limit(200)
         : Promise.resolve({ data: [] }),
@@ -1161,7 +1164,9 @@ async function turnTools(
     kind: "answer",
     afterwards: async () => {
       try {
-        await runPendingLearning(supabase, ctx, learningJob);
+        const taught = await runPendingLearning(supabase, ctx, learningJob);
+        // Conscience reads that memory again when enough changed in it (docs/CONSCIOUSNESS.md §12).
+        if (taught?.spaceId && taught.learned > 0) await careForMemory(supabase, ctx, { spaceId: taught.spaceId });
       } catch {
         // Learning never breaks a turn; the job is retried on a later turn.
       }

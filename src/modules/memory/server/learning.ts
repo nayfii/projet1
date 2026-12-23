@@ -21,6 +21,8 @@ import { currentFacts } from "./retrieval";
 
 export type LearningOutcome = {
   jobId: string;
+  /** The memory it wrote in (null when nothing was read). */
+  spaceId: string | null;
   status: "done" | "skipped" | "failed";
   learned: number;
   confirmed: number;
@@ -65,7 +67,8 @@ export async function enqueueLearning(supabase: UserClient, messageId: string): 
 export async function runLearningJob(supabase: UserClient, ctx: MemberContext, jobId: string): Promise<LearningOutcome | null> {
   const { data: claimed } = await supabase.rpc("claim_memory_job", { p_job: jobId });
   if (!claimed) return null;
-  const finish = async (o: Omit<LearningOutcome, "jobId">, entryIds: string[] = [], error: string | null = null): Promise<LearningOutcome> => {
+  let spaceId: string | null = null;
+  const finish = async (o: Omit<LearningOutcome, "jobId" | "spaceId">, entryIds: string[] = [], error: string | null = null): Promise<LearningOutcome> => {
     await supabase.rpc("finish_memory_job", {
       p_job: jobId,
       p_status: o.status,
@@ -77,12 +80,13 @@ export async function runLearningJob(supabase: UserClient, ctx: MemberContext, j
       p_entries: entryIds,
       p_error: error ?? undefined,
     });
-    return { jobId, ...o };
+    return { jobId, spaceId, ...o };
   };
   const empty = { learned: 0, confirmed: 0, superseded: 0, proposed: 0, keptPrivate: 0 };
   try {
     const { data: job } = await supabase.from("memory_jobs").select("id, conversation_id, message_id, space_id").eq("id", jobId).single();
     if (!job) return await finish({ status: "failed", ...empty }, [], "not_found");
+    spaceId = job.space_id;
     const [{ data: conversation }, { data: answer }] = await Promise.all([
       supabase.from("conversations").select("id, client:clients(name)").eq("id", job.conversation_id).maybeSingle(),
       supabase.from("messages").select("seq, content, masked_content, model_id, status").eq("id", job.message_id).maybeSingle(),

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getFormatter, getTranslations } from "next-intl/server";
-import { BriefcaseIcon, BuildingIcon, ChevronRightIcon, FolderKanbanIcon, HistoryIcon, LockIcon, UsersIcon } from "lucide-react";
+import { BriefcaseIcon, BuildingIcon, FolderKanbanIcon, HistoryIcon, LockIcon, SparklesIcon, UsersIcon } from "lucide-react";
 import { requireMember } from "@/lib/auth/guards";
 import { hasScope } from "@/lib/auth/context";
 import { PageContainer } from "@/components/ui/page-header";
@@ -14,6 +14,8 @@ import { NewProjectButton } from "@/modules/memory/ui/new-project";
 import { MyAccessRequests } from "@/modules/memory/ui/consciousness-queues";
 import { Conscience } from "@/modules/memory/ui/conscience/conscience";
 import { MemoryLinks, type MemoryLink } from "@/modules/memory/ui/conscience/client-memories";
+import { Fold, MemoryRow } from "@/modules/memory/ui/conscience/fold";
+import { CareJournal } from "@/modules/memory/ui/conscience/care-journal";
 import { ConsciencePageMenu } from "@/modules/memory/ui/conscience/page-menu";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -55,7 +57,7 @@ export default async function MemoryPage() {
   const { facts, documents, learnedThisWeek, tidied } = overview.stats;
   const empty = facts + documents === 0;
 
-  const decisions = decisionsFor({ attention: health?.attention ?? [], proposals: overview.proposals, access: overview.toDecide });
+  const decisions = decisionsFor({ attention: health?.attention ?? [], proposals: overview.proposals, access: overview.toDecide, gaps: overview.gaps });
   const flagged = (health?.levels ?? []).reduce((n, l) => n + l.contradictions + l.duplicates + l.stale, 0);
   const destinations = open
     .filter((s) => s.canWrite)
@@ -111,6 +113,11 @@ export default async function MemoryPage() {
             </Fold>
           ) : null}
           <MemoryRow href="/profile#personal-memory" icon={<LockIcon />} title={tHub("aboutYou")} note={tHub("items", { count: notes })} />
+          {overview.cared.length > 0 ? (
+            <Fold icon={<SparklesIcon />} title={tHub("cared")} note="" testId="conscience-cared">
+              <CareJournal items={overview.cared} />
+            </Fold>
+          ) : null}
           {overview.activity.length > 0 ? (
             <Fold icon={<HistoryIcon />} title={tHub("activity")} note="" testId="conscience-activity">
               <ul className="space-y-3 px-5 pb-4 pl-12">
@@ -137,34 +144,5 @@ export default async function MemoryPage() {
         </section>
       ) : null}
     </PageContainer>
-  );
-}
-
-const ROW = "flex w-full items-center gap-3 px-5 py-3.5 text-[14px] transition-colors hover:bg-accent [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground";
-
-/** One memory that opens its page. */
-function MemoryRow({ href, icon, title, note }: { href: string; icon: React.ReactNode; title: string; note: string }) {
-  return (
-    <Link href={href} className={ROW}>
-      {icon}
-      <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
-      <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{note}</span>
-      <ChevronRightIcon />
-    </Link>
-  );
-}
-
-/** Several memories (or the latest facts) folded into one line, opened in place. */
-function Fold({ icon, title, note, testId, children }: { icon: React.ReactNode; title: string; note: string; testId: string; children: React.ReactNode }) {
-  return (
-    <details className="group" data-testid={testId}>
-      <summary className={`${ROW} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}>
-        {icon}
-        <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
-        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{note}</span>
-        <ChevronRightIcon className="transition-transform group-open:rotate-90" />
-      </summary>
-      {children}
-    </details>
   );
 }

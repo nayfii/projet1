@@ -595,6 +595,7 @@
       "memory_document_deleted": "a supprimé un document de la mémoire",
       "memory_suggestion_approved": "a approuvé une suggestion de l'IA{kind, select, promotion { pour la mémoire de l'entreprise} other {}}",
       "memory_suggestion_rejected": "a refusé une suggestion de l'IA",
+      "memory_care_undone": "a annulé un rangement que Conscience avait fait d'elle-même",
       "permissions_category_saved": "a modifié un groupe de droits",
       "permissions_category_deleted": "a supprimé un groupe de droits",
       "permissions_grants_updated": "a modifié l'accès à une mémoire",
@@ -1558,7 +1559,8 @@
       "promotion": "Enseignement général",
       "auto": "Ajouté automatiquement depuis une conversation",
       "correction": "Correction",
-      "import": "Importé"
+      "import": "Importé",
+      "conscience": "Réuni par Conscience"
     },
     "deleteEntryTitle": "Supprimer cette entrée ?",
     "deleteEntryBody": "L’IA ne pourra plus s’en servir, et ses versions précédentes sont supprimées aussi. Dans les réponses passées qui la citent, le passage cité est retiré.",
@@ -3274,7 +3276,7 @@
       "uncertain": "Pas tout à fait sûr.",
       "conflict": "Contredit un autre fait."
     },
-    "historyTitle": "{count, plural, one {Historique : # version remplacée} other {Historique : # versions remplacées}}",
+    "historyLabel": "Versions remplacées",
     "hub": {
       "activity": "Rangé récemment",
       "myRequests": "Mes demandes d'accès",
@@ -3301,7 +3303,8 @@
       "searchClient": "Chercher un client",
       "searchProject": "Chercher un projet",
       "refine": "{count, plural, one {Encore # autre : cherchez par nom.} other {Encore # autres : cherchez par nom.}}",
-      "noMatch": "Rien de ce nom."
+      "noMatch": "Rien de ce nom.",
+      "cared": "Ce que j’ai fait moi-même"
     },
     "brief": {
       "title": "Ce que Cendr sait sur {client}",
@@ -3359,7 +3362,9 @@
         "anthropic": "Claude",
         "openai": "ChatGPT",
         "google": "Gemini"
-      }
+      },
+      "all": "Tous",
+      "without": "{count, plural, one {Sauf un} other {Sauf #}}"
     },
     "learningOn": "Apprend",
     "learningOff": "Privé",
@@ -3443,7 +3448,7 @@
       "reading": "J’envoie le document…",
       "knows": "Je garde {facts, plural, one {# information} other {# informations}}{documents, plural, =0 {} one { et # document} other { et # documents}} pour {company}.",
       "week": "{count, plural, =0 {Rien appris de nouveau cette semaine.} one {J’en ai appris une cette semaine.} other {J’en ai appris # cette semaine.}}",
-      "tidied": "{count, plural, one {J’ai réuni une fiche en double.} other {J’ai réuni # fiches en double.}}",
+      "tidied": "{count, plural, one {J’ai remis de l’ordre dans une info.} other {J’ai remis de l’ordre dans # infos.}}",
       "knowsNothing": "Je ne sais encore rien sur {company}. Dites-moi ce qu’il faut retenir, ou confiez-moi un document : je le range et je m’en souviens pour toute l’équipe.",
       "try": {
         "client": "Que sait-on sur {client} ?",
@@ -3538,7 +3543,20 @@
       "allowAlways": "Oui, sans limite",
       "refuse": "Non",
       "allowed": "Accès donné.",
-      "refused": "Demande refusée."
+      "refused": "Demande refusée.",
+      "answer": "Répondre",
+      "notUseful": "Pas utile",
+      "notAgain": "C’est noté, je ne le demanderai plus."
+    },
+    "care": {
+      "did": {
+        "merged": "J’ai réuni deux infos qui disaient la même chose",
+        "replaced": "J’ai mis à jour une info",
+        "combined": "{count, plural, one {J’ai complété une info} other {J’ai rassemblé # infos en une seule}}",
+        "expired": "J’ai retiré une info dont la date est passée"
+      },
+      "undo": "Annuler",
+      "undone": "Annulé. Je n’y toucherai plus."
     }
   },
   "artifacts": {
@@ -4250,27 +4268,27 @@
     "provider": {
       "google": {
         "body": "Gmail, Agenda, Drive (y compris Docs et Sheets).",
-        "tagline": "Lire vos e-mails, votre agenda et vos fichiers Drive, Docs et Sheets dans le chat et vos workflows ; envoyer des e-mails après votre confirmation.",
+        "tagline": "Vos e-mails, votre agenda, vos fichiers Drive, Docs et Sheets.",
         "limits": "Gmail et Drive sont des permissions « restreintes » chez Google : l'application Cendr doit passer la vérification de sécurité de Google avant d'être ouverte à tous. Les Docs et Sheets sont lus en texte (mise en forme non conservée) ; Cendr ne les modifie pas."
       },
       "microsoft": {
         "body": "Outlook (e-mails et agenda), OneDrive et SharePoint (fichiers Word, Excel, PowerPoint), Teams.",
-        "tagline": "Outlook, agenda, OneDrive et SharePoint, Teams : lire vos e-mails et fichiers dans le chat, publier dans un canal après votre confirmation.",
+        "tagline": "Outlook, agenda, OneDrive, SharePoint et Teams.",
         "limits": "Publier dans Teams demande souvent l'accord d'un administrateur Microsoft 365. Les fichiers PowerPoint ne sont pas lus en texte ; Word, Excel, PDF et texte le sont. Microsoft ne permet pas d'annuler un accès à distance : Cendr efface ses clés, et la personne peut retirer Cendr de son compte Microsoft."
       },
       "slack": {
         "body": "Lire les canaux publics où Cendr est invité, y publier des messages.",
-        "tagline": "Lire les canaux publics où Cendr est invité et y publier des messages, depuis le chat (après votre confirmation) et vos workflows.",
+        "tagline": "Lire les canaux où Cendr est invité, y publier.",
         "limits": "Cendr ne lit que les canaux publics où son application a été ajoutée. Pas de messages privés."
       },
       "notion": {
         "body": "Rechercher et lire des pages, en créer.",
-        "tagline": "Retrouver et lire vos pages dans le chat et pour nourrir la Conscience ; en créer après votre confirmation.",
+        "tagline": "Retrouver et lire vos pages, en créer.",
         "limits": "Cendr n'accède qu'aux pages que vous lui partagez au moment de la connexion (ou plus tard dans Notion). Le texte est lu sans les bases de données imbriquées."
       },
       "canva": {
         "body": "Retrouver vos designs, créer un design vierge, l'exporter en PDF ou PNG.",
-        "tagline": "Retrouver vos designs, créer un design vierge et l'exporter en PDF ou PNG.",
+        "tagline": "Retrouver vos designs, les exporter en PDF ou PNG.",
         "limits": "L'API de Canva ne permet pas d'écrire du contenu dans un design (sauf les modèles de marque à remplir, réservés à Canva Enterprise) : Cendr crée un design vide à compléter dans Canva."
       },
       "hubspot": {

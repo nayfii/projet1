@@ -29,6 +29,7 @@ import { AppFilePicker, type PickerConnection } from "@/modules/integrations/ui/
 import { useActionTransition, runAction } from "@/lib/action-client";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { confirmFactAction, entryVersionsAction, setFactExpiredAction, type EntryVersion } from "../server/consciousness-actions";
+import { fold } from "../compare";
 import { freshness } from "../freshness";
 
 type Tab = "entries" | "documents" | "suggestions";
@@ -212,23 +213,21 @@ function EntriesList({
 
   // An entry added appears where it lands, one deleted leaves at once and the others close the gap.
   return (
-    <div className="relative flex flex-col gap-3">
+    <Card className="relative overflow-hidden">
       <AnimatePresence initial={false} mode="popLayout">
       {entries.map((e) => (
-        <motion.div key={e.id} layout="position" variants={PRESET.pop} initial="hidden" animate="shown" exit="exit" transition={{ layout: SPRING.layout }}>
-        <Card id={`entry-${e.id}`} className={cn("p-5 transition-shadow", highlight === e.id && "ring-2 ring-brand/40")}>
+        <motion.div key={e.id} layout="position" variants={PRESET.pop} initial="hidden" animate="shown" exit="exit" transition={{ layout: SPRING.layout }} className="border-t first:border-t-0">
+        <div id={`entry-${e.id}`} className={cn("px-5 py-4 transition-colors", highlight === e.id && "bg-accent")}>
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
-              <p className="font-medium">{e.title}</p>
-              <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed text-foreground/90">{e.content}</p>
-              <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                <SourceBadge entry={e} />
-                <span>
-                  {t("byOn", { author: e.author ?? t("formerMember"), date: format.dateTime(new Date(e.createdAt), { dateStyle: "medium" }) })}
-                </span>
-                {e.updatedAt !== e.createdAt && e.editor ? (
-                  <span>· {t("editedBy", { editor: e.editor, date: format.dateTime(new Date(e.updatedAt), { dateStyle: "medium" }) })}</span>
-                ) : null}
+              {repeatsContent(e) ? null : <p className="mb-0.5 text-[14px] font-medium">{e.title}</p>}
+              <p className="whitespace-pre-wrap text-[14.5px] leading-relaxed">{e.content}</p>
+              {/* One running text: on a phone a separator never starts a line of its own. */}
+              <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+                <EntrySource entry={e} />
+                {" · "}
+                {e.byConscience ? format.dateTime(new Date(e.createdAt), { dateStyle: "medium" }) : t("byOn", { author: e.author ?? t("formerMember"), date: format.dateTime(new Date(e.createdAt), { dateStyle: "medium" }) })}
+                {e.updatedAt !== e.createdAt && e.editor ? ` · ${t("editedBy", { editor: e.editor, date: format.dateTime(new Date(e.updatedAt), { dateStyle: "medium" }) })}` : null}
               </p>
               <EntryFreshness entry={e} />
               {e.updatedAt !== e.createdAt ? <EntryVersions entryId={e.id} /> : null}
@@ -275,7 +274,7 @@ function EntriesList({
               </DropdownMenu>
             ) : null}
           </div>
-        </Card>
+        </div>
         </motion.div>
       ))}
       </AnimatePresence>
@@ -303,21 +302,26 @@ function EntriesList({
           router.refresh();
         }}
       />
-    </div>
+    </Card>
   );
 }
 
-function SourceBadge({ entry }: { entry: EntryRow }) {
+/** A title that only begins the sentence below it says nothing more: the sentence is enough. */
+function repeatsContent(e: EntryRow): boolean {
+  const plain = (text: string) => fold(text).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  return plain(e.content).startsWith(plain(e.title));
+}
+
+/** Where an entry comes from, in words; the conversation it was saved from is one click away. */
+function EntrySource({ entry }: { entry: EntryRow }) {
   const t = useTranslations("memory");
-  const label = t(`source.${entry.sourceType}`);
-  if (entry.sourceType === "chat" && entry.conversationId) {
-    return (
-      <Link href={`/chat/${entry.conversationId}`} className="hover:text-foreground">
-        <Badge variant="outline">{label}</Badge>
-      </Link>
-    );
-  }
-  return <Badge variant={entry.sourceType === "promotion" || entry.sourceType === "ai_suggestion" || entry.sourceType === "auto" ? "brand" : "outline"}>{label}</Badge>;
+  const label = entry.byConscience ? t("source.conscience") : t(`source.${entry.sourceType}`);
+  if (entry.sourceType !== "chat" || !entry.conversationId) return <span>{label}</span>;
+  return (
+    <Link href={`/chat/${entry.conversationId}`} className="underline-offset-4 hover:text-foreground hover:underline">
+      {label}
+    </Link>
+  );
 }
 
 function DocumentsList({ documents, canWrite, spaceId }: { documents: DocumentRow[]; canWrite: boolean; spaceId: string }) {

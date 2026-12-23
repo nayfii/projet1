@@ -50,17 +50,19 @@ export function NewMeetingButtons({ availability }: { availability: "real" | "si
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <Button variant="outline" onClick={() => input.current?.click()} disabled={importing} aria-describedby="meetings-import-hint">
-        {importing ? <Spinner /> : <UploadIcon />}
-        {importing ? t("import.sending") : t("import.button")}
-      </Button>
-      <Button variant="brand" onClick={record} disabled={starting} data-testid="meeting-record">
-        {starting ? <Spinner /> : <MicIcon />}
-        {t("record")}
-      </Button>
-      <input ref={input} type="file" accept={ACCEPT} className="sr-only" tabIndex={-1} aria-label={t("import.button")} onChange={(e) => void pick(e.target.files?.[0])} data-testid="meeting-import-input" />
-      <p id="meetings-import-hint" className="w-full text-xs text-muted-foreground sm:text-right">
+    <div className="flex flex-col gap-2 sm:items-end">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="outline" onClick={() => input.current?.click()} disabled={importing} aria-describedby="meetings-import-hint">
+          {importing ? <Spinner /> : <UploadIcon />}
+          {importing ? t("import.sending") : t("import.button")}
+        </Button>
+        <Button variant="brand" onClick={record} disabled={starting} data-testid="meeting-record">
+          {starting ? <Spinner /> : <MicIcon />}
+          {t("record")}
+        </Button>
+        <input ref={input} type="file" accept={ACCEPT} className="sr-only" tabIndex={-1} aria-label={t("import.button")} onChange={(e) => void pick(e.target.files?.[0])} data-testid="meeting-import-input" />
+      </div>
+      <p id="meetings-import-hint" className="max-w-xs text-xs text-muted-foreground sm:text-right">
         {availability === "missing" ? t("noTranscriptionShort") : t("import.hint")}
       </p>
     </div>

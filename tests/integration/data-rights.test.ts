@@ -542,6 +542,13 @@ describe("Supprimer l'entreprise", () => {
     const conversations = (await sql<{ id: string }>("select id from public.conversations where company_id = $1", [company])).map((c) => c.id);
     const spaces = (await sql<{ id: string }>("select id from public.memory_spaces where company_id = $1", [company])).map((s) => s.id);
     purgedSpaces.push(...spaces);
+    // A fact that replaced another, what Conscience did with them and what it asks: they point at one another.
+    const [older, newer] = await Promise.all(
+      ["Livraison en 5 jours.", "Livraison sous 5 jours ouvrés."].map(async (content) => (await sql<{ id: string }>("insert into public.memory_entries (space_id, title, content, author_id) values ($1, 'Livraison', $2, $3) returning id", [spaces[0], content, owner.id]))[0].id),
+    );
+    await sql("update public.memory_entries set status = 'superseded', superseded_by = $2, superseded_at = now() where id = $1", [older, newer]);
+    await sql("insert into public.memory_care_log (space_id, company_id, action, entry_id, kept_id) values ($1, $2, 'merged', $3, $4)", [spaces[0], company, older, newer]);
+    await sql("insert into public.memory_care (space_id, company_id, last_at) values ($1, $2, now())", [spaces[0], company]);
     const meetings = (await sql<{ id: string }>("select id from public.meetings where company_id = $1", [company])).map((m) => m.id);
     expect(spaces.length).toBeGreaterThan(0);
     const filesBefore = await sql<{ n: number }>("select count(*)::int as n from storage.objects where split_part(name, '/', 1) = any ($1::text[])", [[...conversations, ...spaces, ...meetings]]);

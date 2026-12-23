@@ -27,6 +27,8 @@ const eslintConfig = defineConfig([
       "src/modules/collaboration/server/fork.ts",
       "src/modules/clients/server/purge-files.ts",
       "src/modules/conversations/server/assistant-writer.ts",
+      // Which providers may not receive a transcript whose answers used a memory (provider rules only, no content).
+      "src/modules/conversations/server/transcript.ts",
       "src/modules/hide/server/store.ts",
       "src/modules/agents/server/builtin-sync.ts",
       "src/modules/providers/server/catalog-store.ts",

@@ -36,6 +36,19 @@ export function valuesIn(text: string): Set<number> {
   return out;
 }
 
+const MONTHS = ["janvier|january", "fevrier|february", "mars|march(?=\\s+\\d)|(?<=\\d\\s)march", "avril|april", "mai|may(?=\\s+\\d)|(?<=\\d\\s)may", "juin|june", "juillet|july", "aout|august", "septembre|september", "octobre|october", "novembre|november", "decembre|december"].map((m) => new RegExp(`\\b(?:${m})\\b`));
+const DAYS = ["lundis?|mondays?", "mardis?|tuesdays?", "mercredis?|wednesdays?", "jeudis?|thursdays?", "vendredis?|fridays?", "samedis?|saturdays?", "dimanches?|sundays?"].map((d) => new RegExp(`\\b(?:${d})\\b`));
+
+/** What a text states exactly, to compare: its figures, its months as their number ("12 mars" → 12, 3), its days of the week. */
+export function statedIn(text: string): Set<string> {
+  const plain = fold(text);
+  return new Set([
+    ...[...valuesIn(text)].map(String),
+    ...MONTHS.flatMap((m, i) => (m.test(plain) ? [String(i + 1)] : [])),
+    ...DAYS.flatMap((d, i) => (d.test(plain) ? [`day${i + 1}`] : [])),
+  ]);
+}
+
 /** Words of three letters or more, numbers left out (they are compared on their own). */
 export const wordsOf = (s: string) => new Set(fold(s).split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !/^\d+$/.test(w)));
 

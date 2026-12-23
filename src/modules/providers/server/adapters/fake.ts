@@ -52,6 +52,10 @@ export function createFakeProvider(id: ProviderId): ChatProvider {
         return;
       }
       // Workflow steps and the workflow copilot: simple rules stand in for a real model.
+      if (request.system.startsWith("Task: tidy a memory.")) {
+        yield* simulated(JSON.stringify(simulatedCare(request.system, text)));
+        return;
+      }
       if (request.system.startsWith("Task: workflow ")) {
         yield* simulated(simulatedWorkflowStep(request.system, text));
         return;
@@ -562,7 +566,8 @@ function simulatedConscience(system: string, user: string) {
   if (/^(oublie|efface|supprime|forget|erase)/.test(m)) {
     return { reply: null, facts: [], forget: passages.filter((p) => shares(p.content.replace(/\b(client|entreprise)\b/gi, ""), 2)).slice(0, 3).map((p) => p.ref) };
   }
-  const told = /^(?:retiens|note|sache|remember|corrige)\b(?:\s+(?:que|qu'|that|bien que))?\s*:?\s*([\s\S]+)$/i.exec(message);
+  // "Le contact principal chez X est …" is how an answer to its own question begins (simulatedCare).
+  const told = /^(?:retiens|note|sache|remember|corrige)\b(?:\s+(?:que|qu'|that|bien que))?\s*:?\s*([\s\S]+)$/i.exec(message) ?? /^(le contact principal [\s\S]+)$/i.exec(message);
   if (told) {
     const facts = told[1]
       .split(/\s*;\s*/)
@@ -591,6 +596,36 @@ function simulatedConscience(system: string, user: string) {
   }
   if (passages.length === 0) return { reply: "[TEST] Je ne le sais pas encore. Dites-le-moi et je m'en souviendrai.", facts: [], forget: [] };
   return { reply: `[TEST] Voici ce que je sais :\n${passages.slice(0, 3).map((p) => `– ${p.content.split("\n")[0]} [${p.ref}]`).join("\n")}`, facts: [], forget: [] };
+}
+
+/**
+ * Test mode only: a memory read again. Two entries with the same figures and two words in common are the same thing; a
+ * later one that says "remplace" and shares a name replaces the other; "jusqu'au 2026-11-30" is over once passed;
+ * without any contact, it asks who that is.
+ */
+function simulatedCare(system: string, user: string) {
+  const fold = (s: string) => s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const today = /Today: (\S+)/.exec(user)?.[1] ?? "";
+  const owner = /about (?:the \w+ )?(.+?)\. You read/.exec(system)?.[1] ?? "";
+  const entries = [...user.matchAll(/\[(E\d+)\]<data([^>]*)>\n([\s\S]*?)\n<\/data>/g)].map((m) => ({ ref: m[1], kind: /kind="([^"]*)"/.exec(m[2])?.[1] ?? "", content: m[3] }));
+  const words = (s: string) => new Set(fold(s).split(/[^a-z]+/).filter((w) => w.length >= 5 && !fold(owner).includes(w)));
+  const figures = (s: string) => (fold(s.replace(/\[[A-Z]+_\d+\]/g, "")).match(/\d+/g) ?? []).sort().join();
+  const common = (a: string, b: string) => [...words(a)].filter((w) => words(b).has(w)).length;
+  const out = { same: [] as object[], replaced: [] as object[], over: [] as object[], combine: [], conflict: [], missing: [] as object[] };
+  entries.forEach((a, i) => {
+    const until = /jusqu'au (\d{4}-\d{2}-\d{2})/.exec(a.content.replace(/’/g, "'"))?.[1];
+    if (until && until < today) out.over.push({ entry: a.ref, until, why: "[TEST] La date est passée." });
+    for (const b of entries.slice(i + 1)) {
+      const [x, y] = [a, b].map((e) => /remplac/.test(fold(e.content)));
+      if (x !== y && common(a.content, b.content) >= 1) out.replaced.push({ old: x ? b.ref : a.ref, by: x ? a.ref : b.ref, sure: true, why: "[TEST] Une information plus récente la remplace." });
+      else if (figures(a.content) && figures(a.content) === figures(b.content) && common(a.content, b.content) >= 2) {
+        const [keep, drop] = a.content.length >= b.content.length ? [a, b] : [b, a];
+        out.same.push({ keep: keep.ref, drop: drop.ref, why: "[TEST] Les deux disent la même chose." });
+      }
+    }
+  });
+  if (/the client /.test(system.slice(0, 400)) && !entries.some((e) => e.kind === "contact")) out.missing.push({ question: `Qui est le contact principal chez ${owner} ?`, start: `Le contact principal chez ${owner} est ` });
+  return out;
 }
 
 /** Test mode only: a workflow step's answer, from its kind (generate, summarize, classify, extract, decide). */

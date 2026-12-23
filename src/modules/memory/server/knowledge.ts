@@ -4,6 +4,7 @@ import type { MemberContext } from "@/lib/auth/guards";
 import { createClient, type UserClient } from "@/lib/supabase/server";
 import { currentFacts, myMemorySpaces, ownerNamesOf, type MemorySpace } from "./retrieval";
 import { STALE_AFTER_DAYS } from "../freshness";
+import { storedGaps } from "./care";
 import { embeddingModelName, embeddingsAvailable } from "@/modules/providers/server/embeddings";
 
 /**
@@ -107,6 +108,18 @@ export async function listFactHistory(spaceId: string) {
   return [...replaced, ...expired].sort((a, b) => b.at.localeCompare(a.at));
 }
 
+/** One thing Conscience did by itself: what became history, what says it now, why. */
+export type CareItem = {
+  id: string;
+  action: "merged" | "replaced" | "combined" | "expired";
+  before: string[];
+  now: string | null;
+  why: string;
+  at: string;
+  canWrite: boolean;
+  where: { kind: MemoryKind; clientName: string | null; spaceId: string };
+};
+
 export type ActivityItem = {
   id: string;
   kind: string;
@@ -151,7 +164,7 @@ export async function consciousnessOverview(ctx: MemberContext, readable?: Memor
   const spaces = await (readable ?? myMemorySpaces(supabase, ctx.active.companyId));
   const ids = spaces.map((s) => s.spaceId);
   const weekAgo = new Date(Date.now() - 7 * 24 * 3600_000).toISOString();
-  const [{ data: recent }, { count: learnedWeek }, { data: proposals }, { data: requests }, ownerNames, { count: tidied }] = await Promise.all([
+  const [{ data: recent }, { count: learnedWeek }, { data: proposals }, { data: requests }, ownerNames, { data: careRows, count: tidied }, { data: gapRows }] = await Promise.all([
     ids.length
       ? supabase
           .from("memory_entries")
@@ -178,8 +191,17 @@ export async function consciousnessOverview(ctx: MemberContext, readable?: Memor
       .order("created_at", { ascending: false })
       .limit(30),
     ownerNamesOf(supabase, spaces),
-    // Identical entries our maintenance put together by itself (nobody decided): RLS shows this person's memories only.
-    supabase.from("memory_flags").select("id", { count: "exact", head: true }).eq("company_id", ctx.active.companyId).eq("status", "resolved").in("resolution", ["kept_a", "kept_b"]).is("decided_by", null).gte("decided_at", weekAgo),
+    // What Conscience did by itself this week, and what it would like to know (docs/CONSCIOUSNESS.md §12): RLS shows this
+    // person's memories only. Nothing on a database before that migration.
+    supabase
+      .from("memory_care_log")
+      .select("id, action, why, created_at, space_id, kept_id, entry:memory_entries!memory_care_log_entry_id_fkey(content), kept:memory_entries!memory_care_log_kept_id_fkey(content)", { count: "exact" })
+      .eq("company_id", ctx.active.companyId)
+      .is("undone_at", null)
+      .gte("created_at", weekAgo)
+      .order("created_at", { ascending: false })
+      .limit(20),
+    supabase.from("memory_care").select("space_id, gaps").eq("company_id", ctx.active.companyId).neq("gaps", "[]").limit(200),
   ]);
   const where = (spaceId: string) => {
     const s = spaces.find((x) => x.spaceId === spaceId);
@@ -198,7 +220,34 @@ export async function consciousnessOverview(ctx: MemberContext, readable?: Memor
   }));
   const allRequests = requests ?? [];
   const replacing = await wouldReplace(supabase, proposals ?? []);
+  // Several entries put together make one line.
+  const cared = new Map<string, CareItem>();
+  for (const r of careRows ?? []) {
+    const line = cared.get(r.action === "combined" ? r.kept_id! : r.id);
+    if (line) line.before.push(r.entry?.content ?? "");
+    else
+      cared.set(r.action === "combined" ? r.kept_id! : r.id, {
+        id: r.id,
+        action: r.action as CareItem["action"],
+        before: [r.entry?.content ?? ""],
+        now: r.kept?.content ?? null,
+        why: r.why,
+        at: r.created_at,
+        canWrite: spaces.some((s) => s.spaceId === r.space_id && s.canWrite),
+        where: where(r.space_id),
+      });
+  }
   return {
+    cared: [...cared.values()],
+    // One question per memory, the clients with the most in memory first; only to someone who may write the answer.
+    gaps: (gapRows ?? [])
+      .flatMap((r) => {
+        const space = spaces.find((s) => s.spaceId === r.space_id && s.canWrite);
+        const gap = storedGaps(r.gaps).find((g) => g.status === "open");
+        return space && gap ? [{ ...gap, facts: space.entryCount, where: where(r.space_id) }] : [];
+      })
+      .sort((a, b) => b.facts - a.facts)
+      .slice(0, 3),
     stats: {
       facts: spaces.reduce((n, s) => n + s.entryCount, 0),
       documents: spaces.reduce((n, s) => n + s.documentCount, 0),

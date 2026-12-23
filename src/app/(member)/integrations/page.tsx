@@ -27,7 +27,7 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
   const error = typeof params.error === "string" ? ((ERRORS as readonly string[]).includes(params.error) ? params.error : "exchange_failed") : null;
 
   return (
-    <PageContainer className="max-w-5xl">
+    <PageContainer className="max-w-3xl">
       <PageHeader title={t("title")} description={t("description")} />
       {!data.ready ? (
         <div className="flex items-center gap-3 rounded-2xl border bg-card p-5 text-sm text-muted-foreground">

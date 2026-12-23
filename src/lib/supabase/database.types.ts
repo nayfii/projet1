@@ -1245,6 +1245,64 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"memory_care": {
+                  Row: {
+                    "company_id": string,"gaps": NonNullable<Json>,"last_at": string | null,"locked_until": string | null,"space_id": string,"started_at": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "company_id": string,"gaps"?: NonNullable<Json>,"last_at"?: string | null,"locked_until"?: string | null,"space_id": string,"started_at"?: string | null
+                  }
+                  Update: {
+                    "company_id"?: string,"gaps"?: NonNullable<Json>,"last_at"?: string | null,"locked_until"?: string | null,"space_id"?: string,"started_at"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "memory_care_space_id_company_id_fkey"
+      columns: ["space_id","company_id"]
+isOneToOne: false
+      referencedRelation: "memory_spaces"
+      referencedColumns: ["id","company_id"]
+    }
+                  ]
+                },"memory_care_log": {
+                  Row: {
+                    "action": string,"company_id": string,"created_at": string,"entry_id": string,"id": string,"kept_id": string | null,"space_id": string,"undone_at": string | null,"undone_by": string | null,"why": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "action": string,"company_id": string,"created_at"?: string,"entry_id": string,"id"?: string,"kept_id"?: string | null,"space_id": string,"undone_at"?: string | null,"undone_by"?: string | null,"why"?: string
+                  }
+                  Update: {
+                    "action"?: string,"company_id"?: string,"created_at"?: string,"entry_id"?: string,"id"?: string,"kept_id"?: string | null,"space_id"?: string,"undone_at"?: string | null,"undone_by"?: string | null,"why"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "memory_care_log_entry_id_fkey"
+      columns: ["entry_id"]
+isOneToOne: false
+      referencedRelation: "memory_entries"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "memory_care_log_kept_id_fkey"
+      columns: ["kept_id"]
+isOneToOne: false
+      referencedRelation: "memory_entries"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "memory_care_log_space_id_company_id_fkey"
+      columns: ["space_id","company_id"]
+isOneToOne: false
+      referencedRelation: "memory_spaces"
+      referencedColumns: ["id","company_id"]
+    },{
+      foreignKeyName: "memory_care_log_undone_by_fkey"
+      columns: ["undone_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"memory_entries": {
                   Row: {
                     "attributes": NonNullable<Json>,"author_id": string | null,"company_id": string,"confidence": number | null,"confirmed_at": string | null,"confirmed_by": string | null,"content": string,"created_at": string,"effective_at": string | null,"embedding": string | null,"embedding_model": string | null,"expires_at": string | null,"id": string,"kind": string,"scanned_at": string | null,"source_ref": NonNullable<Json>,"source_type": string,"space_id": string,"status": string,"subject_key": string | null,"superseded_at": string | null,"superseded_by": string | null,"title": string,"updated_at": string,"updated_by": string | null
@@ -2997,6 +3055,9 @@ isOneToOne: false
 "app_availability":
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
+"apply_memory_care":
+{ Args: { "p_action": string,"p_new": string,"p_old": string,"p_why": string }; Returns: string
+                           },
 "assign_meeting_action":
 { Args: { "p_action": string,"p_owner": string }; Returns: undefined
                            },
@@ -3011,6 +3072,9 @@ isOneToOne: false
                            },
 "chat_page_data":
 { Args: { "p_company": string }; Returns: Json
+                           },
+"claim_memory_care":
+{ Args: { "p_company": string,"p_space"?: string }; Returns: string
                            },
 "claim_memory_job":
 { Args: { "p_job": string }; Returns: boolean
@@ -3028,6 +3092,9 @@ isOneToOne: false
                            },
 "clients_list":
 { Args: { "p_archived"?: boolean,"p_company": string }; Returns: Json
+                           },
+"close_memory_gap":
+{ Args: { "p_id": string,"p_space": string }; Returns: undefined
                            },
 "company_deletion_grace_days":
 { Args: Record<PropertyKey, never>; Returns: number
@@ -3140,8 +3207,14 @@ isOneToOne: false
 "finish_meeting":
 { Args: { "p_meeting": string }; Returns: string
                            },
+"finish_memory_care":
+{ Args: { "p_gaps"?: Json,"p_ok": boolean,"p_space": string }; Returns: undefined
+                           },
 "finish_memory_job":
 { Args: { "p_confirmed"?: number,"p_entries"?: (string)[],"p_error"?: string,"p_job": string,"p_learned"?: number,"p_private"?: number,"p_proposed"?: number,"p_status": string,"p_superseded"?: number }; Returns: undefined
+                           },
+"flag_memory_pair":
+{ Args: { "p_a": string,"p_b": string,"p_kind": string }; Returns: boolean
                            },
 "forget_memory_job":
 { Args: { "p_job": string }; Returns: number
@@ -3619,6 +3692,9 @@ isOneToOne: false
                            },
 "transfer_conversation":
 { Args: { "p_ai_generated": boolean,"p_conversation": string,"p_sections": Json,"p_to": string }; Returns: Json
+                           },
+"undo_memory_care":
+{ Args: { "p_id": string }; Returns: undefined
                            },
 "update_my_member_card":
 { Args: { "p_company": string,"p_expertise": (string)[],"p_job_title": string,"p_opt_out": boolean }; Returns: undefined

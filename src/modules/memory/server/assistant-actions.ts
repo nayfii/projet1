@@ -1,14 +1,16 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { z } from "zod";
 import { memberOrNull } from "@/lib/auth/guards";
-import type { ActionResult } from "@/lib/errors";
+import { toErrorCode, type ActionResult } from "@/lib/errors";
 import { createClient } from "@/lib/supabase/server";
 import { takeRateLimit } from "@/modules/usage/server/rate-limit";
 import { MAX_HISTORY_TURNS, MAX_MESSAGE_CHARS, type ConscienceError, type ConscienceExchange, type ConscienceOutcome, type ConscienceTurn } from "../assistant";
 import { parseCandidateFacts } from "../learning";
 import { converse, fileFact, forgetEntries, KNOWN_FACTS } from "./assistant";
+import { careForMemory } from "./care";
 import { knownFacts } from "./learning";
 import { listMemorySpaces } from "./queries";
 
@@ -27,6 +29,9 @@ export async function askConscienceAction(input: { message: string; history: Con
   if (!limit.ok) return { ok: false, error: "rate_limited" };
   const result = await converse(supabase, ctx, parsed.data);
   if (result.ok && result.turn.outcomes.some((o) => ["filed", "personal", "known", "conflict", "confirm"].includes(o.type))) revalidatePath("/memory");
+  // What was just filed may change what the memory says elsewhere: read again afterwards, when enough changed.
+  const filed = result.ok ? result.turn.outcomes.find((o) => o.type === "filed") : undefined;
+  if (filed?.type === "filed") after(() => careForMemory(supabase, ctx, { spaceId: filed.where.spaceId }));
   return result;
 }
 
@@ -60,4 +65,39 @@ export async function forgetEntriesAction(input: { entryIds: string[] }): Promis
   const forgotten = await forgetEntries(await createClient(), parsed.data.entryIds);
   revalidatePath("/memory");
   return forgotten > 0 ? { ok: true, data: { forgotten } } : { ok: false, error: "not_found" };
+}
+
+/**
+ * Called once the Conscience page is shown: the memory that changed most is read again if one is due, after the reply
+ * (docs/CONSCIOUSNESS.md §12). An action rather than the page's own `after`: there, the person's session is gone.
+ */
+export async function careForMemoriesAction(): Promise<void> {
+  const ctx = await memberOrNull();
+  if (!ctx) return;
+  const supabase = await createClient();
+  after(() => careForMemory(supabase, ctx));
+}
+
+/** "Annuler" on something Conscience did by itself: the entry is current again, and it will not do it a second time. */
+export async function undoCareAction(input: { id: string }): Promise<ActionResult> {
+  const ctx = await memberOrNull();
+  if (!ctx) return { ok: false, error: "forbidden" };
+  const parsed = z.object({ id: z.uuid() }).safeParse(input);
+  if (!parsed.success) return { ok: false, error: "validation" };
+  const { error } = await (await createClient()).rpc("undo_memory_care", { p_id: parsed.data.id });
+  if (error) return { ok: false, error: toErrorCode(error) };
+  revalidatePath("/memory");
+  return { ok: true };
+}
+
+/** A question of Conscience answered, or not worth asking: it does not ask it again. */
+export async function closeGapAction(input: { spaceId: string; id: string }): Promise<ActionResult> {
+  const ctx = await memberOrNull();
+  if (!ctx) return { ok: false, error: "forbidden" };
+  const parsed = z.object({ spaceId: z.uuid(), id: z.uuid() }).safeParse(input);
+  if (!parsed.success) return { ok: false, error: "validation" };
+  const { error } = await (await createClient()).rpc("close_memory_gap", { p_space: parsed.data.spaceId, p_id: parsed.data.id });
+  if (error) return { ok: false, error: toErrorCode(error) };
+  revalidatePath("/memory");
+  return { ok: true };
 }

@@ -38,6 +38,7 @@ const KNOWN = new Set<string>([
   "memory_document_deleted",
   "memory_suggestion_approved",
   "memory_suggestion_rejected",
+  "memory_care_undone",
   "permissions_category_saved",
   "permissions_category_deleted",
   "permissions_grants_updated",

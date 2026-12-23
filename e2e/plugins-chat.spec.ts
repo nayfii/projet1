@@ -50,8 +50,12 @@ test("the catalogue: categories, permissions in plain words, honest statuses, an
   await expect(main.getByRole("heading", { name: "CRM et ventes", level: 2 })).toBeVisible();
   const google = main.getByTestId("provider-google");
   await expect(google.getByTestId("not-ready")).toHaveText("Bientôt disponible");
-  await expect(google.getByTestId("permissions")).toContainText("vos e-mails");
-  await expect(google.getByTestId("permissions")).toContainText("toujours après votre confirmation");
+  // What it may read and write is one click away, before connecting anything.
+  await google.getByRole("button", { name: "Détails" }).click();
+  const permissions = page.getByRole("dialog", { name: "Google Workspace" }).getByTestId("permissions");
+  await expect(permissions).toContainText("vos e-mails");
+  await expect(permissions).toContainText("toujours après votre confirmation");
+  await page.keyboard.press("Escape");
   for (const id of ["pipedrive", "salesforce", "zoom"]) {
     const card = main.getByTestId(`provider-${id}`);
     await expect(card.getByTestId("not-ready")).toHaveText("Bientôt disponible");

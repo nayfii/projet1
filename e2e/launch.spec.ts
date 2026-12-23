@@ -175,8 +175,18 @@ test("5. Olivier asks ChatGPT about Client A: the answer shows Source Proof", as
   await sheet.getByRole("link", { name: "Ouvrir le document à ce passage" }).click();
   await expect(olivierPage.getByRole("heading", { name: "contrat-client-a.txt" })).toBeVisible();
   documentUrl = olivierPage.url().split("?")[0];
+  // Back in the conversation itself, never, even for an instant, on the empty "new conversation" screen.
+  await olivierPage.evaluate(() => {
+    const seen = window as unknown as { emptyScreenSeen: boolean };
+    seen.emptyScreenSeen = false;
+    new MutationObserver(() => {
+      if (document.querySelector("main h1")?.textContent?.startsWith("Nouvelle conversation")) seen.emptyScreenSeen = true;
+    }).observe(document.body, { childList: true, subtree: true });
+  });
   await olivierPage.goBack();
   await expect(olivierPage).toHaveURL(mainConversationUrl);
+  await expect(answers(olivierPage).last()).toContainText("Knowledge passages received");
+  expect(await olivierPage.evaluate(() => (window as unknown as { emptyScreenSeen: boolean }).emptyScreenSeen)).toBe(false);
   await shot(olivierPage, "L05-source-proof");
 });
 

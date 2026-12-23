@@ -199,7 +199,7 @@ export async function scanMemoryFlags(options: { companyId?: string; limit?: num
  * while both are current; anything else leaves the flag for a person.
  */
 async function mergeTwins(admin: ReturnType<typeof createAdminClient>, flag: { id: string; entry_a: string; entry_b: string }): Promise<boolean> {
-  const { data } = await admin.from("memory_entries").select("id, status, source_type, updated_at, confirmed_at").in("id", [flag.entry_a, flag.entry_b]);
+  const { data } = await admin.from("memory_entries").select("id, space_id, company_id, status, source_type, updated_at, confirmed_at").in("id", [flag.entry_a, flag.entry_b]);
   if (data?.length !== 2 || data.some((e) => e.status !== "active")) return false;
   const weight = (e: (typeof data)[number]) => `${e.source_type === "auto" ? 0 : 1}|${e.confirmed_at && e.confirmed_at > e.updated_at ? e.confirmed_at : e.updated_at}`;
   const [keep, drop] = [...data].sort((x, y) => weight(y).localeCompare(weight(x)));
@@ -207,6 +207,8 @@ async function mergeTwins(admin: ReturnType<typeof createAdminClient>, flag: { i
   const { data: moved } = await admin.from("memory_entries").update({ status: "superseded", superseded_by: keep.id, superseded_at: at }).eq("id", drop.id).eq("status", "active").select("id").maybeSingle();
   if (!moved) return false;
   await admin.from("memory_flags").update({ status: "resolved", resolution: keep.id === flag.entry_a ? "kept_a" : "kept_b", decided_at: at }).eq("id", flag.id);
+  // In Conscience's journal, where a person can take it back (a database without that table yet: nothing to write).
+  await admin.from("memory_care_log").insert({ space_id: drop.space_id, company_id: drop.company_id, action: "merged", entry_id: drop.id, kept_id: keep.id });
   await admin.from("memory_flags").update({ status: "resolved", resolution: "gone", decided_at: at }).eq("status", "open").neq("id", flag.id).or(`entry_a.eq.${drop.id},entry_b.eq.${drop.id}`);
   return true;
 }

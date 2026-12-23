@@ -19,12 +19,9 @@ export function ProviderPolicy({ spaceId, blocked }: { spaceId: string; blocked:
   const tErrors = useTranslations("errors");
   const [value, setValue] = React.useState<string[]>(blocked);
   return (
-    <section className="space-y-2 rounded-xl border px-4 py-3" data-testid="provider-policy">
-      <div>
-        <h2 className="text-[13px] font-medium">{t("title")}</h2>
-        <p className="text-xs text-muted-foreground">{t("body")}</p>
-      </div>
-      <div className="flex flex-wrap gap-4">
+    <div className="space-y-4 px-5 pt-1 pb-5 pl-12">
+      <p className="text-[13px] leading-relaxed text-muted-foreground">{t("body")}</p>
+      <div className="flex flex-wrap gap-x-6 gap-y-3">
         {PROVIDERS.map((p) => {
           const allowed = !value.includes(p);
           return (
@@ -48,6 +45,6 @@ export function ProviderPolicy({ spaceId, blocked }: { spaceId: string; blocked:
           );
         })}
       </div>
-    </section>
+    </div>
   );
 }

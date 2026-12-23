@@ -67,10 +67,10 @@ test("a to-do: added with Enter, ticked (struck through, then gone at the next v
   await expect(today().getByText("Rappeler Jeanne")).toHaveCount(0);
 
   await input.fill("À supprimer");
-  await page.getByLabel("Échéance (facultative)").fill("2026-12-24");
+  await page.getByLabel("Échéance (facultative)").fill(`${new Date().getFullYear() + 1}-11-24`);
   await page.getByTestId("home-add-task").getByRole("button", { name: "Ajouter" }).click();
   const doomed = today().getByRole("listitem").filter({ hasText: "À supprimer" });
-  await expect(doomed.getByTestId("today-due")).toContainText("24 déc.");
+  await expect(doomed.getByTestId("today-due")).toContainText("24 nov.");
   await doomed.hover();
   await doomed.getByRole("button", { name: "Supprimer « À supprimer »" }).click();
   await expect(doomed).toHaveCount(0);

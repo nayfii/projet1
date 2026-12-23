@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
   error: null as null | ((task: { blockedProviders?: readonly string[] }) => string | null),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
+vi.mock("next/server", async (importOriginal) => ({ ...(await importOriginal<typeof import("next/server")>()), after: () => undefined }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => state.client }));
 vi.mock("@/lib/auth/guards", () => ({ memberOrNull: async () => state.member }));
 vi.mock("@/i18n/request", () => ({ resolveLocale: async () => "fr", default: () => ({}) }));

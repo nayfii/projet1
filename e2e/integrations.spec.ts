@@ -56,7 +56,7 @@ test("customers see one card per plugin, what Cendr does with it, and honestly w
   // Nothing real is set up on the test server: every card says "Bientôt disponible", no button that cannot
   // work. (Only the simulated "Applis de test" of test mode, in its own section, can be connected here.)
   const google = main.getByTestId("provider-google");
-  await expect(google).toContainText("Lire vos e-mails, votre agenda et vos fichiers Drive");
+  await expect(google).toContainText("Vos e-mails, votre agenda, vos fichiers Drive");
   await expect(google.getByTestId("not-ready")).toHaveText("Bientôt disponible");
   const real = main.locator('[data-testid^="category-"]');
   await expect(real.getByRole("button", { name: "Connecter", exact: true })).toHaveCount(0);

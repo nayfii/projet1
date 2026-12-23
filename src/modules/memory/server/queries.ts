@@ -65,6 +65,8 @@ export async function listEntries(spaceId: string) {
     sourceType: e.source_type as "manual" | "chat" | "ai_suggestion" | "promotion" | "auto" | "correction" | "import",
     kind: e.kind,
     conversationId: typeof (e.source_ref as { conversation_id?: unknown })?.conversation_id === "string" ? ((e.source_ref as { conversation_id: string }).conversation_id) : null,
+    /** Put together by Conscience from several entries: nobody wrote it as it is. */
+    byConscience: (e.source_ref as { via?: unknown })?.via === "care",
     createdAt: e.created_at,
     updatedAt: e.updated_at,
     author: e.author?.full_name ?? e.author?.email ?? null,

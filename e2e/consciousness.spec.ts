@@ -179,6 +179,52 @@ test("Conscience forgets for good, only once confirmed; a colleague's question t
   await expect(after.getByTestId("conscience-answer")).not.toContainText("range ses clés");
 });
 
+test("Conscience looks after a memory by itself, says why, takes it back when told, and asks what it does not know", async () => {
+  await page.goto("/clients");
+  await page.getByRole("button", { name: "Nouveau client" }).first().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Nom du client").fill("Vega");
+  await dialog.getByRole("button", { name: "Créer le client" }).click();
+  await expect(page).toHaveURL(/\/clients\/[0-9a-f-]{36}$/);
+
+  await page.goto("/memory");
+  await tell(page, "Retiens que les commandes de Vega sont livrées sous 5 jours ouvrés, à Lyon ; les factures de Vega partent chez Marc Petit");
+  const told = await tell(page, "Retiens que les commandes Vega arrivent en 5 jours ouvrés ; Julie Moreau remplace Marc Petit pour les factures de Vega");
+  await expect(told.getByTestId("conscience-outcome").first()).toContainText("Vega");
+
+  // Nobody asked: two sentences that say the same thing are one, and what a newer fact replaced is no longer used.
+  const done = page.getByTestId("conscience-cared");
+  await expect(async () => {
+    await page.reload();
+    await done.locator("summary").click({ timeout: 1_500 });
+    // Both: the page may open while it is still at work.
+    await expect(done.getByTestId("cared-merged")).toContainText("disent la même chose", { timeout: 1_500 });
+    await expect(done.getByTestId("cared-replaced")).toBeVisible({ timeout: 1_500 });
+  }).toPass({ timeout: 30_000 });
+  await expect(done.getByTestId("cared-replaced")).toContainText("Julie Moreau remplace Marc Petit");
+  await shot(page, "c8-conscience-by-itself");
+
+  // "Annuler": it is current again.
+  await done.getByTestId("cared-replaced").getByRole("button", { name: "Annuler" }).click();
+  await expect(page.getByText("Annulé. Je n’y toucherai plus.")).toBeVisible();
+  await expect(done.getByTestId("cared-replaced")).toHaveCount(0);
+
+  // What nobody told it yet: answered in the box, filed where it belongs, not asked again.
+  const queue = page.getByTestId("conscience-decisions");
+  const question = queue.getByText("Qui est le contact principal chez Vega ?");
+  for (let i = 0; i < 6 && !(await question.isVisible()); i++) await queue.getByRole("button", { name: "Plus tard" }).click();
+  await expect(question).toBeVisible();
+  await queue.getByRole("button", { name: "Répondre" }).click();
+  const box = page.getByRole("textbox", { name: "Demandez, ajoutez, corrigez…" });
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue(/^Le contact principal chez Vega est $/);
+  await box.pressSequentially("Jean Martin");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("conscience-turn").first().getByTestId("conscience-outcome")).toContainText("Rangé dans Vega");
+  await page.reload();
+  await expect(page.getByText("Qui est le contact principal chez Vega ?")).toHaveCount(0);
+});
+
 test("what governs Conscience is behind « ⋯ », and a document dropped on it is filed where one says", async () => {
   await page.goto("/memory");
   await page.getByRole("button", { name: "Réglages de Conscience" }).click();

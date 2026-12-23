@@ -10,6 +10,7 @@ import { runAction } from "@/lib/action-client";
 import type { ActionResult } from "@/lib/errors";
 import type { Decision } from "../../decisions";
 import { decideSuggestionAction } from "../../server/actions";
+import { closeGapAction } from "../../server/assistant-actions";
 import { confirmFactAction, decideClientAccessAction, decideConflictAction, resolveFlagAction, setFactExpiredAction } from "../../server/consciousness-actions";
 import { useWhereLabel } from "./where-picker";
 
@@ -17,19 +18,21 @@ import { useWhereLabel } from "./where-picker";
  * What Conscience needs this person for: one question at a time, in words, the most useful first
  * (`decisions.ts`). Answering brings the next one; "Plus tard" puts it at the end. No question, no section.
  */
-export function DecisionQueue({ decisions, more }: { decisions: Decision[]; more: number }) {
+export function DecisionQueue({ decisions, more, onAnswer }: { decisions: Decision[]; more: number; onAnswer: (gap: Extract<Decision, { type: "gap" }>) => void }) {
   const t = useTranslations("consciousness.decide");
   const tErrors = useTranslations("errors");
   const router = useRouter();
   const [done, setDone] = React.useState<ReadonlySet<string>>(new Set());
+  /** Being answered in the box above: out of the queue, without a "thank you" yet. */
+  const [answering, setAnswering] = React.useState<string | null>(null);
   const [later, setLater] = React.useState<string[]>([]);
   const [busy, setBusy] = React.useState(false);
   const heading = React.useRef<HTMLHeadingElement>(null);
 
-  const waiting = decisions.filter((d) => !done.has(d.id));
+  const waiting = decisions.filter((d) => !done.has(d.id) && d.id !== answering);
   const queue = [...waiting.filter((d) => !later.includes(d.id)), ...later.flatMap((id) => waiting.filter((d) => d.id === id))];
   const current = queue[0];
-  if (!current) return done.size > 0 ? <p className="motion-fade text-[14px] text-muted-foreground" data-testid="decisions-done">{t("allDone")}</p> : null;
+  if (!current) return done.size > 0 && !answering ? <p className="motion-fade text-[14px] text-muted-foreground" data-testid="decisions-done">{t("allDone")}</p> : null;
 
   const settle = async (action: () => Promise<ActionResult>, message: string, undo?: () => Promise<unknown>) => {
     setBusy(true);
@@ -58,6 +61,10 @@ export function DecisionQueue({ decisions, more }: { decisions: Decision[]; more
             decision={current}
             busy={busy}
             settle={settle}
+            answer={(gap) => {
+              setAnswering(gap.id);
+              onAnswer(gap);
+            }}
             later={
               queue.length > 1 ? (
                 <Button size="sm" variant="ghost" className="ml-auto text-muted-foreground" disabled={busy} onClick={() => setLater((l) => [...l.filter((id) => id !== current.id), current.id])}>
@@ -74,7 +81,7 @@ export function DecisionQueue({ decisions, more }: { decisions: Decision[]; more
 
 type Settle = (action: () => Promise<ActionResult>, message: string, undo?: () => Promise<unknown>) => Promise<void>;
 
-function Question({ decision: d, busy, settle, later }: { decision: Decision; busy: boolean; settle: Settle; later: React.ReactNode }) {
+function Question({ decision: d, busy, settle, answer, later }: { decision: Decision; busy: boolean; settle: Settle; answer: (gap: Extract<Decision, { type: "gap" }>) => void; later: React.ReactNode }) {
   const t = useTranslations("consciousness.decide");
   const label = useWhereLabel();
   const format = useFormatter();
@@ -143,6 +150,13 @@ function Question({ decision: d, busy, settle, later }: { decision: Decision; bu
             yes(t("remember"), () => void settle(() => decideSuggestionAction({ suggestionId: d.id, approve: true }), t("remembered"))),
             no(t("ignore"), () => void settle(() => decideSuggestionAction({ suggestionId: d.id, approve: false }), t("ignored"))),
           )}
+        </>
+      );
+    case "gap":
+      return (
+        <>
+          {ask(d.question, label(d.where))}
+          {actions(yes(t("answer"), () => answer(d)), no(t("notUseful"), () => void settle(() => closeGapAction({ spaceId: d.where.spaceId, id: d.id }), t("notAgain"))))}
         </>
       );
     case "stale":

@@ -18,9 +18,9 @@ import { PluginTile } from "./provider-logo";
 import { useActionTransition } from "@/lib/action-client";
 
 /**
- * Plugins (CLAUDE.md §12, Mission 20): the catalogue, by category. Each card says what Cendr does with the
- * app in one line, the permissions it asks in plain words (what it reads, what it may write — always after
- * the person's confirmation in the chat), and its state for this person: "Bientôt disponible" (our team has
+ * Plugins (CLAUDE.md §12, Mission 20): the catalogue, by category, one line per app: what Cendr does with it and its
+ * state for this person. The permissions it asks in plain words (what it reads, what it may write — always after
+ * the person's confirmation in the chat) are in its details. States: "Bientôt disponible" (our team has
  * not set it up, or not built), "Prêt à connecter", "Connecté" with the last synchronisation, "À reconnecter",
  * "Désactivé par votre entreprise" — where a member may ask the Owner to allow it ("En attente de validation").
  * The Owner and "models" Admins allow or switch off each plugin for the company and answer the requests;
@@ -52,9 +52,9 @@ export function IntegrationsCatalog({
           <h2 id={`category-${category}`} className="text-[13px] font-medium text-muted-foreground">
             {t(`category.${category}`)}
           </h2>
-          <div className="motion-stagger grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="divide-y overflow-hidden rounded-2xl border bg-card">
             {providers.map((provider) => (
-              <PluginCard
+              <PluginRow
                 key={provider.id}
                 provider={provider}
                 availability={availabilityOf(provider.id)}
@@ -86,7 +86,7 @@ function Permissions({ provider }: { provider: ProviderDef }) {
   const writes = kinds("write");
   if (reads.length + writes.length === 0) return null;
   return (
-    <dl className="mt-3 space-y-1 text-xs" data-testid="permissions">
+    <dl className="space-y-1.5 text-[13px]" data-testid="permissions">
       {reads.length ? (
         <div className="flex gap-2">
           <dt className="w-16 shrink-0 text-muted-foreground">{t("read")}</dt>
@@ -106,7 +106,8 @@ function Permissions({ provider }: { provider: ProviderDef }) {
   );
 }
 
-function PluginCard({ provider, availability, connections, canGovern, requested }: { provider: ProviderDef; availability: ProviderAvailability; connections: ConnectionView[]; canGovern: boolean; requested: boolean }) {
+/** One plugin, one line: what it does, its state, the one thing to do. What it may read and write is in its details. */
+function PluginRow({ provider, availability, connections, canGovern, requested }: { provider: ProviderDef; availability: ProviderAvailability; connections: ConnectionView[]; canGovern: boolean; requested: boolean }) {
   const t = useTranslations("integrations");
   const tErrors = useTranslations("errors");
   const router = useRouter();
@@ -135,90 +136,88 @@ function PluginCard({ provider, availability, connections, canGovern, requested 
           : null;
 
   return (
-    <section className="flex flex-col rounded-2xl border bg-card p-4" aria-labelledby={`provider-${provider.id}`} data-testid={`provider-${provider.id}`} data-state={state ?? "available"}>
-      <div className="flex items-start gap-3">
+    <section className="px-4 py-3.5 sm:px-5" aria-labelledby={`provider-${provider.id}`} data-testid={`provider-${provider.id}`} data-state={state ?? "available"}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 sm:flex-nowrap">
         <PluginTile provider={provider.id} name={provider.name} />
         <div className="min-w-0 flex-1">
-          <h3 id={`provider-${provider.id}`} className="truncate text-[15px] font-semibold tracking-tight">
+          <h3 id={`provider-${provider.id}`} className="truncate text-[14.5px] font-medium">
             {provider.name}
           </h3>
+          <p className="line-clamp-2 text-[13px] leading-snug text-muted-foreground sm:line-clamp-1">{t(`provider.${provider.id}.tagline`)}</p>
+        </div>
+        <div className="flex w-full shrink-0 flex-wrap items-center gap-2 pl-13 sm:w-auto sm:justify-end sm:pl-0">
           <StateBadge state={state} />
+          {canConnect ? (
+            direct ? (
+              <Button asChild size="sm">
+                <a href={connectHref(provider.id, "personal", [provider.apps[0].id])}>
+                  <PlugIcon />
+                  {t("connect")}
+                </a>
+              </Button>
+            ) : (
+              <Button size="sm" onClick={() => setConnecting(true)}>
+                <PlugIcon />
+                {t("connect")}
+              </Button>
+            )
+          ) : mine && availability.ready && provider.apps.length > 1 ? (
+            <Button size="sm" variant="outline" onClick={() => setConnecting(true)}>
+              {t("editApps")}
+            </Button>
+          ) : null}
+          {state === "disabled" && !canGovern ? (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={pending}
+              onClick={() =>
+                start(async () => {
+                  const result = await requestPluginAction({ provider: provider.id });
+                  if (!result.ok) toast.error(tErrors(result.error));
+                  else {
+                    toast.success(t("request.sent", { name: provider.name }));
+                    router.refresh();
+                  }
+                })
+              }
+            >
+              <SendIcon />
+              {t("request.ask")}
+            </Button>
+          ) : null}
+          {provider.status !== "soon" ? (
+            <Button size="sm" variant="ghost" onClick={() => setDetails(true)}>
+              {others.length ? t("detailsWithOthers", { count: others.length }) : t("details")}
+            </Button>
+          ) : null}
+          {canGovern && !coming ? (
+            <label className="ml-auto flex items-center gap-2 text-xs text-muted-foreground sm:ml-1">
+              {t("allowed")}
+              <Switch
+                checked={!availability.companyDisabled}
+                disabled={pending}
+                aria-label={t("allowFor", { name: provider.name })}
+                onCheckedChange={(enabled) =>
+                  start(async () => {
+                    const result = await setProviderEnabledAction({ provider: provider.id, enabled });
+                    if (!result.ok) toast.error(tErrors(result.error));
+                    else router.refresh();
+                  })
+                }
+              />
+            </label>
+          ) : null}
         </div>
       </div>
-      <p className="mt-3 text-[13px] leading-relaxed text-muted-foreground">{t(`provider.${provider.id}.tagline`)}</p>
-      {provider.status !== "soon" ? <Permissions provider={provider} /> : null}
 
       {own.length > 0 ? (
-        <ul className="mt-3 space-y-2" data-testid="connections">
+        <ul className="mt-3 space-y-2 sm:pl-13" data-testid="connections">
           {own.map((c) => (
             <ConnectionRow key={c.id} connection={c} canGovern={canGovern} />
           ))}
         </ul>
       ) : null}
-
-      <div className="mt-auto flex flex-wrap items-center gap-2 pt-4">
-        {canConnect ? (
-          direct ? (
-            <Button asChild size="sm">
-              <a href={connectHref(provider.id, "personal", [provider.apps[0].id])}>
-                <PlugIcon />
-                {t("connect")}
-              </a>
-            </Button>
-          ) : (
-            <Button size="sm" onClick={() => setConnecting(true)}>
-              <PlugIcon />
-              {t("connect")}
-            </Button>
-          )
-        ) : mine && availability.ready && provider.apps.length > 1 ? (
-          <Button size="sm" variant="outline" onClick={() => setConnecting(true)}>
-            {t("editApps")}
-          </Button>
-        ) : null}
-        {state === "disabled" && !canGovern ? (
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={pending}
-            onClick={() =>
-              start(async () => {
-                const result = await requestPluginAction({ provider: provider.id });
-                if (!result.ok) toast.error(tErrors(result.error));
-                else {
-                  toast.success(t("request.sent", { name: provider.name }));
-                  router.refresh();
-                }
-              })
-            }
-          >
-            <SendIcon />
-            {t("request.ask")}
-          </Button>
-        ) : null}
-        {provider.status !== "soon" ? (
-          <Button size="sm" variant="ghost" onClick={() => setDetails(true)}>
-            {others.length ? t("detailsWithOthers", { count: others.length }) : t("details")}
-          </Button>
-        ) : null}
-        {canGovern && !coming ? (
-          <label className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
-            {t("allowed")}
-            <Switch
-              checked={!availability.companyDisabled}
-              disabled={pending}
-              aria-label={t("allowFor", { name: provider.name })}
-              onCheckedChange={(enabled) =>
-                start(async () => {
-                  const result = await setProviderEnabledAction({ provider: provider.id, enabled });
-                  if (!result.ok) toast.error(tErrors(result.error));
-                  else router.refresh();
-                })
-              }
-            />
-          </label>
-        ) : null}
-      </div>
 
       {connecting ? <ConnectDialog provider={provider} canGovern={canGovern} initialApps={mine?.apps} defaultScope={mine && canGovern && !hasCompany ? "company" : "personal"} onClose={() => setConnecting(false)} /> : null}
       <DetailsDialog
@@ -245,34 +244,34 @@ function PluginCard({ provider, availability, connections, canGovern, requested 
   );
 }
 
+/** In words; colour only for what is connected or needs the person. */
 function StateBadge({ state }: { state: CardState }) {
   const t = useTranslations("integrations");
-  if (!state) return <p className="text-xs text-muted-foreground">{t("state.available")}</p>;
   if (state === "connected")
     return (
-      <Badge variant="success" className="mt-0.5">
+      <Badge variant="success">
         <CheckCircle2Icon />
         {t("state.connected")}
       </Badge>
     );
   if (state === "expired")
     return (
-      <Badge variant="warning" className="mt-0.5">
+      <Badge variant="warning">
         <CircleAlertIcon />
         {t("state.expired")}
       </Badge>
     );
   if (state === "requested")
     return (
-      <Badge variant="warning" className="mt-0.5" data-testid="not-ready">
+      <Badge variant="warning" data-testid="not-ready">
         <HourglassIcon />
         {t("state.requested")}
       </Badge>
     );
   return (
-    <Badge variant="outline" className="mt-0.5" data-testid="not-ready">
-      {t(`state.${state}`)}
-    </Badge>
+    <span className="text-xs text-muted-foreground" data-testid={state ? "not-ready" : undefined}>
+      {t(`state.${state ?? "available"}`)}
+    </span>
   );
 }
 
@@ -447,6 +446,7 @@ function DetailsDialog({
           </div>
         </DialogHeader>
         <div className="space-y-5" data-testid={`details-${provider.id}`}>
+          <Permissions provider={provider} />
           <div className="space-y-1.5">
             <h3 className="text-xs font-medium text-muted-foreground">{t("canDo")}</h3>
             <ul className="space-y-1 text-[13px]">

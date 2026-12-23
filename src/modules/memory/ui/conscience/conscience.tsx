@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 import { DOCUMENT_ACCEPT } from "@/modules/documents/file-types";
 import { MAX_HISTORY_TURNS, MAX_MESSAGE_CHARS, unsourced, type ConscienceError, type ConscienceTurn, type Where } from "../../assistant";
 import type { Decision } from "../../decisions";
-import { askConscienceAction } from "../../server/assistant-actions";
+import { askConscienceAction, careForMemoriesAction, closeGapAction } from "../../server/assistant-actions";
 import { uploadMemoryDocument } from "../upload-document";
 import { DecisionQueue } from "./decisions";
 import { useWhereLabel, WherePicker } from "./where-picker";
@@ -41,7 +41,14 @@ export function Conscience({ suggestions, destinations, decisions, more }: { sug
   const box = React.useRef<HTMLTextAreaElement>(null);
   const files = React.useRef<HTMLInputElement>(null);
   const next = React.useRef(1);
+  /** The question of Conscience's own that this person is answering in the box. */
+  const answering = React.useRef<{ spaceId: string; id: string } | null>(null);
   const thinking = turns.some((x) => x.kind === "message" && x.state === "thinking");
+
+  // It looks after the memories while the page is open; what it did shows at the next visit.
+  React.useEffect(() => {
+    careForMemoriesAction().catch(() => undefined);
+  }, []);
 
   const change = (id: number, patch: Partial<Turn>) => setTurns((list) => list.map((x) => (x.id === id ? ({ ...x, ...patch } as Turn) : x)));
 
@@ -61,7 +68,15 @@ export function Conscience({ suggestions, destinations, decisions, more }: { sug
       // Nothing was lost: what they wrote comes back to the box (unless they have started something else).
       setText((now) => now || message);
       change(id, { state: "done", error: result ? result.error : "offline" });
-    } else change(id, { state: "done", turn: result.turn });
+    } else {
+      change(id, { state: "done", turn: result.turn });
+      // Filed: that question is answered, and is not asked again.
+      const gap = answering.current;
+      if (gap && result.turn.outcomes.some((o) => o.type === "filed" && o.where.spaceId === gap.spaceId)) {
+        answering.current = null;
+        void runAction(() => closeGapAction(gap));
+      }
+    }
     box.current?.focus();
   };
 
@@ -180,7 +195,15 @@ export function Conscience({ suggestions, destinations, decisions, more }: { sug
         ) : null}
       </div>
 
-      <DecisionQueue decisions={decisions.filter((d) => !askedAbove.has(d.id))} more={more} />
+      <DecisionQueue
+        decisions={decisions.filter((d) => !askedAbove.has(d.id))}
+        more={more}
+        onAnswer={(gap) => {
+          answering.current = { spaceId: gap.where.spaceId, id: gap.id };
+          setText(gap.start);
+          box.current?.focus();
+        }}
+      />
 
       {source ? (
         <React.Suspense fallback={null}>

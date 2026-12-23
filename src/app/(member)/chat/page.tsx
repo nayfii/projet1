@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { requireMember } from "@/lib/auth/guards";
 import { getChatPageData } from "@/modules/conversations/server/page-data";
-import { ChatView } from "@/modules/conversations/ui/chat-view";
+import { NewChatView } from "@/modules/conversations/ui/new-chat-view";
 import { getEligibleColleagues } from "@/modules/collaboration/server/queries";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -23,9 +23,8 @@ export default async function NewChatPage({ searchParams }: PageProps<"/chat">) 
   const colleagues = noClientColleagues ?? (await getEligibleColleagues(ctx, initialClientId));
   const chosen = typeof provider === "string" ? data.models.find((m) => m.provider === provider && m.available) : undefined;
   return (
-    <ChatView
+    <NewChatView
       key={`new-${chosen?.id ?? ""}`}
-      conversation={null}
       initialClientId={initialClientId}
       participants={[]}
       colleagues={colleagues}
