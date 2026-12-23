@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { readPages } from "@/lib/supabase/pages";
 import type { Json } from "@/lib/supabase/database.types";
 import type { HideCounts, HideMode, Span } from "../categories";
+import { distinctiveWord, distinctiveWords } from "@/lib/distinctive-name";
 import type { ListTerm } from "../detectors/lists";
 
 /**
@@ -33,6 +34,18 @@ export async function loadCompanyLists(
   // A client this person cannot access is still masked, as a plain sensitive term: the label must
   // not reveal that a restricted client with that name exists.
   for (const c of clients) list.push({ term: c.name, category: accessibleClientIds.has(c.id) ? "client" : "term" });
+  // People say "Atlas" for "Atlas Conseil": that word is protected too. When it can only mean one client this person may
+  // open, under that client's own placeholder; otherwise as a plain term that comes back as it was typed — so the whole
+  // name of a client they cannot open is never given to someone who only wrote its beginning. Theirs first: a hidden
+  // client with the same word changes nothing they could notice.
+  const mine = clients.filter((c) => accessibleClientIds.has(c.id));
+  distinctiveWords(mine.map((c) => c.name)).forEach((word, i) => {
+    if (word !== null) list.push({ term: word, category: "client", short: true, aliasOf: mine[i].name });
+  });
+  for (const c of clients) {
+    const word = distinctiveWord(c.name);
+    if (word !== null) list.push({ term: word, category: "term", short: true });
+  }
   for (const t of terms) list.push({ term: t.term, category: t.category as ListTerm["category"] });
   const firstNames: string[] = [];
   for (const m of members) {

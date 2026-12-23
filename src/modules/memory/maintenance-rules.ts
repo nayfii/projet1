@@ -1,10 +1,12 @@
-import { numbersIn, sameNumbers, sameValues, valuesDiffer, wordSimilarity, type ComparableAttributes } from "./compare";
+import { fold, numbersIn, sameNumbers, sameValues, valuesDiffer, wordSimilarity, type ComparableAttributes } from "./compare";
 
 /**
  * Our maintenance compares each changed entry with its closest current neighbours in the same memory
  * (SQL `memory_flag_candidates`) and decides, with the learning's own comparisons (`compare.ts`), whether
  * the pair is a duplicate, a contradiction, or simply two related entries. A flagged pair goes to a person
- * who may write the memory (keep one, or keep both): nothing is merged or replaced without them.
+ * who may write the memory (keep one, or keep both), except two entries that say exactly the same thing: those
+ * Conscience puts together itself (`identical`, founder's request of 2026-12-23: it looks after the memory and
+ * asks only what deserves a decision). Nothing is lost: the other one stays as history.
  */
 
 export type PairEntry = { id: string; kind: string; key: string | null; title: string; content: string; attributes: ComparableAttributes };
@@ -53,6 +55,18 @@ export function classifyPair(a: PairEntry, b: PairEntry, similarity: number): Pa
     return { kind: "contradiction", reason: "similar_values" };
   }
   return null;
+}
+
+/** The text without its case, accents, punctuation and spacing. */
+const plain = (s: string) => fold(s).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/**
+ * Two entries that say exactly the same thing, word for word (case, accents, punctuation aside), of one kind and with
+ * the same values: putting them together loses nothing, so nobody has to be asked. One word apart is not identical.
+ */
+export function identical(a: PairEntry, b: PairEntry): boolean {
+  const text = plain(a.content);
+  return text.length > 0 && text === plain(b.content) && a.kind === b.kind && !valuesDiffer(attributesOf(a), attributesOf(b));
 }
 
 /** A pair in the order the database stores it (entry_a < entry_b). */

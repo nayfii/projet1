@@ -215,7 +215,7 @@ export async function runLearningJob(supabase: UserClient, ctx: MemberContext, j
  * Replaces the older fact. If another learning replaced it a moment ago, the fact now current for
  * this subject is replaced instead (never two current values for one subject).
  */
-async function supersede(supabase: UserClient, spaceId: string, key: string, oldId: string, newId: string): Promise<boolean> {
+export async function supersede(supabase: UserClient, spaceId: string, key: string, oldId: string, newId: string): Promise<boolean> {
   const { error } = await supabase.rpc("supersede_memory_entry", { p_old: oldId, p_new: newId });
   if (!error) return true;
   const { data: current } = await supabase

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { keyFamily } from "@/modules/memory/compare";
 import { freshness, STALE_AFTER_DAYS } from "@/modules/memory/freshness";
 import { FACT_KINDS, LEARN_FACTS_SYSTEM, parseCandidateFacts, planWrite, type CandidateFact, type KnownFact } from "@/modules/memory/learning";
-import { classifyPair, orderedPair, type PairEntry } from "@/modules/memory/maintenance-rules";
+import { classifyPair, identical, orderedPair, type PairEntry } from "@/modules/memory/maintenance-rules";
 
 /**
  * Consciousness 2.0 (Missions 11–12): kinds, freshness, contradictions at write time and the maintenance's
@@ -153,5 +153,17 @@ describe("maintenance flags: duplicates and contradictions between two current e
       "a0000000-0000-0000-0000-000000000000",
       "b0000000-0000-0000-0000-000000000000",
     ]);
+  });
+});
+
+describe("identical entries: the only ones put together without asking", () => {
+  it("same words whatever the case, accents, punctuation; never one word, one figure or one kind apart", () => {
+    const a = entry({ kind: "preference", content: "Vega préfère le téléphone, le matin." });
+    expect(identical(a, entry({ id: "b", kind: "preference", content: "vega prefere le téléphone le matin" }))).toBe(true);
+    expect(identical(a, entry({ id: "b", kind: "preference", content: "Vega préfère le téléphone le soir." }))).toBe(false);
+    expect(identical(a, entry({ id: "b", kind: "fact", content: "Vega préfère le téléphone, le matin." }))).toBe(false);
+    expect(identical(entry({ content: "Remise de 10 %" }), entry({ id: "b", content: "Remise de 1,0 %" }))).toBe(false);
+    expect(identical(entry({ content: "Remise", attributes: { amount: 1 } }), entry({ id: "b", content: "Remise", attributes: { amount: 2 } }))).toBe(false);
+    expect(identical(entry({ content: "…" }), entry({ id: "b", content: "!" }))).toBe(false);
   });
 });

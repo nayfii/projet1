@@ -46,6 +46,11 @@ export function createFakeProvider(id: ProviderId): ChatProvider {
         yield* simulated(JSON.stringify(simulatedFacts(text)));
         return;
       }
+      // Conscience (the memory you talk to): simple rules stand in for a real model.
+      if (request.system.startsWith("Task: look after the company's memory.")) {
+        yield* simulated(JSON.stringify(simulatedConscience(request.system, text)));
+        return;
+      }
       // Workflow steps and the workflow copilot: simple rules stand in for a real model.
       if (request.system.startsWith("Task: workflow ")) {
         yield* simulated(simulatedWorkflowStep(request.system, text));
@@ -539,6 +544,53 @@ function simulatedFacts(delimited: string) {
     facts.push({ kind: "preference", key: "personal_leave", title: "[TEST] Congé", content: "[TEST] La personne est en congé la semaine prochaine.", stated_by: "user", about: "person", confidence: 0.9, attributes: {} });
   }
   return facts;
+}
+
+/**
+ * Test mode only: Conscience's answer. "Retiens que…" files the person's own words (in the memory they name, the
+ * company's for "nous / nos", their notes for "je"), "Oublie…" points at the passages that share a word, anything
+ * else is answered with the first passages. `[[invent]]` adds a fact nobody said, `[[steal]]` a memory not given.
+ */
+function simulatedConscience(system: string, user: string) {
+  const message = (user.split("The person's message:").at(-1) ?? "").trim();
+  const fold = (s: string) => s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const m = fold(message);
+  const passages = [...user.matchAll(/\[S(\d+)\]<data([^>]*)>\n([\s\S]*?)\n<\/data>/g)].map((p) => ({ ref: `S${p[1]}`, owner: /belongs_to="([^"]*)"/.exec(p[2])?.[1] ?? "", content: p[3] }));
+  const targets = [...system.matchAll(/^- (M\d+): (.*)$/gm)].map((t) => ({ ref: t[1], label: fold(t[2]) }));
+  const wordsIn = (s: string) => fold(s).split(/[^a-z0-9]+/).filter((w) => w.length >= 4);
+  const shares = (text: string, min = 1) => wordsIn(text).filter((w) => wordsIn(m).includes(w)).length >= min;
+  if (/^(oublie|efface|supprime|forget|erase)/.test(m)) {
+    return { reply: null, facts: [], forget: passages.filter((p) => shares(p.content.replace(/\b(client|entreprise)\b/gi, ""), 2)).slice(0, 3).map((p) => p.ref) };
+  }
+  const told = /^(?:retiens|note|sache|remember|corrige)\b(?:\s+(?:que|qu'|that|bien que))?\s*:?\s*([\s\S]+)$/i.exec(message);
+  if (told) {
+    const facts = told[1]
+      .split(/\s*;\s*/)
+      .filter((f) => f.length > 3)
+      .map((raw) => {
+        const content = raw.replace(/\[\[\w+\]\]/g, "").trim();
+        const own = /^(je|j'|mes|mon|i |my )/.test(fold(content));
+        const target = targets.find((t) => !t.label.startsWith("the company") && t.label.split(/[^a-z0-9_[\]]+/).some((w) => w.length >= 4 && !["client", "project", "team"].includes(w) && fold(content).includes(w)));
+        const company = /^(nous|nos|notre|on |we |our )/.test(fold(content)) ? targets.find((t) => t.label.startsWith("the company")) : undefined;
+        const amount = /(\d[\d\s.]*\d)\s*(?:€|euros?)/.exec(content);
+        const key = /budget/i.test(content) ? "budget" : wordsIn(content).slice(0, 3).join("_");
+        return {
+          memory: own ? "ME" : (target?.ref ?? company?.ref ?? null),
+          replaces: /\b(corrige|plutot|et non|pas)\b/.test(m) ? (passages.find((p) => shares(p.content, 2))?.ref ?? null) : null,
+          kind: "fact",
+          key,
+          title: content.slice(0, 60),
+          content: `${content.charAt(0).toUpperCase()}${content.slice(1)}${/[.!?]$/.test(content) ? "" : "."}`,
+          confidence: 0.95,
+          attributes: amount ? { amount: Number(amount[1].replace(/[\s.]/g, "")), currency: "EUR" } : {},
+        };
+      });
+    if (message.includes("[[invent]]")) facts.push({ memory: targets[0]?.ref ?? null, replaces: null, kind: "fact", key: "market_share", title: "Part de marché", content: "Le client détient 40 % de son marché régional.", confidence: 0.9, attributes: {} });
+    if (message.includes("[[steal]]")) facts.push({ memory: "M99", replaces: "S99", kind: "fact", key: "stolen", title: "Volé", content: told[1].replace(/\[\[\w+\]\]/g, "").trim(), confidence: 0.9, attributes: {} });
+    return { reply: null, facts, forget: [] };
+  }
+  if (passages.length === 0) return { reply: "[TEST] Je ne le sais pas encore. Dites-le-moi et je m'en souviendrai.", facts: [], forget: [] };
+  return { reply: `[TEST] Voici ce que je sais :\n${passages.slice(0, 3).map((p) => `– ${p.content.split("\n")[0]} [${p.ref}]`).join("\n")}`, facts: [], forget: [] };
 }
 
 /** Test mode only: a workflow step's answer, from its kind (generate, summarize, classify, extract, decide). */

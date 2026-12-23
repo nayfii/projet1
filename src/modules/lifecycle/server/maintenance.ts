@@ -3,7 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { logEvent } from "@/lib/log";
 import { DOCUMENT_EXTENSIONS, type AttachmentExtension } from "@/modules/documents/file-types";
 import { embedCharged, processDocument } from "@/modules/memory/server/indexer";
-import { classifyPair, orderedPair } from "@/modules/memory/maintenance-rules";
+import { classifyPair, identical, orderedPair } from "@/modules/memory/maintenance-rules";
 import type { ComparableAttributes } from "@/modules/memory/compare";
 import { embeddingModelName, embeddingsAvailable } from "@/modules/providers/server/embeddings";
 import { embeddingsConfig } from "@/lib/env";
@@ -33,7 +33,8 @@ import {
  * Consciousness maintenance (Mission 12, docs/CONSCIOUSNESS.md §10) runs on the same clock: facts past
  * their "valid until" date become history; entries changed since the last pass are compared with their
  * closest neighbours in the same memory, on our server, and a duplicate or a contradiction is flagged for a
- * person who may write that memory (ids only; nothing merged or replaced here); entries and passages
+ * person who may write that memory (ids only), except two entries that say exactly the same thing, put together
+ * here (`mergeTwins`: the other one stays as history); entries and passages
  * indexed with another embeddings model than the configured one are indexed again, in bounded batches,
  * charged to the company like any indexing (to the author, the uploader, else the owner), never for a memory
  * that keeps its content away from the embeddings provider. Compared texts never leave our server and
@@ -62,6 +63,8 @@ export type MaintenanceResult = {
   /** Consciousness: entries compared with their neighbours, and the duplicates or contradictions flagged. */
   entriesCompared: number;
   flagsRaised: number;
+  /** Consciousness: identical entries put together (the other one stays as history). */
+  twinsMerged: number;
   /** Consciousness: entries and passages indexed again with the configured embeddings model. */
   reindexed: number;
   /** Exports interrupted (failed) or past their 24 hours (expired). */
@@ -142,17 +145,18 @@ const missing = (code: string | undefined) => code === "PGRST202" || code === "4
  * Compares entries changed since the last pass with their neighbours and flags duplicates and
  * contradictions for a person. One pass at a time (lease); `companyId`: only that company's entries.
  */
-export async function scanMemoryFlags(options: { companyId?: string; limit?: number } = {}): Promise<{ compared: number; flagged: number }> {
+export async function scanMemoryFlags(options: { companyId?: string; limit?: number } = {}): Promise<{ compared: number; flagged: number; merged: number }> {
   const admin = createAdminClient();
   const lease = "memory.scan";
   const { data: claimed, error: claimError } = await admin.rpc("memory_maintenance_claim", { p_name: lease, p_minutes: 10 });
   if (claimError) {
     if (!missing(claimError.code)) logEvent("error", "lifecycle.memory_scan_failed", { code: claimError.code });
-    return { compared: 0, flagged: 0 };
+    return { compared: 0, flagged: 0, merged: 0 };
   }
-  if (!claimed) return { compared: 0, flagged: 0 };
+  if (!claimed) return { compared: 0, flagged: 0, merged: 0 };
   let compared = 0;
   let flagged = 0;
+  let merged = 0;
   try {
     const { data: pairs, error } = await admin.rpc("memory_flag_candidates", {
       p_limit: options.limit ?? MEMORY_SCAN_BATCH,
@@ -161,31 +165,50 @@ export async function scanMemoryFlags(options: { companyId?: string; limit?: num
     });
     if (error) throw error;
     compared = new Set((pairs ?? []).map((p) => p.a_id)).size;
+    const twins = new Set<string>();
     const flags = new Map<string, { company_id: string; space_id: string; kind: string; reason: string; entry_a: string; entry_b: string }>();
     for (const p of pairs ?? []) {
-      const verdict = classifyPair(
-        { id: p.a_id, kind: p.a_kind, key: p.a_key, title: p.a_title, content: p.a_content, attributes: (p.a_attributes ?? {}) as ComparableAttributes },
-        { id: p.b_id, kind: p.b_kind, key: p.b_key, title: p.b_title, content: p.b_content, attributes: (p.b_attributes ?? {}) as ComparableAttributes },
-        Number(p.similarity ?? 0),
-      );
+      const one = { id: p.a_id, kind: p.a_kind, key: p.a_key, title: p.a_title, content: p.a_content, attributes: (p.a_attributes ?? {}) as ComparableAttributes };
+      const other = { id: p.b_id, kind: p.b_kind, key: p.b_key, title: p.b_title, content: p.b_content, attributes: (p.b_attributes ?? {}) as ComparableAttributes };
+      const verdict = classifyPair(one, other, Number(p.similarity ?? 0));
       if (!verdict) continue;
       const [a, b] = orderedPair(p.a_id, p.b_id);
+      if (verdict.kind === "duplicate" && identical(one, other)) twins.add(`${a}|${b}`);
       flags.set(`${a}|${b}`, { company_id: p.company_id, space_id: p.space_id, kind: verdict.kind, reason: verdict.reason, entry_a: a, entry_b: b });
     }
     if (flags.size > 0) {
       const { data: inserted, error: insertError } = await admin
         .from("memory_flags")
         .upsert([...flags.values()], { onConflict: "entry_a,entry_b", ignoreDuplicates: true })
-        .select("id");
+        .select("id, entry_a, entry_b");
       if (insertError) throw insertError;
       flagged = inserted?.length ?? 0;
+      for (const flag of (inserted ?? []).filter((f) => twins.has(`${f.entry_a}|${f.entry_b}`))) if (await mergeTwins(admin, flag)) merged++;
     }
   } catch (error) {
     logEvent("error", "lifecycle.memory_scan_failed", { code: (error as { code?: string }).code ?? "unknown" });
   } finally {
-    await admin.rpc("memory_maintenance_finish", { p_name: lease, p_detail: { compared, flagged } });
+    await admin.rpc("memory_maintenance_finish", { p_name: lease, p_detail: { compared, flagged, merged } });
   }
-  return { compared, flagged };
+  return { compared, flagged, merged };
+}
+
+/**
+ * Puts two identical entries together: the one a person wrote or confirmed last stays, the other becomes history
+ * (replaced by it), and the flag is settled with nobody's name — which is how the page says "J'ai réuni…". Only
+ * while both are current; anything else leaves the flag for a person.
+ */
+async function mergeTwins(admin: ReturnType<typeof createAdminClient>, flag: { id: string; entry_a: string; entry_b: string }): Promise<boolean> {
+  const { data } = await admin.from("memory_entries").select("id, status, source_type, updated_at, confirmed_at").in("id", [flag.entry_a, flag.entry_b]);
+  if (data?.length !== 2 || data.some((e) => e.status !== "active")) return false;
+  const weight = (e: (typeof data)[number]) => `${e.source_type === "auto" ? 0 : 1}|${e.confirmed_at && e.confirmed_at > e.updated_at ? e.confirmed_at : e.updated_at}`;
+  const [keep, drop] = [...data].sort((x, y) => weight(y).localeCompare(weight(x)));
+  const at = new Date().toISOString();
+  const { data: moved } = await admin.from("memory_entries").update({ status: "superseded", superseded_by: keep.id, superseded_at: at }).eq("id", drop.id).eq("status", "active").select("id").maybeSingle();
+  if (!moved) return false;
+  await admin.from("memory_flags").update({ status: "resolved", resolution: keep.id === flag.entry_a ? "kept_a" : "kept_b", decided_at: at }).eq("id", flag.id);
+  await admin.from("memory_flags").update({ status: "resolved", resolution: "gone", decided_at: at }).eq("status", "open").neq("id", flag.id).or(`entry_a.eq.${drop.id},entry_b.eq.${drop.id}`);
+  return true;
 }
 
 /**
@@ -285,9 +308,9 @@ export async function runMaintenance(): Promise<MaintenanceResult> {
   // comparison, then the index. Beside the other sweeps; a failure in one never stops the others.
   const memory = (async () => {
     const expiry = await settle(expireMemory, { expired: 0, closed: 0 });
-    const scanned = await settle(() => scanMemoryFlags(), { compared: 0, flagged: 0 });
+    const scanned = await settle(() => scanMemoryFlags(), { compared: 0, flagged: 0, merged: 0 });
     const reindexed = await settle(() => reindexMemory(), 0);
-    return { factsExpired: expiry.expired, flagsClosed: expiry.closed, entriesCompared: scanned.compared, flagsRaised: scanned.flagged, reindexed };
+    return { factsExpired: expiry.expired, flagsClosed: expiry.closed, entriesCompared: scanned.compared, flagsRaised: scanned.flagged, twinsMerged: scanned.merged, reindexed };
   })();
   const [answers, proposals, oauthStates, memoryResult, meetings, exports, uploads] = await Promise.all([
     settle(() => sweep("lifecycle_stop_interrupted_answers", { p_minutes: INTERRUPTED_ANSWER_MINUTES, p_limit: SWEEP_BATCH }), 0),

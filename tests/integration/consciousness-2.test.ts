@@ -277,7 +277,9 @@ describe("M12 — maintenance on our clock", () => {
     a = await entry(alice, atlasSpace, "Atlas : budget annuel validé de 48 000 euros.");
     b = await entry(dan, atlasSpace, "Atlas : budget annuel validé de 52 000 euros.");
     dupA = await entry(alice, atlasSpace, "Atlas préfère des rapports hebdomadaires courts envoyés le lundi.");
-    dupB = await entry(dan, atlasSpace, "Atlas préfère des rapports hebdomadaires courts envoyés le lundi !");
+    // One word apart: a person decides (word for word the same, Conscience puts them together itself:
+    // conscience-assistant.test.ts).
+    dupB = await entry(dan, atlasSpace, "Atlas préfère des rapports hebdomadaires courts envoyés le lundi matin.");
     vegaA = await entry(carol, vegaSpace, "Vega : budget annuel validé de 95 000 euros.");
     vegaB = await entry(carol, vegaSpace, "Vega : budget annuel validé de 99 000 euros.");
     // Another company, worded like Atlas's budget on purpose.

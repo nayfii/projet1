@@ -159,9 +159,10 @@ async function waitForLearning(supabase: UserClient, spaceId: string, conversati
 
 /**
  * The client's key facts: current, not expired, most important and most recent first. The facts they
- * replaced lately are read at the same time (Mission 13: one round trip instead of two).
+ * replaced lately are read at the same time (Mission 13: one round trip instead of two). Also what Conscience
+ * reads of a memory the person names (`assistant.ts`, any kind of memory).
  */
-async function clientBrief(supabase: UserClient, space: MemorySpace, names: Map<string, string>): Promise<KnowledgePassage[]> {
+export async function clientBrief(supabase: UserClient, space: MemorySpace, names: Map<string, string>, max: number = BRIEF_MAX_FACTS): Promise<KnowledgePassage[]> {
   const since = new Date(Date.now() - 90 * 24 * 3600 * 1000).toISOString();
   const [{ data }, { data: older }] = await Promise.all([
     supabase
@@ -184,7 +185,7 @@ async function clientBrief(supabase: UserClient, space: MemorySpace, names: Map<
   const kept = (data ?? [])
     .filter((e) => !e.expires_at || new Date(e.expires_at).getTime() > now.getTime())
     .sort((a, b) => (KIND_PRIORITY[a.kind] ?? 3) - (KIND_PRIORITY[b.kind] ?? 3) || b.updated_at.localeCompare(a.updated_at))
-    .slice(0, BRIEF_MAX_FACTS);
+    .slice(0, max);
   const replaced = recentlyReplaced(older ?? [], new Set(kept.map((e) => e.id)));
   return kept.map((e, i) => {
     const fresh = freshness({ kind: e.kind, updatedAt: e.updated_at, confirmedAt: e.confirmed_at, expiresAt: e.expires_at }, now);

@@ -126,7 +126,7 @@ export async function consciousnessOverview(ctx: MemberContext, readable?: Memor
   const spaces = await (readable ?? myMemorySpaces(supabase, ctx.active.companyId));
   const ids = spaces.map((s) => s.spaceId);
   const weekAgo = new Date(Date.now() - 7 * 24 * 3600_000).toISOString();
-  const [{ data: recent }, { count: learnedWeek }, { data: proposals }, { data: requests }, ownerNames] = await Promise.all([
+  const [{ data: recent }, { count: learnedWeek }, { data: proposals }, { data: requests }, ownerNames, { count: tidied }] = await Promise.all([
     ids.length
       ? supabase
           .from("memory_entries")
@@ -153,6 +153,8 @@ export async function consciousnessOverview(ctx: MemberContext, readable?: Memor
       .order("created_at", { ascending: false })
       .limit(30),
     ownerNamesOf(supabase, spaces),
+    // Identical entries our maintenance put together by itself (nobody decided): RLS shows this person's memories only.
+    supabase.from("memory_flags").select("id", { count: "exact", head: true }).eq("company_id", ctx.active.companyId).eq("status", "resolved").in("resolution", ["kept_a", "kept_b"]).is("decided_by", null).gte("decided_at", weekAgo),
   ]);
   const where = (spaceId: string) => {
     const s = spaces.find((x) => x.spaceId === spaceId);
@@ -176,6 +178,7 @@ export async function consciousnessOverview(ctx: MemberContext, readable?: Memor
       documents: spaces.reduce((n, s) => n + s.documentCount, 0),
       clients: spaces.filter((s) => s.kind === "client" && s.entryCount + s.documentCount > 0).length,
       learnedThisWeek: learnedWeek ?? 0,
+      tidied: tidied ?? 0,
     },
     activity,
     proposals: (proposals ?? []).map(({ conflict, subject_key, ...p }) => ({

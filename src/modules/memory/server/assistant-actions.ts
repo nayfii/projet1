@@ -1,0 +1,62 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { memberOrNull } from "@/lib/auth/guards";
+import type { ActionResult } from "@/lib/errors";
+import { createClient } from "@/lib/supabase/server";
+import { takeRateLimit } from "@/modules/usage/server/rate-limit";
+import { MAX_HISTORY_TURNS, MAX_MESSAGE_CHARS, type ConscienceError, type ConscienceOutcome, type ConscienceTurn } from "../assistant";
+import { parseCandidateFacts } from "../learning";
+import { converse, fileFact, forgetEntries, knownFacts } from "./assistant";
+import { listMemorySpaces } from "./queries";
+
+/** Conscience, the memory you talk to (docs/CONSCIOUSNESS.md §11). The discussion itself is never stored. */
+
+const exchange = z.object({ message: z.string().max(MAX_MESSAGE_CHARS), reply: z.string().max(MAX_MESSAGE_CHARS).nullable() });
+
+export async function askConscienceAction(input: { message: string; history: { message: string; reply: string | null }[] }): Promise<{ ok: true; turn: ConscienceTurn } | { ok: false; error: ConscienceError }> {
+  const ctx = await memberOrNull();
+  if (!ctx) return { ok: false, error: "forbidden" };
+  const parsed = z.object({ message: z.string().trim().min(1).max(MAX_MESSAGE_CHARS), history: z.array(exchange).max(MAX_HISTORY_TURNS) }).safeParse(input);
+  if (!parsed.success) return { ok: false, error: "validation" };
+  const supabase = await createClient();
+  // The same limit as a chat message: it asks a model the same way.
+  const limit = await takeRateLimit("chat", { companyId: ctx.active.companyId, userId: ctx.user.id }, supabase);
+  if (!limit.ok) return { ok: false, error: "rate_limited" };
+  const result = await converse(supabase, ctx, parsed.data);
+  if (result.ok && result.turn.outcomes.some((o) => o.type !== "where" && o.type !== "forget" && o.type !== "readonly")) revalidatePath("/memory");
+  return result;
+}
+
+/** The person chose where a fact goes ("Où dois-je le ranger ?"): their choice, their rights. */
+export async function fileInMemoryAction(input: { spaceId: string; draft: { title: string; content: string; kind: string; key: string } }): Promise<ActionResult<{ outcome: ConscienceOutcome }>> {
+  const ctx = await memberOrNull();
+  if (!ctx) return { ok: false, error: "forbidden" };
+  const parsed = z
+    .object({
+      spaceId: z.uuid(),
+      draft: z.object({ title: z.string().trim().min(1).max(200), content: z.string().trim().min(1).max(2000), kind: z.string().max(20), key: z.string().min(1).max(120) }),
+    })
+    .safeParse(input);
+  if (!parsed.success) return { ok: false, error: "validation" };
+  const space = (await listMemorySpaces(ctx)).find((s) => s.spaceId === parsed.data.spaceId);
+  if (!space || !space.canWrite) return { ok: false, error: "forbidden" };
+  const [fact] = parseCandidateFacts(JSON.stringify([{ ...parsed.data.draft, stated_by: "user", about: "client", confidence: 1 }]));
+  if (!fact) return { ok: false, error: "validation" };
+  const supabase = await createClient();
+  const outcome = await fileFact(supabase, ctx, { space, fact, known: await knownFacts(supabase, space.spaceId), replaces: null, sure: true });
+  revalidatePath("/memory");
+  return { ok: true, data: { outcome } };
+}
+
+/** "Oublier": what the person confirmed, earlier versions included. RLS refuses what they may not erase. */
+export async function forgetEntriesAction(input: { entryIds: string[] }): Promise<ActionResult<{ forgotten: number }>> {
+  const ctx = await memberOrNull();
+  if (!ctx) return { ok: false, error: "forbidden" };
+  const parsed = z.object({ entryIds: z.array(z.uuid()).min(1).max(20) }).safeParse(input);
+  if (!parsed.success) return { ok: false, error: "validation" };
+  const forgotten = await forgetEntries(await createClient(), parsed.data.entryIds);
+  revalidatePath("/memory");
+  return forgotten > 0 ? { ok: true, data: { forgotten } } : { ok: false, error: "not_found" };
+}

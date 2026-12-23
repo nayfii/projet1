@@ -65,7 +65,8 @@ describe("the app's pages send files straight to storage", () => {
   });
 
   it("each caller goes through the shared direct upload", () => {
+    // A memory's documents have one door (`memory/ui/upload-document.ts`): its button, its page and Conscience use it.
     const callers = sources.filter((s) => /uploadThrough|sendToStorage/.test(s.source) && !s.file.includes(join("uploads", "ui"))).map((s) => s.file.split("/").pop());
-    expect(callers.sort()).toEqual(["block-editor.tsx", "chat-composer.tsx", "document-uploader.tsx", "memory-space-view.tsx", "run-form.tsx"]);
+    expect(callers.sort()).toEqual(["block-editor.tsx", "chat-composer.tsx", "run-form.tsx", "upload-document.ts"]);
   });
 });

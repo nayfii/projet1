@@ -36,6 +36,7 @@ import type { DocumentRow, EntryRow, SuggestionRow } from "../server/queries";
 import { decideSuggestionAction, deleteDocumentAction, deleteEntryAction, proposePromotionAction } from "../server/actions";
 import { EntryDialog } from "./entry-dialog";
 import { DocumentUploader } from "./document-uploader";
+import { uploadMemoryDocument } from "./upload-document";
 import { AppFilePicker, type PickerConnection } from "@/modules/integrations/ui/app-file-picker";
 import { useActionTransition, runAction } from "@/lib/action-client";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -62,17 +63,13 @@ export function MemorySpaceView({
   appConnections?: PickerConnection[];
 }) {
   const t = useTranslations("memory");
-  const tErrors = useTranslations("errors");
   const router = useRouter();
   // A document read from a connected app goes in like an uploaded one (same rights, quota and indexing).
   const addFromApp = async (spaceId: string, file: { name: string; text: string }) => {
     const document = new File([file.text], `${file.name.replace(/[\\/:*?"<>|]/g, " ").slice(0, 200)}.md`, { type: "text/markdown" });
-    // Straight to storage, then confirmed by our server; loaded when a document is added.
-    const sent = await import("@/modules/uploads/ui/direct-upload")
-      .then(({ uploadThrough }) => uploadThrough(`/api/memory/${spaceId}/documents`, document))
-      .catch(() => ({ ok: false as const, status: 0, error: "upload_failed" }));
+    const sent = await uploadMemoryDocument(spaceId, document);
     if (!sent.ok) {
-      toast.error(tErrors(sent.error as "unknown"));
+      toast.error(t(`uploadErrors.${sent.error}`, { name: document.name }));
       return false;
     }
     toast.success(t("documentAdded"));

@@ -56,6 +56,12 @@ export type Masker = {
   restorer(only?: ReadonlySet<string>): StreamRestorer;
 };
 
+/** A client's short name stands for the client: "Atlas" and "Atlas Conseil" are one placeholder, one value. */
+function wholeNames(lists: DetectionLists): (category: HideCategory, value: string) => string {
+  const names = new Map(lists.terms.flatMap((t) => (t.short && t.aliasOf ? [[canonicalValue(t.category, t.term), t.aliasOf] as const] : [])));
+  return (category, value) => (category === "client" ? (names.get(canonicalValue(category, value)) ?? value) : value);
+}
+
 /**
  * Masker for a conversation: placeholders are stable for the whole conversation and stored
  * (encrypted) on the server, so later turns, other models and regenerated answers stay consistent.
@@ -71,7 +77,8 @@ export async function createConversationMasker(conversationId: string, lists: De
     }
   };
   absorb(await assignPlaceholders(conversationId, []));
-  const hashOf = (category: HideCategory, value: string) => valueHash(conversationId, category, canonicalValue(category, value));
+  const whole = wholeNames(lists);
+  const hashOf = (category: HideCategory, value: string) => valueHash(conversationId, category, canonicalValue(category, whole(category, value)));
 
   return {
     detect: (text) => detectSensitive(text, lists),
@@ -79,7 +86,7 @@ export async function createConversationMasker(conversationId: string, lists: De
       const missing = new Map<string, { category: HideCategory; value: string }>();
       for (const item of items) {
         for (const s of item.spans) {
-          const value = item.text.slice(s.start, s.end);
+          const value = whole(s.category, item.text.slice(s.start, s.end));
           const hash = hashOf(s.category, value);
           if (!placeholders.has(hash) && !missing.has(hash)) missing.set(hash, { category: s.category, value });
         }
@@ -100,11 +107,13 @@ export function createEphemeralMasker(lists: DetectionLists): Masker {
   const placeholders = new Map<string, string>();
   const values = new Map<string, string>();
   const counters = new Map<HideCategory, number>();
+  const whole = wholeNames(lists);
   return {
     detect: (text) => detectSensitive(text, lists),
     async mask(items) {
       return items.map((item) =>
-        applyPlaceholders(item.text, item.spans, (category, value) => {
+        applyPlaceholders(item.text, item.spans, (category, found) => {
+          const value = whole(category, found);
           const key = `${category}:${canonicalValue(category, value)}`;
           let placeholder = placeholders.get(key);
           if (!placeholder) {
