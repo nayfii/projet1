@@ -36,7 +36,10 @@ Details stay in the domain docs and docs/STATUS.md; this is the chronological tr
 - **Library security releases** and Studio: a task opened the instant it is created no longer shows "introuvable";
   "is typing" and messages of a group conversation whose live event was lost are caught up. DEPENDENCIES_AND_BLOCKERS.
 - **Not verified**: the upkeep's judgment with a real model (no provider credit here): the tests use a simulated one.
-- **Next**: the two migrations on the hosted database (founder's approval); then what waits on the founder.
+- **2026-12-24**: the two migrations applied to the hosted database with the founder's approval (run 51582780091). The
+  page said "Rien appris de nouveau cette semaine" to someone who had just told it something: the count took only what was
+  learned from conversations; now every current fact of the week, except those it wrote by putting older ones together.
+- **Next**: what waits on the founder.
 
 ## 2026-12-02 — The chat header on phones with long model names; the founder's decisions page
 - **Why**: on a phone the header's right-hand controls (people, client, learning, "⋯") kept their full width, so a long

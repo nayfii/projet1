@@ -418,8 +418,7 @@ talks to; it files, corrects, forgets once confirmed; it reads each memory again
 same thing, updates what was replaced, retires what is past its date, says what is missing, and shows each change with its
 reason and "Annuler". This lifts the earlier rule "nothing is merged without a person" within those limits. Not done or
 not proven: **answers and tidying were tested with a simulated AI only** (no provider credit here); the two database
-updates (`20261201400001`, `20261201500001`) are not on the hosted database yet — until then the preview works as before
-the upkeep; facts are not drawn from uploaded documents by themselves (question open to the founder). The upkeep uses a
+updates (`20261201400001`, `20261201500001`) are on the hosted database since 2026-12-24 (founder's approval); facts are not drawn from uploaded documents by themselves (question open to the founder). The upkeep uses a
 few credits of the person whose activity triggers it.
 
 | Feature | Status |

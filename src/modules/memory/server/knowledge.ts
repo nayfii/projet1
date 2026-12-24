@@ -173,8 +173,16 @@ export async function consciousnessOverview(ctx: MemberContext, readable?: Memor
           .order("created_at", { ascending: false })
           .limit(12)
       : Promise.resolve({ data: [] as never[] }),
+    // What it knows since this week, however it came: told here, written by hand, learned from a conversation. Not what it
+    // wrote itself by putting older facts together.
     ids.length
-      ? supabase.from("memory_entries").select("id", { count: "exact", head: true }).in("space_id", ids).eq("source_type", "auto").gte("created_at", weekAgo)
+      ? supabase
+          .from("memory_entries")
+          .select("id", { count: "exact", head: true })
+          .in("space_id", ids)
+          .eq("status", "active")
+          .gte("created_at", weekAgo)
+          .or("source_ref->>via.is.null,source_ref->>via.neq.care")
       : Promise.resolve({ count: 0 }),
     supabase
       .from("memory_suggestions")

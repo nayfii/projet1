@@ -99,6 +99,20 @@ beforeEach(() => {
 });
 
 describe("what it does alone", () => {
+  it("counts as learned this week what a person told it, not what it wrote itself nor what is history", async () => {
+    const week = async () => (as(alice), (await consciousnessOverview(ctxOf(alice))).stats.learnedThisWeek);
+    const c = await clientWith("Semaine", ["Un fait d'avant."]);
+    const before = await week();
+    const today = new Date().toISOString();
+    await entry(c.space, "Dit à la main aujourd'hui.", { source_type: "manual", at: today });
+    await entry(c.space, "Appris d'une conversation aujourd'hui.", { at: today });
+    const mine = await entry(c.space, "Deux faits d'avant réunis.", { at: today });
+    await sql("update public.memory_entries set source_ref = $2 where id = $1", [mine, JSON.stringify({ via: "care", from: c.ids })]);
+    const old = await entry(c.space, "Déjà remplacé.", { at: today });
+    await sql("update public.memory_entries set status = 'superseded' where id = $1", [old]);
+    expect((await week()) - before).toBe(2);
+  });
+
   it("puts together, updates, retires and completes, with the reason and the history; nothing is deleted", async () => {
     const c = await clientWith("Maison Vega", ["Vega est livré sous 5 jours ouvrés, à Lyon.", "On livre Vega en 5 jours.", "Remise de 10 % jusqu'au 30 novembre 2026.", "Nathalie Dupont est directrice financière.", "Nathalie Dupont : 06 11 22 33 44."]);
     const [old] = [await entry(c.space, "Marc Petit est le contact de Vega pour les factures.", { source_type: "manual", kind: "contact", at: "2026-01-05T00:00:00Z" })];
